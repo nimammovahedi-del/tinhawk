@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FPV Interceptor - flight sandbox</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 12px; bottom: 12px; color: #fff; font: 13px/1.4 ui-monospace, Consolas, monospace;
+         text-shadow: 0 1px 2px #000; pointer-events: none; white-space: pre; }
+  #help { position: fixed; left: 12px; top: 12px; color: #fff; font: 12px/1.4 system-ui, sans-serif; opacity: .8;
+          text-shadow: 0 1px 2px #000; pointer-events: none; }
+  #cross { position: fixed; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; pointer-events: none;
+           border: 1.5px solid rgba(255,255,255,.8); border-radius: 50%; }
+  #vel { position: fixed; width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #ffd24a; border-radius: 50%; pointer-events: none; }
+  #boost { position: fixed; left: 12px; bottom: 120px; width: 160px; height: 6px; background: rgba(255,255,255,.2); }
+  #boost > div { height: 100%; background: #4ad2ff; width: 100%; }
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head>
+<body>
+<div id="help">Click to fly (pointer lock). Mouse aim, W/S throttle/brake, A/D strafe, Space/C climb, Shift boost,
+arrows = stick rates, ` or F1 tuning panel, 1 = reset, R hold = reset.</div>
+<div id="cross"></div><div id="vel"></div>
+<div id="boost"><div></div></div>
+<div id="hud"></div>
+<script type="module">
+import * as THREE from 'three';
+import { heightAt, heights, GRID_V } from '../src/world/terrain.js';
+import { LAYOUT } from '../src/world/layout.js';
+import { mulberry32 } from '../src/core/math.js';
+import { createFlight } from '../src/player/flight.js';
+import { createCameraRig } from '../src/player/camera.js';
+import { createInput } from '../src/core/input.js';
+import { createDebugPanel } from '../src/ui/debugPanel.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fc4e0);
+scene.fog = new THREE.Fog(0x9fc4e0, 300, 2600);
+const camera = new THREE.PerspectiveCamera(82, innerWidth / innerHeight, 0.1, 6000);
+scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.2));
+const sun = new THREE.DirectionalLight(0xfff2dd, 1.8); sun.position.set(400, 600, 200); scene.add(sun);
+
+// ---- terrain mesh, same grid + triangulation as heightAt -----------------------------------
+{
+  const V = GRID_V, HALF = LAYOUT.worldHalf, CELL = LAYOUT.cell;
+  const pos = new Float32Array(V * V * 3), col = new Float32Array(V * V * 3);
+  const c = new THREE.Color(), low = new THREE.Color(0x5d7f3f), high = new THREE.Color(0x8a8270), snow = new THREE.Color(0xeeeeee);
+  for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+    const k = j * V + i, h = heights[k];
+    pos[k * 3] = -HALF + i * CELL; pos[k * 3 + 1] = h; pos[k * 3 + 2] = -HALF + j * CELL;
+    c.copy(low).lerp(high, Math.min(1, h / 160));
+    if (h > 320) c.lerp(snow, Math.min(1, (h - 320) / 120));
+    // checker tint so ground speed is readable
+    if (((i >> 1) + (j >> 1)) & 1) c.multiplyScalar(0.9);
+    col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+  }
+  const idx = new Uint32Array((V - 1) * (V - 1) * 6);
+  let n = 0;
+  for (let j = 0; j < V - 1; j++) for (let i = 0; i < V - 1; i++) {
+    const o = j * V + i;
+    idx[n++] = o; idx[n++] = o + V; idx[n++] = o + 1;               // u + v <= 1 triangle
+    idx[n++] = o + V + 1; idx[n++] = o + 1; idx[n++] = o + V;       // the other one
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })));
+}
+
+// ---- reference objects: poles on a grid, random boxes, a few towers --------------------------
+{
+  const rnd = mulberry32(7);
+  const dummy = new THREE.Object3D();
+  const poles = [];
+  for (let x = -1200; x <= 1200; x += 60) for (let z = -1200; z <= 1200; z += 60) if (Math.hypot(x, z) < 1300) poles.push([x, z]);
+  const pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.4, 0.4, 12, 6), new THREE.MeshLambertMaterial({ color: 0xffffff }), poles.length);
+  poles.forEach(([x, z], i) => { dummy.position.set(x, heightAt(x, z) + 6, z); dummy.updateMatrix(); pm.setMatrixAt(i, dummy.matrix); pm.setColorAt(i, new THREE.Color(((x + z) / 60) & 1 ? 0xff5a4a : 0xffffff)); });
+  scene.add(pm);
+  const N = 400;
+  const bm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+  for (let i = 0; i < N; i++) {
+    const x = (rnd() - 0.5) * 2200, z = (rnd() - 0.5) * 2200, s = 4 + rnd() * 14;
+    dummy.position.set(x, heightAt(x, z) + s / 2, z); dummy.scale.set(s, s * (0.6 + rnd() * 1.6), s); dummy.rotation.y = rnd() * 3;
+    dummy.updateMatrix(); bm.setMatrixAt(i, dummy.matrix); bm.setColorAt(i, new THREE.Color().setHSL(rnd(), 0.5, 0.55));
+  }
+  scene.add(bm);
+  for (const [x, z] of [[0, 0], [300, -300], [-300, 300], [500, 200], [-500, -250]]) {
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(2, 3, 80, 8), new THREE.MeshLambertMaterial({ color: 0xff8030 }));
+    t.position.set(x, heightAt(x, z) + 40, z); scene.add(t);
+  }
+}
+
+// ---- flight, camera, input, panel ---------------------------------------------------------
+const flight = createFlight({ heightAt });
+const rig = createCameraRig(camera);
+const input = createInput(renderer.domElement);
+const game = { player: { flight }, world: { heightAt, layout: LAYOUT } };
+const panel = createDebugPanel(game);
+const env = { authority: 1, wind: new THREE.Vector3(), assist: new THREE.Vector3() };
+const fx = { shake: 0, fovPunch: 0 };
+const START = { x: 150, z: -40, yaw: -Math.PI * 0.25 };
+function resetFlight() {
+  flight.reset({ pos: new THREE.Vector3(START.x, heightAt(START.x, START.z) + 25, START.z), yaw: START.yaw });
+  rig.reset();
+}
+resetFlight();
+renderer.domElement.addEventListener('click', () => input.requestPointerLock());
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+const hud = document.getElementById('hud'), velDot = document.getElementById('vel'), boostBar = document.querySelector('#boost > div');
+const _p = new THREE.Vector3();
+function drawHud() {
+  const agl = flight.pos.y - heightAt(flight.pos.x, flight.pos.z);
+  hud.textContent = `SPD ${flight.speed.toFixed(1)} m/s   ALT ${flight.pos.y.toFixed(0)}   AGL ${agl.toFixed(1)}\n` +
+    `BANK ${(flight.roll * 57.3).toFixed(0)}   PITCH ${(flight.pitch * 57.3).toFixed(0)}   FOV ${camera.fov.toFixed(1)}   AUTH ${env.authority}\n` +
+    `BOOST ${(flight.boostCharge * 100).toFixed(0)}%${flight.boosting ? ' >>>' : ''}${flight.groundHit ? '   GROUND ' + flight.groundHit.speed.toFixed(1) : ''}`;
+  boostBar.style.width = (flight.boostCharge * 100) + '%';
+  // velocity vector marker
+  if (flight.speed > 2) {
+    _p.copy(flight.vel).normalize().multiplyScalar(100).add(camera.position).project(camera);
+    const vis = _p.z < 1;
+    velDot.style.display = vis ? '' : 'none';
+    velDot.style.left = ((_p.x + 1) / 2 * innerWidth) + 'px'; velDot.style.top = ((1 - _p.y) / 2 * innerHeight) + 'px';
+  } else velDot.style.display = 'none';
+}
+
+// ---- scripted API for headless checks ----------------------------------------------------
+const sim = window.__sim = {
+  flight, rig, camera, env, fx, panel, input,
+  live: true,                     // when false the realtime loop only renders (frozen sim)
+  reset(opts = {}) {
+    Object.assign(START, opts);
+    resetFlight();
+    if (opts.y !== undefined) flight.pos.y = opts.y;
+    return sim.telemetry();
+  },
+  telemetry() {
+    const f = flight;
+    return {
+      pos: [+f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.pos.z.toFixed(2)],
+      speed: +f.speed.toFixed(2), agl: +(f.pos.y - heightAt(f.pos.x, f.pos.z)).toFixed(2),
+      yawDeg: +(f.yaw * 57.2958).toFixed(1), pitchDeg: +(f.pitch * 57.2958).toFixed(1), rollDeg: +(f.roll * 57.2958).toFixed(1),
+      boost: +f.boostCharge.toFixed(3), boosting: f.boosting, fov: +camera.fov.toFixed(2), throttle: +f.throttle.toFixed(2),
+    };
+  },
+  /** Step the sim deterministically. ctrl: controls object or fn(t, flight) -> controls. */
+  run(ctrl, seconds, { dt = 1 / 60, samples = 0 } = {}) {
+    sim.live = false;
+    const n = Math.round(seconds / dt);
+    let minAgl = Infinity, maxSpeed = 0, maxBank = 0, hits = 0, maxHit = 0;
+    const trace = [];
+    for (let i = 0; i < n; i++) {
+      const t = i * dt;
+      const c = typeof ctrl === 'function' ? ctrl(t, flight) : ctrl;
+      flight.step(dt, c || {}, env);
+      rig.update(dt, flight, fx);
+      minAgl = Math.min(minAgl, flight.pos.y - heightAt(flight.pos.x, flight.pos.z));
+      maxSpeed = Math.max(maxSpeed, flight.speed);
+      maxBank = Math.max(maxBank, Math.abs(flight.roll));
+      if (flight.groundHit) { hits++; maxHit = Math.max(maxHit, flight.groundHit.speed); }
+      if (samples && i % Math.max(1, Math.round(n / samples)) === 0) trace.push({ t: +t.toFixed(2), ...sim.telemetry() });
+    }
+    sim.render();
+    return { ...sim.telemetry(), minAgl: +minAgl.toFixed(2), maxSpeed: +maxSpeed.toFixed(2), maxBankDeg: +(maxBank * 57.2958).toFixed(1), groundHits: hits, maxGroundHit: +maxHit.toFixed(2), trace };
+  },
+  render() { drawHud(); renderer.render(scene, camera); },
+};
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(1 / 30, Math.max(0, (now - last) / 1000)); last = now;
+  const c = input.update(dt);
+  if (c.debug) panel.toggle();
+  if (c.padSelect === 1 || c.selfDestruct) resetFlight();
+  if (sim.live && dt > 0) {
+    flight.step(dt, c, env);
+    fx.shake = Math.max(0, fx.shake - dt * 0.8);
+    if (flight.groundHit && flight.groundHit.speed > 3) fx.shake = Math.min(1, fx.shake + flight.groundHit.speed * 0.03);
+    rig.update(dt, flight, fx);
+  }
+  panel.update(dt);
+  sim.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+sim.render();
+window.__ready = true;
+</script>
+</body>
+</html>

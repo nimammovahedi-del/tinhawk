@@ -1,0 +1,262 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { makeTestGame, run } from './helpers.js';
+import { createWaves, waveDef, WAVES } from '../../src/systems/waves.js';
+import { createDefense } from '../../src/systems/defense.js';
+import { LAYOUT } from '../../src/world/layout.js';
+import { heightAt } from '../../src/world/terrain.js';
+import { TUNING } from '../../src/config.js';
+
+function fakeEnemies() {
+  const list = [];
+  let id = 0;
+  const en = {
+    list, spawned: [], killed: [],
+    get aliveCount() { return list.length; },
+    spawn(type, pos, opts) {
+      const e = { id: ++id, type, pos: pos.clone(), alive: true, opts };
+      list.push(e); en.spawned.push(e); return e;
+    },
+    kill(e, cause) {
+      const i = list.indexOf(e); if (i >= 0) list.splice(i, 1);
+      e.alive = false; en.killed.push([e, cause]);
+    },
+    killAll() { for (const e of [...list]) en.kill(e, 'ram'); },
+  };
+  return en;
+}
+function setup() {
+  const game = makeTestGame();
+  game.enemies = fakeEnemies();
+  const defense = createDefense(game);
+  game.systems.defense = defense;
+  const waves = createWaves(game);
+  game.systems.waves = waves;
+  return { game, waves, en: game.enemies, defense };
+}
+const evs = (game, n) => game.eventLog.filter(e => e.name === n).map(e => e.payload);
+function runUntil(game, waves, cond, max = 600) {
+  let t = 0;
+  while (!cond() && t < max) { run(game, 0.25, [waves], 0.25); t += 0.25; }
+  return t;
+}
+
+test('starts idle', () => {
+  const { waves } = setup();
+  assert.equal(waves.state, 'idle'); assert.equal(waves.index, 0); assert.equal(waves.current, null);
+  assert.equal(waves.remaining, 0);
+});
+
+test('start() runs a 5 s countdown, then wave 1 begins', () => {
+  const { game, waves, en } = setup();
+  waves.start();
+  assert.equal(waves.state, 'countdown');
+  assert.equal(waves.countdown, 5);
+  assert.deepEqual(evs(game, 'wave:countdown')[0], { index: 1, seconds: 5, boss: false });
+  run(game, 4.5, [waves]);
+  assert.equal(waves.state, 'countdown'); assert.ok(waves.countdown > 0 && waves.countdown < 1);
+  assert.equal(en.spawned.length, 0);
+  run(game, 1, [waves]);
+  assert.equal(waves.state, 'active'); assert.equal(waves.index, 1);
+  const st = evs(game, 'wave:start')[0];
+  assert.deepEqual(st, { index: 1, name: 'First Contact', boss: false, count: 3 });
+  assert.equal(waves.current.name, 'First Contact');
+  assert.equal(en.spawned.length, 3);
+  assert.ok(en.spawned.every(e => e.type === 'scout'));
+  assert.equal(waves.remaining, 3);
+});
+
+test('spawn positions: ring, sector, altitude above terrain, empty opts', () => {
+  const { game, waves, en } = setup();
+  waves.start(); run(game, 5.1, [waves]);
+  for (const e of en.spawned) {
+    const { x, y, z } = e.pos;
+    const r = Math.hypot(x, z);
+    assert.ok(Math.abs(r - LAYOUT.spawnRadius) < 60, `ring ${r}`);
+    const north = Math.atan2(x, -z) * 180 / Math.PI;
+    assert.ok(Math.abs(north) < 22.5 + 8, `bearing ${north}`);
+    const above = y - heightAt(x, z);
+    assert.ok(above >= LAYOUT.spawnAltitude[0] - 1e-6 && above <= LAYOUT.spawnAltitude[1] + 1e-6, `alt ${above}`);
+    assert.deepEqual(e.opts, {});
+  }
+});
+
+test('seeded RNG makes spawns deterministic and reset replays them', () => {
+  const a = setup(), b = setup();
+  for (const s of [a, b]) { s.waves.start(); run(s.game, 5.1, [s.waves]); }
+  assert.deepEqual(a.en.spawned.map(e => e.pos.toArray()), b.en.spawned.map(e => e.pos.toArray()));
+  a.en.list.length = 0; a.waves.reset(); a.waves.start(); run(a.game, 5.1, [a.waves]);
+  assert.deepEqual(a.en.spawned.slice(3).map(e => e.pos.toArray()), b.en.spawned.map(e => e.pos.toArray()));
+});
+
+test('delayed groups spawn on time; remaining counts unspawned plus alive', () => {
+  const { game, waves, en } = setup();
+  waves.skip(); // wave 1
+  en.killAll(); run(game, 0.5, [waves]);
+  waves.skip(); // wave 2: 3 scouts now, 2 kamikazes at +8 s
+  assert.equal(waves.index, 2);
+  assert.equal(en.spawned.filter(e => e.type === 'kamikaze').length, 0);
+  assert.equal(waves.remaining, 5 + 0 + 0 - 0 + en.list.length - en.list.length);
+  run(game, 7, [waves]);
+  assert.equal(en.list.filter(e => e.type === 'kamikaze').length, 0);
+  run(game, 1.5, [waves]);
+  assert.equal(en.list.filter(e => e.type === 'kamikaze').length, 2);
+  assert.equal(waves.remaining, 5);
+  en.kill(en.list[0], 'ram'); run(game, 0.1, [waves]);
+  assert.equal(waves.remaining, 4);
+});
+
+test('wave ends when all spawned and dead: wave:clear, then 12 s countdown, then next wave', () => {
+  const { game, waves, en } = setup();
+  waves.start(); run(game, 5.1, [waves]);
+  run(game, 3, [waves]);
+  assert.equal(waves.state, 'active');
+  en.killAll(); run(game, 0.1, [waves]);
+  assert.equal(waves.state, 'clear');
+  const clear = evs(game, 'wave:clear');
+  assert.equal(clear.length, 1);
+  assert.equal(clear[0].index, 1);
+  assert.deepEqual(clear[0].integrity, { village: 1, plant: 1, relay: 1 });
+  const cd = evs(game, 'wave:countdown').pop();
+  assert.equal(cd.index, 2); assert.equal(cd.seconds, 12); assert.equal(cd.boss, false);
+  run(game, 3, [waves]);
+  assert.equal(waves.state, 'countdown');
+  assert.ok(waves.countdown < 9.5 && waves.countdown > 8);
+  run(game, 8.5, [waves]);
+  assert.equal(waves.state, 'countdown');
+  run(game, 1, [waves]);
+  assert.equal(waves.state, 'active'); assert.equal(waves.index, 2);
+  assert.equal(waves.current.name, 'Dive Test');
+});
+
+test('wave stays active while enemies from the group are still unspawned', () => {
+  const { game, waves, en } = setup();
+  waves.skip(); en.killAll(); waves.skip(); // wave 2
+  en.killAll(); run(game, 2, [waves]);
+  assert.equal(waves.state, 'active', 'kamikazes not spawned yet');
+  assert.equal(evs(game, 'wave:clear').length, 0);
+});
+
+test('progresses through 8 waves with a fake enemy manager, boss on 5 and 10', () => {
+  const { game, waves, en } = setup();
+  waves.start();
+  const seen = [];
+  for (let w = 1; w <= 8; w++) {
+    runUntil(game, waves, () => waves.state === 'active' && waves.index === w, 40);
+    assert.equal(waves.index, w);
+    seen.push({ ...waves.current });
+    // fly the wave: kill whatever has spawned until the wave is cleared
+    let guard = 0;
+    while (waves.state === 'active' && guard++ < 400) { en.killAll(); run(game, 0.25, [waves], 0.25); }
+    assert.equal(waves.state, 'clear', `wave ${w} cleared`);
+  }
+  assert.deepEqual(seen.map(s => s.index), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(seen.map(s => s.boss), [false, false, false, false, true, false, false, false]);
+  const types = new Set(en.spawned.map(e => e.type));
+  for (const t of ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier']) assert.ok(types.has(t), t);
+  assert.equal(evs(game, 'wave:clear').length, 8);
+  assert.equal(evs(game, 'wave:start').find(e => e.index === 5).boss, true);
+});
+
+test('wave 5 and 10 are boss waves, with a carrier; countdown announces the boss', () => {
+  const { game, waves } = setup();
+  assert.equal(waveDef(5).boss, true); assert.equal(waveDef(10).boss, true);
+  assert.equal(waveDef(4).boss, false); assert.equal(waveDef(15).boss, true);
+  assert.ok(waveDef(5).groups.some(g => g.type === 'carrier'));
+  waves.skip(); waves.skip(); waves.skip(); waves.skip();
+  assert.equal(waves.index, 4);
+  let guard = 0;
+  while (waves.state === 'active' && guard++ < 400) { game.enemies.killAll(); run(game, 0.25, [waves], 0.25); }
+  assert.equal(evs(game, 'wave:countdown').pop().boss, true);
+  assert.equal(waves.next.boss, true);
+});
+
+test('authored wave data: 10 waves, introduces types gradually', () => {
+  assert.equal(WAVES.length, 10);
+  const typesIn = i => new Set(WAVES[i].groups.map(g => g.type));
+  assert.deepEqual([...typesIn(0)], ['scout']);
+  assert.ok(typesIn(1).has('kamikaze'));
+  assert.ok(typesIn(2).has('bomber') && typesIn(2).has('scout'));
+  assert.ok(typesIn(3).has('splitter') && typesIn(3).has('swarmlet'));
+  for (const w of WAVES) for (const g of w.groups) {
+    assert.ok(g.count > 0 && g.delay >= 0 && g.spread >= 0 && g.sector, JSON.stringify(g));
+  }
+  for (let i = 5; i <= 8; i++) assert.ok(new Set(WAVES[i].groups.map(g => g.sector)).size >= 2, `wave ${i + 1} two directions`);
+});
+
+test('after wave 10 waves loop endlessly with scaled counts', () => {
+  const total = n => waveDef(n).groups.reduce((a, g) => a + g.count, 0);
+  assert.ok(total(11) > total(1));
+  assert.ok(total(16) > total(6));
+  assert.ok(total(21) >= total(11));
+  assert.equal(waveDef(11).groups[0].type, 'scout');
+  assert.match(waveDef(11).name, /First Contact/);
+  const { game, waves } = setup();
+  for (let i = 0; i < 12; i++) { waves.skip(); game.enemies.killAll(); }
+  assert.equal(waves.index, 12);
+  assert.equal(waves.current.boss, false);
+});
+
+test('safety timeout despawns stuck enemies and clears the wave', () => {
+  const { game, waves, en } = setup();
+  waves.start(); run(game, 5.1, [waves]);
+  const stuck = [...en.list];
+  assert.equal(stuck.length, 3);
+  run(game, 140, [waves]);
+  assert.equal(waves.state, 'active');
+  assert.equal(en.killed.length, 0);
+  run(game, 11, [waves]);
+  assert.equal(en.killed.length, 3);
+  assert.ok(en.killed.every(([e, c]) => stuck.includes(e) && c === 'despawn'));
+  assert.equal(waves.state, 'clear');
+  assert.equal(evs(game, 'wave:clear').length, 1);
+});
+
+test('safety timeout is tunable and measured from the last spawn', () => {
+  const { game, waves, en } = setup();
+  const old = TUNING.waves.safetyTimeout;
+  TUNING.waves.safetyTimeout = 20;
+  try {
+    waves.skip(); en.killAll(); waves.skip(); // wave 2: last spawn at +8 s
+    run(game, 25, [waves]);
+    assert.equal(en.killed.filter(k => k[1] === 'despawn').length, 0);
+    run(game, 5, [waves]);
+    assert.equal(en.killed.filter(k => k[1] === 'despawn').length, 5);
+  } finally { TUNING.waves.safetyTimeout = old; }
+});
+
+test('skip() jumps to the next wave and despawns leftovers', () => {
+  const { game, waves, en } = setup();
+  waves.start(); run(game, 5.1, [waves]);
+  assert.equal(en.list.length, 3);
+  waves.skip();
+  assert.equal(waves.index, 2); assert.equal(waves.state, 'active');
+  assert.equal(en.killed.filter(k => k[1] === 'despawn').length, 3);
+  assert.equal(en.list.length, 3, 'wave 2 first group spawned');
+});
+
+test('does not advance while the game is not playing', () => {
+  const { game, waves } = setup();
+  waves.start(); game.state = 'paused';
+  run(game, 20, [waves]);
+  assert.equal(waves.state, 'countdown'); assert.equal(waves.countdown, 5);
+});
+
+test('wave:clear carries site integrity from defense', () => {
+  const { game, waves, en, defense } = setup();
+  const t = game.world.targets.find(t => t.id === 'relay-mast');
+  defense.damageTarget(t, 9999, t.pos);
+  waves.skip(); en.killAll(); run(game, 0.5, [waves]);
+  const c = evs(game, 'wave:clear')[0];
+  assert.ok(c.integrity.relay < 1); assert.equal(c.integrity.village, 1);
+});
+
+test('reset returns to idle; works without an enemy manager', () => {
+  const { game, waves } = setup();
+  waves.skip(); waves.reset();
+  assert.equal(waves.state, 'idle'); assert.equal(waves.index, 0); assert.equal(waves.remaining, 0);
+  game.enemies = undefined;
+  waves.start();
+  assert.doesNotThrow(() => run(game, 30, [waves]));
+});

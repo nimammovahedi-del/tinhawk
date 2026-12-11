@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><title>world sandbox</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head><body><script type="module">
+import * as THREE from 'three';
+import { createEvents } from '../src/core/events.js';
+import { createWorld } from '../src/world/world.js';
+import { createEnemyMesh } from '../src/enemies/models.js';
+const q = new URLSearchParams(location.search);
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(Number(q.get('fov') || 75), innerWidth / innerHeight, 0.5, 12000);
+const game = { scene, camera, renderer, events: createEvents(), time: { now: 0 } };
+const world = createWorld(game, q.get('theme') || 'A');
+if (q.get('mood')) world.setMood(q.get('mood'), 0);
+const views = {
+  village: [[-330, 70, 330], [-240, 10, 110]], plant: [[120, 80, 60], [290, 40, -170]], relay: [[150, 95, 300], [40, 80, 400]],
+  wide: [[-700, 420, 900], [60, 0, 0]], top: [[0, 2400, 1], [0, 0, 0]], pad: [[-130, 14, 55], [-108, 3, 28]], fpv: [[-60, 60, 330], [200, 30, -120]],
+};
+const v = views[q.get('view') || 'wide']; camera.position.set(...v[0]); camera.lookAt(...v[1]);
+if (q.get('enemies')) ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrierPod', 'carrier'].forEach((t, i) => { const m = createEnemyMesh(t); const d = new THREE.Vector3(); camera.getWorldDirection(d); m.position.copy(camera.position).addScaledVector(d, t === 'carrier' ? 90 : 22).add(new THREE.Vector3((i - 3) * 7, t === 'carrier' ? 20 : -2, 0)); m.lookAt(camera.position); scene.add(m); });
+if (q.get('wreck')) { world.targets.filter((t, i) => i % 3 === 0).forEach(t => { t.hp = 0; t.alive = false; }); world.props.sync(); }
+window.__game = game; let n = 0;
+function frame(t) { world.update(1 / 60, t / 1000); renderer.render(scene, camera); if (++n === 5) { window.__info = renderer.info.render; window.__ready = true; } requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script></body></html>

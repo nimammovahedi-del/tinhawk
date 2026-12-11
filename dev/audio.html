@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audio audition</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+<style>
+  body { font: 13px system-ui, sans-serif; background: #14181d; color: #dde; margin: 16px; }
+  h2 { margin: 14px 0 6px; font-size: 14px; color: #8fb; }
+  button { margin: 2px; padding: 5px 9px; background: #26303a; color: #dde; border: 1px solid #456; border-radius: 3px; cursor: pointer; }
+  button:hover { background: #34465a; }
+  label { display: inline-block; min-width: 330px; margin: 2px 0; }
+  input[type=range] { width: 180px; vertical-align: middle; }
+  #report { white-space: pre; font: 11px monospace; background: #0c0f12; padding: 8px; max-height: 320px; overflow: auto; }
+  .bad { color: #f66; }
+</style>
+</head>
+<body>
+<h1 style="font-size:16px">FPV Interceptor audio audition</h1>
+<p><button id="unlock">Unlock audio (click first)</button> <button id="mute">Toggle mute</button>
+  <label>Volume <input id="vol" type="range" min="0" max="1.5" step="0.01" value="1"></label></p>
+
+<h2>Continuous layers (fake player)</h2>
+<div id="sliders"></div>
+
+<h2>One-shots (direct)</h2>
+<div id="oneshots"></div>
+
+<h2>Events through the game bus (spatial ones use the enemy azimuth / distance)</h2>
+<div id="events"></div>
+
+<h2>Offline self-check (window.__audioReport)</h2>
+<div id="report">running...</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { createEvents } from '../src/core/events.js';
+import { createAudio } from '../src/audio/audio.js';
+import { SOUNDS, SOUND_BY_ID, makeSpatialChain } from '../src/audio/synth.js';
+
+// ---------- fake game ----------
+const makeGame = (extra = {}) => ({
+  events: createEvents(), state: 'playing', time: { now: 0, dt: 0.016, real: 0, scale: 1 },
+  camera: new THREE.PerspectiveCamera(), enemies: { list: [] }, systems: {},
+  player: { alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3(0, 0, -30), speed: 30, boosting: false, signal: 1, battery: 1, flight: { throttle: 0.5, quat: new THREE.Quaternion() } },
+  ...extra,
+});
+const game = makeGame();
+const audio = createAudio(game);
+window.audio = audio; window.game = game;
+
+const fakeEnemies = ['bomber', 'swarmlet', 'scout', 'kamikaze'].map((type, i) => ({ id: i, type, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3(), }));
+const ui = { az: 40, dist: 60, speed: 30, throttle: 0.5, signal: 1, battery: 1, boost: false, alive: true, hit: false, enemies: false };
+
+function sliders() {
+  const box = document.getElementById('sliders');
+  const defs = [['speed', 0, 90, 1], ['throttle', 0, 1, 0.01], ['signal', 0, 1, 0.01], ['battery', 0, 1, 0.01], ['az', -180, 180, 1], ['dist', 1, 300, 1]];
+  for (const [k, mn, mx, st] of defs) {
+    const l = document.createElement('label');
+    l.innerHTML = `${k} <input type="range" min="${mn}" max="${mx}" step="${st}" value="${ui[k]}"> <span>${ui[k]}</span>`;
+    const inp = l.querySelector('input'), sp = l.querySelector('span');
+    inp.oninput = () => { ui[k] = +inp.value; sp.textContent = inp.value; };
+    box.appendChild(l); box.appendChild(document.createElement('br'));
+  }
+  for (const [k, text] of [['boost', 'boosting'], ['alive', 'player alive'], ['hit', 'hit-stop (time.scale 0.2)'], ['enemies', 'nearby enemies']]) {
+    const l = document.createElement('label');
+    l.innerHTML = `<input type="checkbox" ${ui[k] ? 'checked' : ''}> ${text}`;
+    l.querySelector('input').onchange = e => { ui[k] = e.target.checked; };
+    box.appendChild(l);
+  }
+}
+sliders();
+
+function evPos() {
+  const a = ui.az * Math.PI / 180;
+  // camera looks down -Z; azimuth 0 = ahead, +90 = right (+X)
+  return new THREE.Vector3(Math.sin(a) * ui.dist, 0, -Math.cos(a) * ui.dist);
+}
+
+let t = 0;
+function frame() {
+  const dt = 1 / 60; t += dt;
+  const p = game.player;
+  p.speed = ui.speed; p.flight.throttle = ui.throttle; p.signal = ui.signal; p.battery = ui.battery;
+  p.boosting = ui.boost; p.alive = ui.alive; p.vel.set(0, 0, -ui.speed);
+  game.time.scale = ui.hit ? 0.2 : 1;
+  game.enemies.list = ui.enemies ? fakeEnemies : [];
+  fakeEnemies.forEach((e, i) => {
+    const a = t * (0.4 + i * 0.15) + i * 1.7, r = 25 + i * 30;
+    e.pos.set(Math.sin(a) * r, 5, Math.cos(a) * r);
+    e.vel.set(Math.cos(a) * r * (0.4 + i * 0.15), 0, -Math.sin(a) * r * (0.4 + i * 0.15));
+  });
+  audio.update(dt);
+  requestAnimationFrame(frame);
+}
+
+function buttons() {
+  const one = document.getElementById('oneshots');
+  for (const s of SOUNDS) {
+    const b = document.createElement('button'); b.textContent = s.id;
+    b.onclick = () => { audio.unlock(); audio.play(s.id); };
+    one.appendChild(b);
+  }
+  const E = [
+    ['ram', () => ({ enemy: null, pos: evPos(), speed: 40, damage: 1, killed: false, boosted: false })],
+    ['ram', () => ({ enemy: null, pos: evPos(), speed: 40, damage: 1, killed: true, boosted: false }), ' (killed)'],
+    ['ram', () => ({ enemy: null, pos: evPos(), speed: 60, damage: 2, killed: true, boosted: true }), ' (boosted kill)'],
+    ['bump', () => ({ pos: evPos(), speed: 8 })],
+    ['enemy:killed', () => ({ cause: 'ram', pos: evPos(), byPlayer: true })],
+    ['bomb:explode', () => ({ pos: evPos(), radius: 20 })],
+    ['bomb:drop', () => ({ pos: evPos() })],
+    ['enemy:dive', () => ({ enemy: { pos: evPos() } })],
+    ['enemy:split', () => ({ enemy: { pos: evPos() }, children: [] })],
+    ['target:damaged', () => ({ pos: evPos(), amount: 10 })],
+    ['target:destroyed', () => ({ pos: evPos() })],
+    ['site:critical', () => ({ site: 'village' })],
+    ['player:damaged', () => ({ amount: 10, hull: 80, cause: 'ram' })],
+    ['player:destroyed', () => ({ cause: 'ram' })],
+    ['player:launch', () => ({ index: 0 })], ['player:select', () => ({})],
+    ['signal:weak', () => ({ quality: 0.3 })], ['signal:lost', () => ({ quality: 0 })],
+    ['battery:low', () => ({ level: 0.25 })], ['battery:critical', () => ({ level: 0.09 })],
+    ['wave:countdown', () => ({ index: 2, seconds: 3, boss: false })],
+    ['wave:start', () => ({ index: 2, name: 'x', boss: false, count: 8 })],
+    ['wave:start', () => ({ index: 5, name: 'x', boss: true, count: 8 }), ' (boss)'],
+    ['wave:clear', () => ({ index: 2 })],
+    ['score:add', () => ({ points: 100, combo: 1 }), ' (combo 1)'],
+    ['score:add', () => ({ points: 100, combo: 4 }), ' (combo 4)'],
+    ['score:add', () => ({ points: 100, combo: 8 }), ' (combo 8)'],
+    ['game:over', () => ({ reason: 'plant' })], ['ui:start', () => ({})], ['ui:resume', () => ({})],
+  ];
+  const ev = document.getElementById('events');
+  for (const [name, mk, suffix] of E) {
+    const b = document.createElement('button'); b.textContent = name + (suffix || '');
+    b.onclick = () => { audio.unlock(); game.events.emit(name, mk()); };
+    ev.appendChild(b);
+  }
+}
+buttons();
+document.getElementById('unlock').onclick = () => audio.unlock();
+document.getElementById('mute').onclick = () => { audio.toggleMute(); };
+document.getElementById('vol').oninput = e => audio.setVolume(+e.target.value);
+document.addEventListener('pointerdown', () => audio.unlock(), { once: true });
+frame();
+
+// ---------- offline self-check ----------
+const SR = 44100;
+function analyse(buf) {
+  let peak = 0, sum = 0, n = 0, nan = false;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < d.length; i++) {
+      const v = d[i];
+      if (!Number.isFinite(v)) { nan = true; continue; }
+      const a = Math.abs(v); if (a > peak) peak = a; sum += v * v; n++;
+    }
+  }
+  return { peak: +peak.toFixed(3), rms: +Math.sqrt(sum / Math.max(n, 1)).toFixed(4), nan };
+}
+function verdict(r) {
+  const issues = [];
+  if (r.nan) issues.push('NaN');
+  if (r.peak < 0.02 || r.rms < 0.003) issues.push('silent');
+  if (r.peak > 1.0) issues.push('clips');
+  return issues;
+}
+async function renderOne(fn, opts, spatialParams) {
+  const probe = new OfflineAudioContext(1, 4096, SR);
+  const dur = fn(probe, probe.destination, 0, opts);
+  const secs = Math.min(5, dur + 0.3);
+  const ctx = new OfflineAudioContext(2, Math.ceil(secs * SR), SR);
+  const dest = spatialParams ? makeSpatialChain(ctx, ctx.destination, spatialParams) : ctx.destination;
+  fn(ctx, dest, 0.01, opts);
+  const buf = await ctx.startRendering();
+  return { dur: +dur.toFixed(2), ...analyse(buf) };
+}
+
+async function survival() {
+  const out = {};
+  const run = async (label, fn) => { try { await fn(); out[label] = 'ok'; } catch (e) { out[label] = 'THREW: ' + (e && e.message); } };
+  const savedAC = window.AudioContext, savedWk = window.webkitAudioContext;
+  const exercise = (g, a) => {
+    a.unlock();
+    for (let i = 0; i < 20; i++) a.update(1 / 60);
+    for (const n of ['ram', 'bump', 'enemy:killed', 'bomb:explode', 'bomb:drop', 'enemy:dive', 'enemy:split', 'target:damaged', 'target:destroyed', 'site:critical', 'player:damaged', 'player:destroyed', 'player:launch', 'player:select', 'signal:weak', 'signal:lost', 'battery:low', 'battery:critical', 'wave:countdown', 'wave:start', 'wave:clear', 'score:add', 'game:over', 'ui:start'])
+      for (const payload of !g.events ? [] : [undefined, {}, { pos: new THREE.Vector3(5, 0, 5), enemy: {}, seconds: 2, combo: 3, boss: true }]) g.events.emit(n, payload);
+    a.setVolume(0.5); a.toggleMute(); a.toggleMute();
+    for (let i = 0; i < 20; i++) a.update(1 / 60);
+    void a.muted; void a.ctx;
+  };
+  await run('noAudioContext', () => { window.AudioContext = undefined; window.webkitAudioContext = undefined; const g = makeGame(); exercise(g, createAudio(g)); });
+  window.AudioContext = savedAC; window.webkitAudioContext = savedWk;
+  await run('playerAndEnemiesUndefined', () => { const g = makeGame({ player: undefined, enemies: undefined, camera: undefined, time: undefined, systems: undefined }); exercise(g, createAudio(g)); });
+  await run('bareGame', () => { const g = { events: createEvents() }; exercise(g, createAudio(g)); });
+  await run('noEvents', () => { const g = {}; exercise(g, createAudio(g)); });
+  await run('suspendedContext', () => {
+    class Susp extends savedAC { get state() { return 'suspended'; } resume() { return Promise.reject(new Error('blocked')); } }
+    window.AudioContext = Susp;
+    const g = makeGame(); exercise(g, createAudio(g));
+  });
+  window.AudioContext = savedAC;
+  await run('fullFakeGame', () => { const g = makeGame(); g.enemies.list = fakeEnemies; g.time.scale = 0.2; exercise(g, createAudio(g)); });
+  return out;
+}
+
+(async () => {
+  const report = { ok: true, sounds: [], spatial: null, survival: null, problems: [], hasOfflineContext: typeof OfflineAudioContext !== 'undefined' };
+  try {
+    for (const s of SOUNDS) {
+      const r = await renderOne(s.fn, s.opts);
+      r.id = s.id; r.issues = verdict(r);
+      if (r.issues.length) report.problems.push(`${s.id}: ${r.issues.join(',')}`);
+      report.sounds.push(r);
+    }
+    const near = await renderOne(SOUND_BY_ID.explosion.fn, {}, { gain: 1, pan: -0.6, cutoff: 16000 });
+    const far = await renderOne(SOUND_BY_ID.explosion.fn, {}, { gain: 0.15, pan: 0.8, cutoff: 1200 });
+    report.spatial = { near, far, quieterWhenFar: far.peak < near.peak && !far.nan };
+    if (!report.spatial.quieterWhenFar) report.problems.push('spatial: far not quieter');
+    report.survival = await survival();
+    for (const [k, v] of Object.entries(report.survival)) if (v !== 'ok') report.problems.push(`survival ${k}: ${v}`);
+  } catch (e) { report.problems.push('report failed: ' + (e && e.stack || e)); }
+  report.ok = report.problems.length === 0;
+  window.__audioReport = report;
+  const el = document.getElementById('report');
+  el.innerHTML = (report.ok ? 'ALL OK\n' : '<span class="bad">PROBLEMS: ' + report.problems.join('; ') + '</span>\n')
+    + report.sounds.map(r => `${r.id.padEnd(18)} dur ${String(r.dur).padEnd(5)} peak ${String(r.peak).padEnd(6)} rms ${String(r.rms).padEnd(7)} ${r.issues.join(',')}`).join('\n')
+    + '\n' + JSON.stringify(report.survival);
+  window.__ready = true;
+})();
+</script>
+</body>
+</html>

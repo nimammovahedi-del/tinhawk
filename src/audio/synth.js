@@ -1,0 +1,383 @@
+// One-shot synthesis for FPV Interceptor. Every sound is a function (ctx, dest, t, opts) -> duration
+// in seconds. They only touch the context passed in, so they run on a live AudioContext and on an
+// OfflineAudioContext (dev/audio.html renders each one to check level and NaN). No audio files.
+
+const MIN = 0.0001;
+
+// ---------- helpers ----------
+
+const noiseCache = new WeakMap();
+/** Looping-friendly 2 s noise buffer. kind: 'white' | 'brown'. Cached per context. */
+export function noiseBuffer(ctx, kind = 'white') {
+  let c = noiseCache.get(ctx);
+  if (!c) { c = {}; noiseCache.set(ctx, c); }
+  if (c[kind]) return c[kind];
+  const len = Math.floor(ctx.sampleRate * 2);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let s = kind === 'brown' ? 777 : 12345, last = 0;
+  for (let i = 0; i < len; i++) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const w = s / 2147483648 - 1;
+    if (kind === 'brown') { last = (last + 0.02 * w) / 1.02; d[i] = last * 6; } else d[i] = w;
+  }
+  c[kind] = buf;
+  return buf;
+}
+
+export function rng(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+let noiseOffset = 0;
+export function noiseSource(ctx, kind = 'white', loop = true) {
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(ctx, kind);
+  src.loop = loop;
+  noiseOffset = (noiseOffset + 0.37) % 1.5;
+  return { src, offset: noiseOffset };
+}
+
+function env(g, t, a, peak, hold, d) {
+  const p = g.gain;
+  const pk = Math.max(peak, MIN * 2);
+  p.setValueAtTime(MIN, t);
+  p.exponentialRampToValueAtTime(pk, t + a);
+  if (hold > 0) p.setValueAtTime(pk, t + a + hold);
+  p.exponentialRampToValueAtTime(MIN, t + a + hold + d);
+  return t + a + hold + d;
+}
+
+function makeFilter(ctx, f, t, dur) {
+  const b = ctx.createBiquadFilter();
+  b.type = f.type || 'lowpass';
+  b.Q.value = f.q ?? 1;
+  b.frequency.setValueAtTime(f.f0, t);
+  if (f.f1 && f.f1 !== f.f0) b.frequency.exponentialRampToValueAtTime(f.f1, t + (f.dur || dur));
+  return b;
+}
+
+/** Enveloped oscillator with optional pitch sweep and filter. Returns end time. */
+export function voice(ctx, dest, t, o) {
+  const { type = 'sine', f0 = 440, a = 0.003, hold = 0, d = 0.2, peak = 0.3, detune = 0, filter } = o;
+  const f1 = o.f1 ?? f0, dur = o.dur ?? (a + hold + d);
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  if (detune) osc.detune.value = detune;
+  const g = ctx.createGain();
+  const end = env(g, t, a, peak, hold, d);
+  if (filter) { const b = makeFilter(ctx, filter, t, dur); osc.connect(b); b.connect(g); } else osc.connect(g);
+  g.connect(dest);
+  osc.start(t);
+  osc.stop(end + 0.02);
+  return end;
+}
+
+/** Enveloped filtered noise. Returns end time. */
+export function noiseBurst(ctx, dest, t, o) {
+  const { kind = 'white', a = 0.003, hold = 0, d = 0.2, peak = 0.3, filter } = o;
+  const { src, offset } = noiseSource(ctx, kind, true);
+  const g = ctx.createGain();
+  const end = env(g, t, a, peak, hold, d);
+  if (filter) { const b = makeFilter(ctx, filter, t, o.dur ?? (a + hold + d)); src.connect(b); b.connect(g); } else src.connect(g);
+  g.connect(dest);
+  src.start(t, offset);
+  src.stop(end + 0.02);
+  return end;
+}
+
+/** Spatial input chain (low-pass -> pan -> gain -> dest). Returns the node to feed. */
+export function makeSpatialChain(ctx, dest, { gain = 1, pan = 0, cutoff = 18000 } = {}) {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = Math.min(Math.max(cutoff, 200), ctx.sampleRate * 0.45);
+  lp.Q.value = 0.5;
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  lp.connect(g);
+  if (ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.min(Math.max(pan, -1), 1);
+    g.connect(p); p.connect(dest);
+  } else g.connect(dest);
+  return lp;
+}
+
+// ---------- combat ----------
+
+export function ram(ctx, dest, t, { killed = false, boosted = false } = {}) {
+  const s = (killed ? 1 : 0.7) * (boosted ? 1.2 : 1);
+  let end = 0;
+  end = Math.max(end, voice(ctx, dest, t, { f0: 150, f1: 36, dur: 0.25, a: 0.002, d: 0.35, peak: 0.55 * s }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.002, d: 0.2, peak: 0.4 * s, filter: { type: 'bandpass', f0: 2200, f1: 350, q: 1.1, dur: 0.2 } }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.02, { kind: 'brown', a: 0.004, d: 0.3, peak: 0.35 * s, filter: { type: 'lowpass', f0: 1200, f1: 150, q: 0.7, dur: 0.3 } }));
+  const ring = killed ? 0.07 : 0.045;
+  [1240, 1873, 2641].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + 0.005, { type: 'sine', f0: f * (boosted ? 1.12 : 1), a: 0.002, d: 0.35 + i * 0.12, peak: ring * s }));
+  });
+  if (killed) end = Math.max(end, voice(ctx, dest, t + 0.07, { f0: 90, f1: 30, dur: 0.3, d: 0.4, peak: 0.3 * s }));
+  return end - t;
+}
+
+export function bump(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { f0: 95, f1: 42, dur: 0.18, a: 0.003, d: 0.22, peak: 0.6 });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.003, d: 0.14, peak: 0.3, filter: { type: 'lowpass', f0: 500, f1: 150, dur: 0.14 } }));
+  return end - t;
+}
+
+export function explosion(ctx, dest, t, { size = 1, heavy = false } = {}) {
+  const r = rng(Math.floor(size * 1000) + (heavy ? 7 : 3));
+  let end = 0;
+  end = Math.max(end, voice(ctx, dest, t, { f0: 100, f1: 26, dur: 0.7 * size, a: 0.004, d: 0.9 * size, peak: 0.45 }));
+  if (heavy) end = Math.max(end, voice(ctx, dest, t + 0.03, { f0: 60, f1: 20, dur: 1.2, a: 0.01, d: 1.3, peak: 0.35 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.004, d: 1.0 * size, peak: 0.55, filter: { type: 'lowpass', f0: 3000, f1: 160, q: 0.7, dur: 1.0 * size } }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.002, d: 0.35 * size, peak: 0.2, filter: { type: 'highpass', f0: 2500, q: 0.5 } }));
+  const pops = Math.round(5 * size);
+  for (let i = 0; i < pops; i++) {
+    end = Math.max(end, noiseBurst(ctx, dest, t + 0.08 + r() * 0.6 * size, { a: 0.002, d: 0.04 + r() * 0.04, peak: 0.1 + r() * 0.08, filter: { type: 'bandpass', f0: 1200 + r() * 3000, q: 1.5 } }));
+  }
+  return end - t;
+}
+
+export function bombExplode(ctx, dest, t) { return explosion(ctx, dest, t, { size: 1.6, heavy: true }); }
+
+export function bombDrop(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { f0: 2300, f1: 650, dur: 1.15, a: 0.06, hold: 0.9, d: 0.2, peak: 0.16 });
+  end = Math.max(end, voice(ctx, dest, t, { f0: 2310, f1: 655, dur: 1.15, a: 0.06, hold: 0.9, d: 0.2, peak: 0.08, detune: 9 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.08, hold: 0.9, d: 0.2, peak: 0.07, filter: { type: 'bandpass', f0: 3200, f1: 1100, q: 6, dur: 1.15 } }));
+  return end - t;
+}
+
+export function diveWail(ctx, dest, t) {
+  const dur = 1.6;
+  const osc = ctx.createOscillator();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(240, t);
+  osc.frequency.exponentialRampToValueAtTime(900, t + dur);
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 6.5;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 22;
+  lfo.connect(lfoG); lfoG.connect(osc.frequency);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 3;
+  lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(2800, t + dur);
+  const g = ctx.createGain();
+  const end = env(g, t, 0.12, 0.2, 1.2, 0.25);
+  osc.connect(lp); lp.connect(g); g.connect(dest);
+  osc.start(t); lfo.start(t); osc.stop(end + 0.02); lfo.stop(end + 0.02);
+  return end - t;
+}
+
+export function split(ctx, dest, t) {
+  let end = 0;
+  for (let i = 0; i < 4; i++) {
+    const tt = t + i * 0.05;
+    end = Math.max(end, voice(ctx, dest, tt, { f0: 520 + i * 130, f1: 140, dur: 0.09, a: 0.002, d: 0.1, peak: 0.28 }));
+    end = Math.max(end, noiseBurst(ctx, dest, tt, { a: 0.002, d: 0.05, peak: 0.16, filter: { type: 'bandpass', f0: 1800 + i * 400, q: 1.2 } }));
+  }
+  return end - t;
+}
+
+// ---------- sites ----------
+
+export function targetDamaged(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { f0: 115, f1: 48, dur: 0.25, a: 0.003, d: 0.3, peak: 0.45 });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.004, d: 0.28, peak: 0.28, filter: { type: 'bandpass', f0: 900, f1: 280, q: 0.9, dur: 0.28 } }));
+  end = Math.max(end, voice(ctx, dest, t + 0.01, { f0: 780, a: 0.003, d: 0.6, peak: 0.05 }));
+  return end - t;
+}
+
+export function targetDestroyed(ctx, dest, t) {
+  const r = rng(99);
+  let end = noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.05, d: 2.1, peak: 0.55, filter: { type: 'lowpass', f0: 700, f1: 110, q: 0.8, dur: 2.2 } });
+  end = Math.max(end, voice(ctx, dest, t, { f0: 70, f1: 26, dur: 2, a: 0.04, d: 2, peak: 0.5 }));
+  for (let i = 0; i < 9; i++) {
+    end = Math.max(end, noiseBurst(ctx, dest, t + 0.3 + r() * 1.6, { a: 0.003, d: 0.06 + r() * 0.1, peak: 0.1 + r() * 0.08, filter: { type: 'bandpass', f0: 300 + r() * 1500, q: 1 } }));
+  }
+  return end - t;
+}
+
+export function klaxon(ctx, dest, t) {
+  let end = 0;
+  for (let i = 0; i < 3; i++) {
+    const tt = t + i * 0.46;
+    [600, 603].forEach((f, k) => {
+      end = Math.max(end, voice(ctx, dest, tt, { type: k ? 'sawtooth' : 'square', f0: f, f1: 520, dur: 0.32, a: 0.01, hold: 0.26, d: 0.05, peak: 0.12, filter: { type: 'lowpass', f0: 2200, q: 1 } }));
+    });
+  }
+  return end - t;
+}
+
+export function underAttack(ctx, dest, t) {
+  let end = 0;
+  [880, 660].forEach((f, i) => { end = Math.max(end, voice(ctx, dest, t + i * 0.2, { type: 'triangle', f0: f, a: 0.008, hold: 0.12, d: 0.08, peak: 0.2 })); });
+  return end - t;
+}
+
+// ---------- player ----------
+
+export function playerDamaged(ctx, dest, t) {
+  const r = rng(5);
+  let end = voice(ctx, dest, t, { f0: 190, f1: 80, dur: 0.15, a: 0.003, d: 0.15, peak: 0.25 });
+  for (let i = 0; i < 8; i++) {
+    end = Math.max(end, noiseBurst(ctx, dest, t + r() * 0.35, { a: 0.001, d: 0.02 + r() * 0.03, peak: 0.12 + r() * 0.16, filter: { type: 'highpass', f0: 1200 + r() * 2000, q: 0.7 } }));
+  }
+  return end - t;
+}
+
+export function playerDestroyed(ctx, dest, t) {
+  // static burst, then a hard cut to silence
+  const { src, offset } = noiseSource(ctx, 'white', true);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 0.4;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.5, t);
+  g.gain.setValueAtTime(0.5, t + 0.38);
+  g.gain.linearRampToValueAtTime(0, t + 0.4);
+  src.connect(bp); bp.connect(g); g.connect(dest);
+  src.start(t, offset); src.stop(t + 0.45);
+  voice(ctx, dest, t, { f0: 900, f1: 60, dur: 0.38, a: 0.005, hold: 0.0, d: 0.05, peak: 0.18 });
+  return 0.5;
+}
+
+export function launch(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 60, f1: 520, dur: 1.2, a: 0.2, hold: 0.9, d: 0.6, peak: 0.22, filter: { type: 'lowpass', f0: 500, f1: 3500, q: 1.5, dur: 1.2 } });
+  end = Math.max(end, voice(ctx, dest, t, { type: 'square', f0: 30, f1: 260, dur: 1.2, a: 0.2, hold: 0.9, d: 0.6, peak: 0.1, filter: { type: 'lowpass', f0: 400, q: 1 } }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.8, { a: 0.5, d: 0.7, peak: 0.3, filter: { type: 'bandpass', f0: 300, f1: 3500, q: 0.8, dur: 1.2 } }));
+  end = Math.max(end, voice(ctx, dest, t + 1.0, { f0: 110, f1: 38, dur: 0.3, a: 0.003, d: 0.35, peak: 0.45 }));
+  return end - t;
+}
+
+export function select(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { f0: 660, a: 0.006, d: 0.25, peak: 0.16 });
+  end = Math.max(end, voice(ctx, dest, t + 0.02, { f0: 990, a: 0.006, d: 0.2, peak: 0.08 }));
+  return end - t;
+}
+
+export function boostEngage(ctx, dest, t) {
+  let end = noiseBurst(ctx, dest, t, { a: 0.07, d: 0.55, peak: 0.35, filter: { type: 'bandpass', f0: 400, f1: 2600, q: 0.9, dur: 0.5 } });
+  end = Math.max(end, voice(ctx, dest, t, { type: 'sawtooth', f0: 70, f1: 220, dur: 0.4, a: 0.05, d: 0.4, peak: 0.18, filter: { type: 'lowpass', f0: 600, q: 1 } }));
+  return end - t;
+}
+
+// ---------- signal / battery ----------
+
+export function signalWeak(ctx, dest, t) {
+  let end = 0;
+  for (let i = 0; i < 2; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.13, { f0: 1300, f1: 1900, dur: 0.07, a: 0.004, hold: 0.04, d: 0.03, peak: 0.16 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.003, d: 0.2, peak: 0.05, filter: { type: 'highpass', f0: 3000 } }));
+  return end - t;
+}
+
+export function signalLost(ctx, dest, t) {
+  let end = noiseBurst(ctx, dest, t, { a: 0.003, hold: 0.1, d: 0.1, peak: 0.28, filter: { type: 'bandpass', f0: 2800, q: 0.4 } });
+  end = Math.max(end, voice(ctx, dest, t, { f0: 950, f1: 180, dur: 0.35, a: 0.005, d: 0.05, hold: 0.25, peak: 0.2 }));
+  return end - t;
+}
+
+export function batteryLow(ctx, dest, t) {
+  let end = 0;
+  for (let i = 0; i < 2; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.17, { f0: 880, a: 0.006, hold: 0.07, d: 0.05, peak: 0.22 }));
+  return end - t;
+}
+
+export function batteryCritical(ctx, dest, t) {
+  let end = 0;
+  for (let i = 0; i < 3; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.11, { type: 'square', f0: 1150, a: 0.004, hold: 0.05, d: 0.03, peak: 0.13, filter: { type: 'lowpass', f0: 3000 } }));
+  return end - t;
+}
+
+// ---------- waves / score / UI ----------
+
+export function tick(ctx, dest, t) { return voice(ctx, dest, t, { f0: 1000, a: 0.003, hold: 0.02, d: 0.05, peak: 0.22 }) - t; }
+
+export function waveStart(ctx, dest, t, { boss = false } = {}) {
+  let end = 0;
+  if (boss) {
+    [55, 58, 82.4].forEach((f, i) => {
+      end = Math.max(end, voice(ctx, dest, t, { type: 'sawtooth', f0: f, f1: f * 0.94, dur: 2, a: 0.15, hold: 0.8, d: 1.2, peak: 0.16 - i * 0.02, filter: { type: 'lowpass', f0: 500, f1: 220, q: 1.2, dur: 2 } }));
+    });
+    end = Math.max(end, voice(ctx, dest, t + 0.05, { f0: 70, f1: 30, dur: 0.6, a: 0.01, d: 1.4, peak: 0.4 }));
+    end = Math.max(end, voice(ctx, dest, t + 0.9, { f0: 70, f1: 30, dur: 0.6, a: 0.01, d: 1.2, peak: 0.3 }));
+  } else {
+    [220, 330, 440].forEach((f, i) => {
+      end = Math.max(end, voice(ctx, dest, t + i * 0.05, { type: 'sawtooth', f0: f, a: 0.01, hold: 0.15, d: 0.5, peak: 0.1, detune: i * 4, filter: { type: 'lowpass', f0: 1200, f1: 3000, q: 1, dur: 0.3 } }));
+    });
+    end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.1, d: 0.4, peak: 0.1, filter: { type: 'bandpass', f0: 500, f1: 3000, q: 0.8, dur: 0.4 } }));
+  }
+  return end - t;
+}
+
+export function waveClear(ctx, dest, t) {
+  let end = 0;
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.09, { f0: f, a: 0.004, d: 0.6, peak: 0.16 }));
+    end = Math.max(end, voice(ctx, dest, t + i * 0.09, { type: 'triangle', f0: f * 2, a: 0.004, d: 0.4, peak: 0.05 }));
+  });
+  return end - t;
+}
+
+export function scoreAdd(ctx, dest, t, { combo = 1 } = {}) {
+  const semis = Math.min(Math.max((combo - 1) * 2, 0), 16);
+  const f = 520 * Math.pow(2, semis / 12);
+  let end = voice(ctx, dest, t, { type: 'triangle', f0: f, f1: f * 1.5, dur: 0.07, a: 0.003, d: 0.1, peak: 0.2 });
+  end = Math.max(end, voice(ctx, dest, t, { f0: f * 2, a: 0.003, d: 0.08, peak: 0.05 }));
+  return end - t;
+}
+
+export function gameOver(ctx, dest, t) {
+  let end = 0;
+  [440, 370, 294, 220].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.38, { type: 'sawtooth', f0: f, f1: f * 0.97, dur: 0.4, a: 0.01, hold: 0.25, d: 0.15, peak: 0.16, filter: { type: 'lowpass', f0: 1400, q: 1 } }));
+  });
+  end = Math.max(end, voice(ctx, dest, t + 1.5, { f0: 110, f1: 45, dur: 1.2, a: 0.02, d: 1.3, peak: 0.4 }));
+  return end - t;
+}
+
+export function uiStart(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { f0: 440, f1: 880, dur: 0.12, a: 0.004, d: 0.18, peak: 0.2 });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.001, d: 0.02, peak: 0.1, filter: { type: 'highpass', f0: 3000 } }));
+  return end - t;
+}
+
+export function uiClick(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { f0: 1300, f1: 900, dur: 0.03, a: 0.002, d: 0.05, peak: 0.18 });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.001, d: 0.015, peak: 0.06, filter: { type: 'highpass', f0: 4000 } }));
+  return end - t;
+}
+
+/** Registry used by audio.js, the audition page and the offline self-check. bus: sfx | alarm */
+export const SOUNDS = [
+  { id: 'ram', fn: ram, opts: {}, bus: 'sfx' },
+  { id: 'ramKill', fn: ram, opts: { killed: true }, bus: 'sfx' },
+  { id: 'ramBoostKill', fn: ram, opts: { killed: true, boosted: true }, bus: 'sfx' },
+  { id: 'bump', fn: bump, opts: {}, bus: 'sfx' },
+  { id: 'explosion', fn: explosion, opts: {}, bus: 'sfx' },
+  { id: 'bombExplode', fn: bombExplode, opts: {}, bus: 'sfx' },
+  { id: 'bombDrop', fn: bombDrop, opts: {}, bus: 'sfx' },
+  { id: 'diveWail', fn: diveWail, opts: {}, bus: 'sfx' },
+  { id: 'split', fn: split, opts: {}, bus: 'sfx' },
+  { id: 'targetDamaged', fn: targetDamaged, opts: {}, bus: 'sfx' },
+  { id: 'targetDestroyed', fn: targetDestroyed, opts: {}, bus: 'sfx' },
+  { id: 'klaxon', fn: klaxon, opts: {}, bus: 'alarm' },
+  { id: 'underAttack', fn: underAttack, opts: {}, bus: 'alarm' },
+  { id: 'playerDamaged', fn: playerDamaged, opts: {}, bus: 'sfx' },
+  { id: 'playerDestroyed', fn: playerDestroyed, opts: {}, bus: 'sfx' },
+  { id: 'launch', fn: launch, opts: {}, bus: 'sfx' },
+  { id: 'select', fn: select, opts: {}, bus: 'sfx' },
+  { id: 'boostEngage', fn: boostEngage, opts: {}, bus: 'sfx' },
+  { id: 'signalWeak', fn: signalWeak, opts: {}, bus: 'alarm' },
+  { id: 'signalLost', fn: signalLost, opts: {}, bus: 'alarm' },
+  { id: 'batteryLow', fn: batteryLow, opts: {}, bus: 'alarm' },
+  { id: 'batteryCritical', fn: batteryCritical, opts: {}, bus: 'alarm' },
+  { id: 'tick', fn: tick, opts: {}, bus: 'alarm' },
+  { id: 'waveStart', fn: waveStart, opts: {}, bus: 'sfx' },
+  { id: 'waveStartBoss', fn: waveStart, opts: { boss: true }, bus: 'sfx' },
+  { id: 'waveClear', fn: waveClear, opts: {}, bus: 'sfx' },
+  { id: 'scoreAdd', fn: scoreAdd, opts: { combo: 1 }, bus: 'sfx' },
+  { id: 'scoreAddCombo8', fn: scoreAdd, opts: { combo: 8 }, bus: 'sfx' },
+  { id: 'gameOver', fn: gameOver, opts: {}, bus: 'sfx' },
+  { id: 'uiStart', fn: uiStart, opts: {}, bus: 'sfx' },
+  { id: 'uiClick', fn: uiClick, opts: {}, bus: 'sfx' },
+];
+export const SOUND_BY_ID = Object.fromEntries(SOUNDS.map(s => [s.id, s]));

@@ -1,0 +1,240 @@
+// Wave director: authored waves 1..10, then endless looping with scaling counts.
+import * as THREE from 'three';
+import { registerTuning } from '../config.js';
+import { mulberry32 } from '../core/math.js';
+import { LAYOUT } from '../world/layout.js';
+import { heightAt } from '../world/terrain.js';
+
+const T = registerTuning('waves', {
+  firstCountdown: 5,      // s before wave 1
+  breather: 12,           // s between waves (from wave:clear)
+  clearHold: 2,           // s the state reads 'clear' before 'countdown'
+  safetyTimeout: 150,     // s after the last spawn before leftovers are despawned
+  loopScale: 0.3,         // extra count fraction per full loop of 10 waves
+  seed: 7141,
+  minJitter: 6,           // m, spacing jitter for multi-enemy groups
+}, {
+  firstCountdown: { min: 0, max: 30, step: 0.5 },
+  breather: { min: 1, max: 60, step: 0.5 },
+  clearHold: { min: 0, max: 10, step: 0.5 },
+  safetyTimeout: { min: 10, max: 600, step: 5 },
+  loopScale: { min: 0, max: 2, step: 0.05 },
+  seed: { min: 1, max: 99999, step: 1 },
+  minJitter: { min: 0, max: 30, step: 1 },
+});
+
+// Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees), interval? (s between members) }
+export const WAVES = [
+  { name: 'First Contact', groups: [
+    { type: 'scout', count: 3, delay: 0, spread: 40, sector: 'N' },
+  ] },
+  { name: 'Dive Test', groups: [
+    { type: 'scout', count: 3, delay: 0, spread: 50, sector: 'NE' },
+    { type: 'kamikaze', count: 2, delay: 8, spread: 60, sector: 'E' },
+  ] },
+  { name: 'Heavy Lift', groups: [
+    { type: 'bomber', count: 1, delay: 0, spread: 0, sector: 'W' },
+    { type: 'scout', count: 3, delay: 3, spread: 40, sector: 'W' },
+  ] },
+  { name: 'Split Decision', groups: [
+    { type: 'splitter', count: 2, delay: 0, spread: 60, sector: 'S' },
+    { type: 'swarmlet', count: 6, delay: 6, spread: 50, sector: 'SE' },
+    { type: 'swarmlet', count: 5, delay: 16, spread: 50, sector: 'SW' },
+  ] },
+  { name: 'Carrier Inbound', groups: [
+    { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'N' },
+    { type: 'scout', count: 4, delay: 5, spread: 50, sector: 'NW' },
+    { type: 'kamikaze', count: 2, delay: 20, spread: 60, sector: 'NE' },
+  ] },
+  { name: 'Pincer', groups: [
+    { type: 'scout', count: 4, delay: 0, spread: 50, sector: 'N' },
+    { type: 'kamikaze', count: 3, delay: 5, spread: 60, sector: 'S' },
+    { type: 'splitter', count: 1, delay: 10, spread: 0, sector: 'E' },
+  ] },
+  { name: 'Bomb Run', groups: [
+    { type: 'bomber', count: 2, delay: 0, spread: 80, sector: 'E', interval: 4 },
+    { type: 'scout', count: 4, delay: 4, spread: 50, sector: 'W' },
+    { type: 'swarmlet', count: 8, delay: 12, spread: 60, sector: 'NW' },
+  ] },
+  { name: 'Dive Bombers', groups: [
+    { type: 'kamikaze', count: 5, delay: 0, spread: 80, sector: 'N' },
+    { type: 'splitter', count: 2, delay: 6, spread: 60, sector: 'S' },
+    { type: 'bomber', count: 1, delay: 12, spread: 0, sector: 'SW' },
+  ] },
+  { name: 'Full Spectrum', groups: [
+    { type: 'scout', count: 5, delay: 0, spread: 60, sector: 'NE' },
+    { type: 'kamikaze', count: 4, delay: 6, spread: 70, sector: 'SW' },
+    { type: 'bomber', count: 2, delay: 10, spread: 80, sector: 'E', interval: 3 },
+    { type: 'splitter', count: 2, delay: 16, spread: 60, sector: 'W' },
+    { type: 'swarmlet', count: 8, delay: 22, spread: 60, sector: 'S' },
+  ] },
+  { name: 'Carrier Prime', groups: [
+    { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'W' },
+    { type: 'scout', count: 6, delay: 4, spread: 60, sector: 'NW' },
+    { type: 'bomber', count: 2, delay: 12, spread: 80, sector: 'E', interval: 3 },
+    { type: 'kamikaze', count: 4, delay: 24, spread: 80, sector: 'N' },
+    { type: 'swarmlet', count: 8, delay: 34, spread: 60, sector: 'S' },
+  ] },
+];
+
+const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+const SECTOR_HALF = 22.5;
+
+/** Resolve wave number n (1-based) to { index, name, boss, groups } including loop scaling. */
+export function waveDef(n, scaleBy = T.loopScale) {
+  const base = WAVES[(n - 1) % WAVES.length];
+  const loop = Math.floor((n - 1) / WAVES.length);
+  const scale = 1 + scaleBy * loop;
+  const groups = base.groups.map(g => {
+    let count = g.type === 'carrier' ? 1 + Math.floor(loop / 2) : Math.ceil(g.count * scale);
+    return { ...g, count, delay: loop > 0 ? g.delay * Math.max(0.5, 1 - 0.08 * loop) : g.delay };
+  });
+  return {
+    index: n,
+    name: loop > 0 ? `${base.name} +${loop}` : base.name,
+    boss: groups.some(g => g.type === 'carrier'),
+    groups,
+  };
+}
+
+function waveEnemyCount(def) { return def.groups.reduce((a, g) => a + g.count, 0); }
+
+export function createWaves(game) {
+  let rng = mulberry32(T.seed);
+  let pending = [];      // { t, type, bearing, offX, offZ }
+  let waveTime = 0;
+  let lastSpawnAt = 0;
+  let clearHold = 0;
+
+  const waves = {
+    index: 0, state: 'idle', countdown: 0, remaining: 0, current: null, next: null,
+    start, update, reset, skip,
+  };
+
+  function aliveCount() { return game.enemies ? game.enemies.aliveCount || 0 : 0; }
+
+  function pickBearing(sector) {
+    if (typeof sector === 'number') return (sector + (rng() - 0.5) * 2 * SECTOR_HALF) * Math.PI / 180;
+    if (sector === 'any' || SECTOR_BEARING[sector] === undefined) return rng() * Math.PI * 2;
+    return (SECTOR_BEARING[sector] + (rng() - 0.5) * 2 * SECTOR_HALF) * Math.PI / 180;
+  }
+
+  function buildPending(def) {
+    const list = [];
+    for (let gi = 0; gi < def.groups.length; gi++) {
+      const g = def.groups[gi];
+      const bearing = pickBearing(g.sector);
+      for (let k = 0; k < g.count; k++) {
+        const a = rng() * Math.PI * 2;
+        const r = Math.sqrt(rng()) * Math.max(g.spread || 0, g.count > 1 ? T.minJitter : 0);
+        list.push({ t: g.delay + k * (g.interval || 0), type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng() });
+      }
+    }
+    list.sort((a, b) => a.t - b.t);
+    return list;
+  }
+
+  function spawnPos(p) {
+    const R = LAYOUT.spawnRadius;
+    const x = Math.sin(p.bearing) * R + p.offX;
+    const z = -Math.cos(p.bearing) * R + p.offZ;
+    const [a0, a1] = LAYOUT.spawnAltitude;
+    return new THREE.Vector3(x, heightAt(x, z) + a0 + p.alt * (a1 - a0), z);
+  }
+
+  function emitCountdown(index, seconds) {
+    waves.next = waveDef(index);
+    game.events.emit('wave:countdown', { index, seconds, boss: waves.next.boss });
+  }
+
+  function beginWave(n) {
+    const def = waveDef(n);
+    waves.index = n;
+    waves.current = { index: n, name: def.name, boss: def.boss };
+    waves.state = 'active';
+    waves.countdown = 0;
+    pending = buildPending(def);
+    waveTime = 0; lastSpawnAt = 0;
+    waves.remaining = pending.length + aliveCount();
+    game.events.emit('wave:start', { index: n, name: def.name, boss: def.boss, count: waveEnemyCount(def) });
+    spawnDue();
+  }
+
+  function spawnDue() {
+    if (!game.enemies) return;
+    while (pending.length && pending[0].t <= waveTime) {
+      const p = pending.shift();
+      game.enemies.spawn(p.type, spawnPos(p), {});
+      lastSpawnAt = waveTime;
+    }
+  }
+
+  function siteIntegrity() {
+    const d = game.systems && game.systems.defense;
+    const f = id => (d ? d.integrity(id) : 1);
+    return { village: f('village'), plant: f('plant'), relay: f('relay') };
+  }
+
+  function despawnLeftovers() {
+    const en = game.enemies;
+    if (!en || !en.list) return;
+    for (const e of [...en.list]) if (e.alive) en.kill(e, 'despawn');
+  }
+
+  function finishWave() {
+    waves.remaining = 0;
+    waves.state = 'clear';
+    clearHold = T.clearHold;
+    waves.countdown = T.breather;
+    game.events.emit('wave:clear', { index: waves.index, integrity: siteIntegrity() });
+    emitCountdown(waves.index + 1, waves.countdown);
+  }
+
+  function start() {
+    reset();
+    waves.state = 'countdown';
+    waves.countdown = T.firstCountdown;
+    emitCountdown(1, waves.countdown);
+  }
+
+  function update(dt) {
+    if (game.state && game.state !== 'playing') return;
+    if (waves.state === 'countdown' || waves.state === 'clear') {
+      waves.countdown -= dt;
+      if (waves.state === 'clear') {
+        clearHold -= dt;
+        if (clearHold <= 0) waves.state = 'countdown';
+      }
+      if (waves.countdown <= 0) { waves.countdown = 0; beginWave(waves.index + 1); }
+      return;
+    }
+    if (waves.state !== 'active') return;
+    waveTime += dt;
+    spawnDue();
+    const alive = aliveCount();
+    waves.remaining = pending.length + alive;
+    if (pending.length === 0) {
+      if (alive === 0) { finishWave(); return; }
+      if (waveTime - lastSpawnAt > T.safetyTimeout) {
+        despawnLeftovers();
+        finishWave();
+      }
+    }
+  }
+
+  function skip() {
+    if (waves.state === 'idle') { start(); }
+    pending = [];
+    despawnLeftovers();
+    beginWave(waves.index + 1);
+  }
+
+  function reset() {
+    rng = mulberry32(T.seed);
+    pending = []; waveTime = 0; lastSpawnAt = 0; clearHold = 0;
+    waves.index = 0; waves.state = 'idle'; waves.countdown = 0; waves.remaining = 0;
+    waves.current = null; waves.next = null;
+  }
+
+  return waves;
+}

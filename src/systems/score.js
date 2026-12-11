@@ -1,0 +1,129 @@
+// Score: kill points, combo multiplier, bonuses, stats and a persisted best score.
+import * as THREE from 'three';
+import { registerTuning } from '../config.js';
+
+const T = registerTuning('score', {
+  comboWindow: 4,          // s to chain the next kill
+  maxCombo: 8,
+  boostedRamBonus: 60,
+  lastSecondBonus: 80,
+  lastSecondRange: 45,     // m from a living target's footprint edge
+  waveBase: 200,
+  wavePerIndex: 50,
+}, {
+  comboWindow: { min: 1, max: 10, step: 0.1 },
+  maxCombo: { min: 1, max: 16, step: 1 },
+  boostedRamBonus: { min: 0, max: 500, step: 5 },
+  lastSecondBonus: { min: 0, max: 500, step: 5 },
+  lastSecondRange: { min: 5, max: 150, step: 1 },
+  waveBase: { min: 0, max: 2000, step: 10 },
+  wavePerIndex: { min: 0, max: 500, step: 5 },
+});
+
+export const FALLBACK_SCORE = { scout: 100, kamikaze: 150, bomber: 250, splitter: 200, swarmlet: 50, carrier: 1500, carrierPod: 300 };
+const STORAGE_KEY = 'fpv-interceptor-best';
+
+function newStats() { return { byType: {}, rams: 0, boostedRams: 0, lostDrones: 0, wavesCleared: 0, time: 0 }; }
+
+function loadBest() {
+  try {
+    const ls = typeof localStorage !== 'undefined' ? localStorage : null;
+    const v = ls ? parseInt(ls.getItem(STORAGE_KEY), 10) : 0;
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch { return 0; }
+}
+function saveBest(v) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, String(v)); } catch { /* ignore */ }
+}
+
+export function createScore(game) {
+  let chain = 0;          // consecutive kills inside the window
+  let timeLeft = 0;       // s of combo window left
+
+  const score = {
+    score: 0, combo: 1, comboTimer: 0, kills: 0, best: loadBest(), stats: newStats(),
+    update, reset, save, award,
+  };
+
+  function save() {
+    if (score.score > score.best) score.best = score.score;
+    saveBest(score.best);
+  }
+
+  function award(points, label, pos) {
+    points = Math.round(points);
+    if (!(points > 0)) return;
+    score.score += points;
+    if (score.score > score.best) score.best = score.score;
+    game.events.emit('score:add', {
+      points, label, pos: pos ? new THREE.Vector3(pos.x, pos.y, pos.z) : null, combo: score.combo,
+    });
+  }
+
+  function breakCombo() { chain = 0; timeLeft = 0; score.combo = 1; score.comboTimer = 0; }
+
+  function nearAliveTarget(pos) {
+    const list = game.world && game.world.targets;
+    if (!list || !pos) return false;
+    for (const t of list) {
+      if (!t.alive) continue;
+      const dh = Math.hypot(pos.x - t.pos.x, pos.z - t.pos.z) - t.radius;
+      if (dh <= T.lastSecondRange && pos.y <= t.pos.y + t.height + T.lastSecondRange) return true;
+    }
+    return false;
+  }
+
+  game.events.on('enemy:killed', ev => {
+    if (!ev || !ev.byPlayer || !ev.enemy) return;
+    const e = ev.enemy;
+    const pos = ev.pos || e.pos;
+    chain = timeLeft > 0 ? chain + 1 : 1;
+    timeLeft = T.comboWindow;
+    score.combo = Math.min(T.maxCombo, chain);
+    score.comboTimer = 1;
+    score.kills++;
+    score.stats.byType[e.type] = (score.stats.byType[e.type] || 0) + 1;
+    const base = (e.def && e.def.score) || FALLBACK_SCORE[e.type] || 100;
+    const name = (e.def && e.def.name) || e.type;
+    award(base * score.combo, String(name).toUpperCase(), pos);
+    if (nearAliveTarget(pos)) award(T.lastSecondBonus * score.combo, 'LAST SECOND', pos);
+  });
+
+  game.events.on('ram', ev => {
+    if (!ev) return;
+    score.stats.rams++;
+    if (ev.boosted) {
+      score.stats.boostedRams++;
+      award(T.boostedRamBonus * score.combo, 'BOOST RAM', ev.pos);
+    }
+  });
+
+  game.events.on('wave:clear', ev => {
+    score.stats.wavesCleared++;
+    const i = ev && ev.integrity ? ev.integrity : { village: 1, plant: 1, relay: 1 };
+    const avg = ((i.village ?? 1) + (i.plant ?? 1) + (i.relay ?? 1)) / 3;
+    const idx = (ev && ev.index) || 1;
+    award((T.waveBase + T.wavePerIndex * idx) * avg, 'WAVE CLEAR', null);
+  });
+
+  game.events.on('player:destroyed', () => { score.stats.lostDrones++; breakCombo(); });
+  game.events.on('game:over', () => save());
+
+  function update(dt) {
+    if (game.state && game.state !== 'playing') return;
+    score.stats.time += dt;
+    if (timeLeft > 0) {
+      timeLeft -= dt;
+      if (timeLeft <= 0) breakCombo();
+      else score.comboTimer = timeLeft / T.comboWindow;
+    }
+  }
+
+  function reset() {
+    save();
+    score.score = 0; score.kills = 0; score.stats = newStats();
+    breakCombo();
+  }
+
+  return score;
+}

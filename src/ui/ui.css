@@ -1,0 +1,101 @@
+/* Menus for FPV Interceptor. Colours / fonts come from CSS variables set by menus.js from game.theme.hud. */
+.fm-root {
+  --col: #ffffff; --enemy: #ff5a4a; --accent: #ffd24a; --warn: #ffb020;
+  --font: "Segoe UI", system-ui, sans-serif; --weight: 600; --lw: 2px;
+  --panel: rgba(20, 30, 40, .35); --ink: transparent; --glow: none; --bg: rgba(6, 10, 16, .72);
+  --radius: 0px; --upper: none; --track: .08em;
+  position: fixed; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center;
+  font-family: var(--font); font-weight: var(--weight); color: var(--col);
+  text-shadow: var(--glow), 0 1px 2px rgba(0, 0, 0, .55);
+  user-select: none; -webkit-user-select: none; overflow: auto;
+  background:
+    radial-gradient(ellipse at 30% 40%, rgba(0, 0, 0, .15), var(--bg) 70%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .025) 0 1px, transparent 1px 4px);
+}
+.fm-root.fm-open { display: flex; animation: fm-in .28s ease-out both; }
+.fm-root.fm-ink { text-shadow: 0 0 0 transparent; -webkit-text-stroke: 0; }
+.fm-root.fm-ink .fm-h1, .fm-root.fm-ink .fm-big, .fm-root.fm-ink .fm-btn { paint-order: stroke fill; -webkit-text-stroke: 5px var(--ink); }
+.fm-root.fm-osd { text-transform: uppercase; letter-spacing: .04em; }
+.fm-root.fm-osd .fm-panel { border-style: dashed; }
+@keyframes fm-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+.fm-panel {
+  position: relative; box-sizing: border-box; width: min(960px, 94vw); max-height: 96vh; overflow: auto;
+  padding: clamp(18px, 3.4vh, 38px) clamp(20px, 3.4vw, 44px);
+  background: var(--panel); backdrop-filter: blur(6px) saturate(1.1);
+  border: var(--lw) solid var(--col); border-radius: var(--radius);
+  box-shadow: 0 10px 50px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .06);
+}
+.fm-panel::before, .fm-panel::after {
+  content: ""; position: absolute; width: 22px; height: 22px; border: 0 solid var(--accent); pointer-events: none;
+}
+.fm-panel::before { left: -6px; top: -6px; border-width: 4px 0 0 4px; }
+.fm-panel::after { right: -6px; bottom: -6px; border-width: 0 4px 4px 0; }
+.fm-narrow { width: min(560px, 94vw); }
+
+.fm-kicker { font-size: .78rem; letter-spacing: .32em; text-transform: uppercase; color: var(--accent); margin: 0 0 6px; }
+.fm-h1 {
+  margin: 0; font-size: clamp(2.2rem, 7.4vh, 4.6rem); line-height: .95; font-weight: 900; letter-spacing: .01em;
+  text-transform: uppercase; color: var(--col);
+}
+.fm-h1 em { font-style: normal; color: var(--accent); }
+.fm-big { margin: 0; font-size: clamp(1.8rem, 5.6vh, 3.2rem); font-weight: 900; text-transform: uppercase; letter-spacing: .02em; }
+.fm-big.fm-bad { color: var(--enemy); }
+.fm-premise { margin: 12px 0 0; max-width: 60ch; font-size: clamp(.95rem, 2vh, 1.15rem); line-height: 1.45; opacity: .92; }
+.fm-sub { margin: 8px 0 0; font-size: 1.05rem; opacity: .9; }
+
+.fm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 30px; margin: clamp(14px, 2.6vh, 26px) 0 0; }
+.fm-controls { width: 100%; border-collapse: collapse; font-size: clamp(.78rem, 1.7vh, .95rem); }
+.fm-controls caption { text-align: left; color: var(--accent); font-size: .72rem; letter-spacing: .26em; text-transform: uppercase; padding-bottom: 6px; }
+.fm-controls td { padding: 3px 0; border-bottom: 1px solid rgba(255, 255, 255, .12); vertical-align: top; }
+.fm-controls td:first-child { opacity: .75; padding-right: 12px; white-space: nowrap; }
+.fm-controls td:last-child { text-align: right; }
+kbd {
+  display: inline-block; min-width: 1.4em; padding: 0 .4em; margin-left: 2px; text-align: center; font: inherit; font-size: .9em;
+  border: 1.5px solid var(--col); border-radius: 3px; background: rgba(0, 0, 0, .28); line-height: 1.35;
+}
+
+.fm-row { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; margin-top: clamp(16px, 3vh, 30px); }
+.fm-btn {
+  appearance: none; cursor: pointer; font: inherit; font-weight: 800; font-size: 1.05rem; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--col); background: transparent; border: var(--lw) solid var(--col); border-radius: var(--radius);
+  padding: .7em 1.5em; transition: transform .08s, background .15s, color .15s; text-shadow: inherit;
+  clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+}
+.fm-btn:hover, .fm-btn:focus-visible { background: rgba(255, 255, 255, .14); outline: none; transform: translateY(-1px); }
+.fm-btn:active { transform: translateY(1px); }
+.fm-btn.fm-primary { background: var(--accent); color: #101418; border-color: var(--accent); text-shadow: none; font-size: 1.2rem; padding: .75em 2.2em; }
+.fm-btn.fm-primary:hover, .fm-btn.fm-primary:focus-visible { filter: brightness(1.12); background: var(--accent); }
+.fm-root.fm-ink .fm-btn.fm-primary { -webkit-text-stroke: 0; border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--ink); }
+.fm-hint { font-size: .78rem; opacity: .7; letter-spacing: .1em; text-transform: uppercase; }
+.fm-best { margin-left: auto; text-align: right; }
+.fm-best b { display: block; font-size: 1.7rem; color: var(--accent); font-weight: 900; line-height: 1; }
+.fm-best span { font-size: .7rem; letter-spacing: .26em; text-transform: uppercase; opacity: .75; }
+
+.fm-themes { display: flex; align-items: center; gap: 8px; margin-top: 18px; font-size: .74rem; letter-spacing: .2em; text-transform: uppercase; }
+.fm-themes > span { opacity: .75; margin-right: 4px; }
+.fm-theme {
+  cursor: pointer; font: inherit; font-weight: 800; color: var(--col); background: rgba(0, 0, 0, .25); border: 1.5px solid var(--col);
+  width: 2.1em; height: 2.1em; border-radius: var(--radius); text-shadow: none;
+}
+.fm-theme:hover { background: rgba(255, 255, 255, .18); }
+.fm-theme.fm-on { background: var(--accent); color: #101418; border-color: var(--accent); }
+.fm-themename { opacity: .8; margin-left: 6px; letter-spacing: .1em; }
+
+.fm-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0 0; }
+.fm-stat { border: 1.5px solid rgba(255, 255, 255, .28); padding: 9px 12px; background: rgba(0, 0, 0, .2); }
+.fm-stat b { display: block; font-size: 1.5rem; font-weight: 900; line-height: 1.1; }
+.fm-stat span { font-size: .68rem; letter-spacing: .22em; text-transform: uppercase; opacity: .75; }
+.fm-stat.fm-hi b { color: var(--accent); }
+.fm-kills { margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .9rem; }
+.fm-kills i { font-style: normal; opacity: .7; margin-right: 6px; text-transform: uppercase; letter-spacing: .12em; font-size: .72rem; }
+
+.fm-slider { display: flex; align-items: center; gap: 14px; margin-top: 22px; font-size: .85rem; letter-spacing: .16em; text-transform: uppercase; }
+.fm-slider input { flex: 1; accent-color: var(--accent); height: 22px; cursor: pointer; }
+.fm-slider output { min-width: 3ch; text-align: right; }
+
+@media (max-width: 760px), (max-height: 560px) {
+  .fm-cols { grid-template-columns: 1fr; gap: 8px; }
+  .fm-stats { grid-template-columns: repeat(2, 1fr); }
+  .fm-h1 { font-size: clamp(1.8rem, 9vw, 3rem); }
+}
