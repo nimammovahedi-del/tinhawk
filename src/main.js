@@ -51,7 +51,7 @@ const game = {
 };
 window.__game = game;
 
-const themeId = (Q.get('theme') || store.get('fpv-interceptor-theme', DEFAULT_THEME)).toUpperCase();
+const themeId = (Q.get('theme') || store.get('fpv-interceptor-look', DEFAULT_THEME)).toUpperCase();
 const world = createWorld(game, THEMES[themeId] ? themeId : DEFAULT_THEME);
 if (Q.get('mood')) world.setMood(Q.get('mood'), 0);
 
@@ -134,7 +134,7 @@ function toMenu() { game.state = 'menu'; game.player.idle(); game.menus.show('ti
 E.on('ui:start', () => { game.audio.unlock(); startRun(); });
 E.on('ui:restart', () => { game.audio.unlock(); startRun(); });
 E.on('ui:resume', resume);
-E.on('ui:theme', p => { if (p && THEMES[p.id]) { world.setTheme(p.id); store.set('fpv-interceptor-theme', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
+E.on('ui:theme', p => { if (p && THEMES[p.id]) { world.setTheme(p.id); store.set('fpv-interceptor-look', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
 E.on('ui:volume', p => game.audio.setVolume?.(p?.value ?? 0.8));
 let lastMenuData;
 E.on('game:over', p => {

@@ -32,11 +32,15 @@ export function createSky(game, theme) {
   const uniforms = {
     top: { value: cur.top }, mid: { value: cur.mid }, hor: { value: cur.hor }, bot: { value: cur.bot },
     sunDir: { value: cur.sunDir }, sunCol: { value: cur.sun }, disc: { value: cur.sunDisc }, hard: { value: theme.toon ? 1 : 0 },
+    deck: { value: theme.cloudDeck || 0 }, time: { value: 0 },
   };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vDir; uniform vec3 top, mid, hor, bot, sunDir, sunCol; uniform float disc, hard;
+    fragmentShader: `varying vec3 vDir; uniform vec3 top, mid, hor, bot, sunDir, sunCol; uniform float disc, hard, deck, time;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.0, 9.0); a *= 0.5; } return s; }
       void main(){ vec3 d = normalize(vDir); float h = d.y; vec3 c;
         if (h < 0.0) c = mix(hor, bot, smoothstep(0.0, -0.25, h));
         else if (h < 0.22) c = mix(hor, mid, pow(h / 0.22, 0.7));
@@ -45,6 +49,11 @@ export function createSky(game, theme) {
         float core = smoothstep(0.9993, 0.9996, s) * 1.2;
         float halo = mix(pow(s, 180.0) * 0.55 + pow(s, 14.0) * 0.22, 0.0, hard);
         c += sunCol * disc * (core + halo);
+        if (deck > 0.0 && h > 0.0) {   // overcast cloud deck: slow-moving light and dark bands
+          vec2 q = d.xz / (h + 0.14) * 1.25 + vec2(0.006, 0.002) * time;
+          float cl = smoothstep(0.28, 0.78, fbm(q) * 0.72 + fbm(q * 2.9 + 5.0) * 0.28);
+          c = mix(c, c * mix(0.66, 1.16, cl), deck * smoothstep(0.03, 0.42, h));
+        }
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -110,6 +119,7 @@ export function createSky(game, theme) {
     }
     // follow the camera so the dome never clips
     if (game.camera) { dome.position.copy(game.camera.position); stars.position.copy(game.camera.position); }
+    uniforms.time.value = time;
     // clouds drift
     let i = 0;
     for (const c of cloudData) {

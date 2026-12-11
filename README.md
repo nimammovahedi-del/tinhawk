@@ -46,8 +46,19 @@ The game must be served over http (browsers block ES modules from `file://`), wh
 
 ### Art themes
 
-The title screen has four switchable art themes (A low-poly sunrise, B gritty analog feed, C bright
-toon, D dusk neon). The choice is remembered. `mockups/index.html` is the original style comparison.
+The game's look is **B, the gritty analog FPV feed**: an overcast valley seen through a goggle
+camera with scanlines, grain and static, and a HUD laid out like a real goggle on-screen display
+(link quality, cell voltage, flight timer, speed and altitude tapes, artificial horizon, heading
+tape, home arrow). The title screen can still switch to the other three looks (A low-poly sunrise,
+C bright toon, D dusk neon); the choice is remembered. `mockups/index.html` is the original style
+comparison.
+
+The valley is generated in code, with no image or model files: a ground plan (`src/world/plan.js`)
+lays out field parcels, roads, village lanes and yards, ponds, farms, hamlets and a wind farm; a
+painted ground map (`src/world/groundMap.js`) turns that plan into crop rows, road markings and soft
+shadows; and `src/world/scenery.js` fills it with about 10,000 trees, hedgerows, fences, farm
+buildings, vehicles, street lamps and power-station clutter. Only the defended buildings have
+collision and health.
 
 ## Tuning the feel
 
@@ -80,7 +91,8 @@ start.bat             starts the local server and opens the browser
 src/main.js           boot, state machine, main loop
 src/config.js         tuning registry used by the debug panel
 src/core/             events, math helpers, input (keyboard, mouse, gamepad)
-src/world/            layout, height field, targets, themed terrain / props / sky, themes and moods
+src/world/            layout, height field, targets, ground plan, painted ground map, scenery,
+                      themed terrain / props / sky, themes and moods
 src/player/           flight model, FPV camera rig, drone lifecycle and redeploy, autopilot
 src/enemies/          enemy types, steering AI, manager, models
 src/combat/           swept collision helpers, ram / bump / impact resolution, aim assist

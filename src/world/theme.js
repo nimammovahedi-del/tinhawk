@@ -21,13 +21,13 @@ const MOODS_NATURAL = [
 ];
 const MOODS_GRITTY = [
   { id: 'overcast', name: 'Overcast', sky: ['#878c92', '#a2a5a6', '#b6b8b4', '#9a9c98'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
-    fog: ['#abada8', 90, 1050], hemi: ['#c8ccd0', '#6a6860', 1.15], dir: ['#d6d6d0', 0.9], exposure: 1.3, night: 0, stars: 0, cloud: null, bloom: 0, wind: 7 },
+    fog: ['#abada8', 90, 1050], hemi: ['#cdd1d5', '#7a776c', 1.3], dir: ['#dcdcd4', 1.0], exposure: 1.5, night: 0, stars: 0, cloud: null, bloom: 0, wind: 7 },
   { id: 'haze', name: 'Haze', sky: ['#9a9a90', '#b3b0a2', '#c8c2ae', '#a8a494'], sun: '#fff2d0', sunDir: [0.6, 0.25, -0.7], sunDisc: 0.6,
-    fog: ['#bdb8a6', 120, 1400], hemi: ['#d0ccc0', '#6e6a5c', 1.1], dir: ['#e6dcc0', 1.3], exposure: 1.2, night: 0, stars: 0, cloud: null, bloom: 0, wind: 4 },
+    fog: ['#bdb8a6', 120, 1400], hemi: ['#d4d0c4', '#7c7868', 1.25], dir: ['#eadfc2', 1.5], exposure: 1.4, night: 0, stars: 0, cloud: null, bloom: 0, wind: 4 },
   { id: 'storm', name: 'Storm light', sky: ['#4c5258', '#666c70', '#8a8c88', '#6c6e6a'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
-    fog: ['#7c7f7c', 60, 800], hemi: ['#a0a6ac', '#4c4a44', 1.1], dir: ['#b8bcc0', 0.6], exposure: 1.25, night: 0.4, stars: 0, cloud: null, bloom: 0, wind: 12 },
+    fog: ['#7c7f7c', 60, 800], hemi: ['#a8aeb4', '#58564e', 1.2], dir: ['#bcc0c4', 0.7], exposure: 1.4, night: 0.4, stars: 0, cloud: null, bloom: 0, wind: 12 },
   { id: 'dusk', name: 'Grey dusk', sky: ['#22262c', '#3c4046', '#7a6a5a', '#3a3632'], sun: '#ffc890', sunDir: [-0.66, 0.03, 0.75], sunDisc: 0.7,
-    fog: ['#4c4844', 100, 1100], hemi: ['#70747c', '#2c2a28', 1.1], dir: ['#c89a70', 1.0], exposure: 1.3, night: 1, stars: 0.2, cloud: null, bloom: 0.2, wind: 5 },
+    fog: ['#4c4844', 100, 1100], hemi: ['#787c84', '#34322e', 1.15], dir: ['#cc9e72', 1.1], exposure: 1.4, night: 1, stars: 0.2, cloud: null, bloom: 0.2, wind: 5 },
 ];
 const MOODS_TOON = [
   { id: 'day', name: 'Sunny', sky: ['#2386e8', '#62b6f6', '#c4ecff', '#a4dcff'], sun: '#ffffff', sunDir: [-0.45, 0.75, 0.2], sunDisc: 0,
@@ -61,13 +61,13 @@ export const THEMES = {
     post: { grain: 0.03, scan: 0, ca: 0.0006, barrel: 0.04, vignette: 0.32, sat: 1.0, staticBase: 0 },
     hud: { ...HUD_BASE, col: '#ffffff', enemy: '#ff5040', accent: '#ffd24a', font: '"Segoe UI", system-ui, sans-serif', shadow: 'rgba(40,30,20,.6)' },
     moods: MOODS_NATURAL },
-  B: { id: 'B', name: 'Gritty analog FPV feed', flat: false, toon: false, tone: 'aces',
-    grass: ['#6b6f55', '#5c614c'], fields: ['#7c7758', '#6d7359', '#85795e', '#646a54', '#74705a'], rock: '#6e6a64', snow: '#b9b9b4', road: '#8d8c86',
-    walls: ['#a8a296', '#989184', '#b0aca4', '#8c8880'], roofs: ['#6b4a40', '#5a4640', '#70564a', '#4c4844'],
-    tree: ['#3f4a3c', '#465240', '#38423a'], concrete: '#8d8c86', metal: '#6c7074', accent: '#8a3a32', white: '#b4b2ac', rubble: '#3c3a36',
+  B: { id: 'B', name: 'Gritty analog FPV feed', flat: false, toon: false, tone: 'aces', detail: 1, cloudDeck: 1,
+    grass: ['#6c7552', '#58644b'], fields: ['#9d9267', '#66754f', '#77624b', '#4f5f44', '#8b8b67'], rock: '#75716a', snow: '#bdbdb8', road: '#8b8a85',
+    walls: ['#b4ac9c', '#9e9585', '#bfbab0', '#908b81'], roofs: ['#76493c', '#5d4b45', '#7d5d4d', '#4f4b49'],
+    tree: ['#47593f', '#536545', '#3f503c'], concrete: '#97968f', metal: '#70757a', accent: '#8f3b32', white: '#c0beb6', rubble: '#3c3a36',
     enemy: '#1c1d1f', enemyPanel: '#34363a', enemyLight: '#ff3b2a', enemyRotorOpacity: 0.4, steam: '#c9c9c6', steamOp: 0.8, window: '#e8c890', pad: '#d0d0d0',
     fire: ['#e8dcc0', '#c9a070', '#8a5a40', '#3c3a38'],
-    post: { grain: 0.13, scan: 0.2, ca: 0.0014, barrel: 0.13, vignette: 0.5, sat: 0.62, staticBase: 0.06 },
+    post: { grain: 0.11, scan: 0.15, ca: 0.0013, barrel: 0.13, vignette: 0.4, sat: 0.74, staticBase: 0.05 },
     hud: { ...HUD_BASE, col: '#f4f4f4', enemy: '#f4f4f4', accent: '#f4f4f4', warn: '#f4f4f4', font: '"Consolas", "Courier New", monospace', weight: 700, osd: true, shadow: 'rgba(0,0,0,.9)', panel: 'rgba(0,0,0,.25)' },
     moods: MOODS_GRITTY },
   C: { id: 'C', name: 'Clean bright toon', flat: false, toon: true, tone: 'none',
@@ -90,7 +90,7 @@ export const THEMES = {
     moods: MOODS_NEON },
 };
 
-export const DEFAULT_THEME = 'A';
+export const DEFAULT_THEME = 'B';
 export function getTheme(id) { return THEMES[id] || THEMES[DEFAULT_THEME]; }
 
 // ---------------- material factory ----------------
@@ -103,8 +103,44 @@ function toonGradient() {
   return gradientMap;
 }
 
-/** Create a material cache bound to a theme. Call .dispose() when rebuilding the world. */
-export function createMaterials(theme) {
+// World-space grunge for lit vertex-coloured surfaces on detailed themes: blotches, fine grain,
+// vertical streaks on walls and faint course lines (brick / cladding / roof tile rows).
+function addGrunge(m, tex, amt) {
+  m.onBeforeCompile = sh => {
+    sh.uniforms.gDetail = { value: tex }; sh.uniforms.gAmt = { value: amt };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 gWPos;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 gWP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          gWP = instanceMatrix * gWP;
+        #endif
+        gWPos = (modelMatrix * gWP).xyz;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D gDetail; uniform float gAmt; varying vec3 gWPos;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec3 gN = abs(normalize(cross(dFdx(gWPos), dFdy(gWPos))));
+          vec2 gUv = gN.y > 0.7 ? gWPos.xz : (gN.x > gN.z ? gWPos.zy : gWPos.xy);
+          float gFine = texture2D(gDetail, gUv * 0.23).r - 0.5;
+          float gBlot = texture2D(gDetail, gUv * 0.037).g - 0.5;
+          float gStreak = texture2D(gDetail, vec2(gUv.x * 0.31, gUv.y * 0.035)).g - 0.5;
+          float gWall = 1.0 - step(0.7, gN.y);
+          float gG = gFine * 0.6 + gBlot * 0.85 + gStreak * 0.9 * gWall;
+          float gRow = gWPos.y * mix(2.6, 2.2, gWall);
+          float gLine = (1.0 - smoothstep(0.0, 0.07, abs(fract(gRow) - 0.5))) * (1.0 - smoothstep(0.12, 0.45, fwidth(gRow))) * step(gN.y, 0.96);
+          diffuseColor.rgb *= (1.0 + gG * gAmt) * (1.0 - gLine * 0.13 * gAmt);
+        }`);
+  };
+  m.customProgramCacheKey = () => 'grunge';
+}
+
+/**
+ * Create a material cache bound to a theme. Call .dispose() when rebuilding the world.
+ * @param detailNoise optional tiling noise texture; enables surface grunge on themes with `detail`.
+ * Options: vc (vertex colours), plain (no grunge), basic (unlit), flat, rough, metal, emissive, ei, opacity, side.
+ */
+export function createMaterials(theme, detailNoise = null) {
   const cache = new Map();
   function mat(color, opts = {}) {
     const key = color + '|' + JSON.stringify(opts);
@@ -119,6 +155,7 @@ export function createMaterials(theme) {
     } else {
       m = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.95, metalness: opts.metal ?? 0, flatShading: opts.flat ?? theme.flat, vertexColors: !!opts.vc,
         side: opts.side ?? THREE.FrontSide, emissive: opts.emissive ?? '#000000', emissiveIntensity: opts.ei ?? 1, transparent, opacity: opts.opacity ?? 1 });
+      if (detailNoise && theme.detail && opts.vc && !opts.plain) addGrunge(m, detailNoise, theme.detail);
     }
     cache.set(key, m);
     return m;

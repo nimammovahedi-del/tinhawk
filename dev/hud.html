@@ -29,10 +29,12 @@ const THEME = (q.get('theme') || 'A').toUpperCase();
 const STATE = q.get('state') || 'playing';
 const WARN = q.get('warn') === '1';
 const BOSS = q.get('boss') !== '0';
+const SLOW = q.get('slow') === '1';   // player and locked target too slow to ram: shows the TOO SLOW cue
+const ROLL = q.get('roll') == null ? 1 : Number(q.get('roll')); // camera roll/pitch sway multiplier (horizon test)
 
 const THEMES = {
   A: { id: 'A', hud: { col: '#ffffff', enemy: '#ff5a4a', accent: '#ffd24a', warn: '#ffb020', font: '"Segoe UI", system-ui, sans-serif', weight: 600, lw: 1.5, glow: 0, outline: null, osd: false, panel: 'rgba(20,30,40,.35)' } },
-  B: { id: 'B', hud: { col: '#f4f4f4', enemy: '#f4f4f4', accent: '#ffffff', warn: '#ffe9a0', font: '"Consolas", "Courier New", monospace', weight: 700, lw: 1.5, glow: 0, outline: null, osd: true, panel: 'rgba(0,0,0,.35)' } },
+  B: { id: 'B', hud: { col: '#f4f4f4', enemy: '#f4f4f4', accent: '#f4f4f4', warn: '#f4f4f4', font: '"Consolas", "Courier New", monospace', weight: 700, lw: 1.5, glow: 0, outline: null, osd: true, panel: 'rgba(0,0,0,.25)' } }, // matches src/world/theme.js
   C: { id: 'C', hud: { col: '#ffffff', enemy: '#ff3c3c', accent: '#ffcf2a', warn: '#ffa31a', font: '"Segoe UI", "Arial Black", sans-serif', weight: 800, lw: 3.5, glow: 0, outline: '#1c2a44', osd: false, panel: 'rgba(28,42,68,.55)' } },
   D: { id: 'D', hud: { col: '#4af2ff', enemy: '#ff3aa0', accent: '#ffe14a', warn: '#ffb84a', font: '"Consolas", "Segoe UI", monospace', weight: 600, lw: 1.5, glow: 10, outline: null, osd: false, panel: 'rgba(10,20,40,.45)' } },
 };
@@ -46,20 +48,23 @@ const game = {
   theme: THEMES[THEME] || THEMES.A,
   world: { heightAt, layout: LAYOUT, pads },
   player: {
-    pos: new THREE.Vector3(0, 125, 0), vel: new THREE.Vector3(2, 0, -34), state: STATE === 'selecting' ? 'selecting' : STATE === 'launching' ? 'launching' : 'flying',
-    hull: 78, maxHull: 100, battery: WARN ? 0.08 : 0.62, signal: WARN ? 0 : 0.7, boost: 0.55, boosting: false, speed: 34, selectTimer: 5.3,
+    pos: new THREE.Vector3(0, 125, 0), vel: new THREE.Vector3(2, 0, -34), state: STATE === 'selecting' ? 'selecting' : STATE === 'launching' ? 'launching' : STATE === 'dead' ? 'dead' : 'flying',
+    hull: 78, maxHull: 100, battery: WARN ? 0.08 : 0.62, signal: WARN ? 0 : 0.7, boost: 0.55, boosting: false, speed: 34, selectTimer: 5.3, selectTimeout: 7,
+    flight: { throttle: 0.64, pitch: 0, roll: 0, yaw: 0 },
   },
   enemies: { list: [] },
-  combat: { lock: null, ramMinSpeed: 18 },
+  combat: { lock: null, ramMinSpeed: 20 },
   systems: {
     defense: { sites: { village: { integrity: 0.87, underAttack: true, alive: 30, total: 40 }, plant: { integrity: 0.52, underAttack: false }, relay: { integrity: 1, underAttack: false } } },
     waves: { index: 8, state: 'active', countdown: 0, remaining: 11, current: { index: 8, name: 'Wave 8', boss: false } },
     signal: { quality: WARN ? 0 : 0.7, lostFor: WARN ? 1.7 : 0 },
-    score: { score: 12450, combo: 3, comboTimer: 0.6, kills: 7 },
+    battery: { level: 0.62, drainRate: 0.0042 },
+    score: { score: 12450, combo: 3, comboTimer: 0.6, kills: 7, stats: { time: 754 } },
   },
 };
 if (WARN) { game.player.pos.y = 38; game.player.vel.set(5, -9, -30); }
 if (STATE === 'selecting') window.__cause = 'signal';
+if (SLOW) { game.player.vel.set(0, 0, -9); game.player.speed = 9; }
 
 // ---- fake enemies ----
 const TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet'];
@@ -86,7 +91,7 @@ if (BOSS) {
   boss.hp = 3;
   game.enemies.list = game.enemies.list.filter(e => e.alive);
 }
-const lockE = game.enemies.list[0]; lockE.vel.set(0, 0, 48);
+const lockE = game.enemies.list[0]; lockE.vel.set(0, 0, SLOW ? -2 : 48);
 game.combat.lock = lockE;
 // fake mesh-less pods alive/dead: dead pod removed from list above
 
@@ -95,7 +100,10 @@ function stepWorld(dt) {
   T += dt;
   const yaw = Math.sin(T * 0.3) * 0.18;
   camera.position.copy(game.player.pos);
-  camera.rotation.set(WARN ? -0.12 : 0.03, yaw, 0, 'YXZ');
+  const roll = Math.sin(T * 0.4) * 0.22 * ROLL, pitch = (WARN ? -0.12 : 0.03) + Math.sin(T * 0.23) * 0.08 * ROLL;
+  camera.rotation.set(pitch, yaw, roll, 'YXZ');
+  const fl = game.player.flight; fl.yaw = yaw; fl.pitch = pitch; fl.roll = roll; fl.throttle = 0.55 + 0.2 * Math.sin(T * 0.7);
+  game.systems.score.stats.time = 754 + T;
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   for (const e of game.enemies.list) {
     if (e === lockE) { e.pos.set(6, 120, -130 - 6 * Math.sin(T)); continue; }
@@ -134,7 +142,7 @@ let si = 0;
 function runScript() { while (si < script.length && script[si][0] <= T) script[si++][1](); }
 
 if (STATE === 'launching') {}
-if (STATE === 'selecting') game.events.emit('player:destroyed', { cause: q.get('cause') || 'signal' });
+if (STATE === 'selecting' || STATE === 'dead') game.events.emit('player:destroyed', { cause: q.get('cause') || 'signal' });
 
 // warm-up: simulate 2 seconds before reporting ready so banners and popups are in view
 for (let i = 0; i < 120; i++) { stepWorld(1 / 60); runScript(); hud.update(1 / 60); }

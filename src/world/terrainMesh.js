@@ -1,28 +1,33 @@
 // Renders the height field from terrain.js with the same triangulation heightAt() uses.
+// Colour comes from three layers: vertex colours (grass / rock / snow by height and slope), the big
+// painted ground map (fields, roads, yards... alpha-blended on top) and, on detailed themes, a tiling
+// noise texture that breaks up flat areas when flying low.
 import * as THREE from 'three';
 import { hash2, smoothstep } from '../core/math.js';
 import { LAYOUT } from './layout.js';
 import { heights, GRID_N, GRID_V } from './terrain.js';
+import { MACRO_EXT } from './groundMap.js';
 
-export function buildTerrainMesh(theme, mat) {
+/**
+ * @param theme   active theme
+ * @param mat     material factory (createMaterials)
+ * @param tex     optional { macro, detail: { noise, normal } }
+ */
+export function buildTerrainMesh(theme, mat, tex = {}) {
   const HALF = LAYOUT.worldHalf, CELL = LAYOUT.cell;
   const cg0 = new THREE.Color(theme.grass[0]), cg1 = new THREE.Color(theme.grass[1]), cr = new THREE.Color(theme.rock), cs = new THREE.Color(theme.snow);
-  const cf = theme.fields.map(f => new THREE.Color(f)), c = new THREE.Color();
+  const c = new THREE.Color();
   const colorAt = (x, y, z, slope) => {
-    if (y < 1.0) {
-      const u = x * 0.92 + z * 0.39, v = -x * 0.39 + z * 0.92;
-      c.copy(cf[Math.floor(hash2(Math.floor(u / 64), Math.floor(v / 46)) * cf.length)]);
-    } else {
-      const j = (hash2(x | 0, z | 0) - 0.5);
-      c.copy(cg0).lerp(cg1, smoothstep(3, 70, y + j * 16));
-      c.lerp(cr, Math.max(smoothstep(120, 210, y + j * 30), smoothstep(0.55, 0.9, slope)));
-      c.lerp(cs, smoothstep(300, 380, y + j * 40) * (1 - smoothstep(0.7, 1.1, slope) * 0.6));
-    }
+    const j = (hash2(x | 0, z | 0) - 0.5);
+    c.copy(cg0).lerp(cg1, smoothstep(3, 70, y + j * 16));
+    c.lerp(cr, Math.max(smoothstep(120, 210, y + j * 30), smoothstep(0.55, 0.9, slope)));
+    c.lerp(cs, smoothstep(300, 380, y + j * 40) * (1 - smoothstep(0.7, 1.1, slope) * 0.6));
     const k = 1 + (hash2((x * 3) | 0, (z * 3) | 0) - 0.5) * 0.07;
     c.multiplyScalar(k);
     return c;
   };
   const vx = i => -HALF + i * CELL, hAt = (i, j) => heights[j * GRID_V + i];
+  const UVS = 1 / 9;    // detail normal map tiles every 9 m
   let geo;
   if (theme.flat) {
     // non-indexed: one flat colour per triangle
@@ -41,11 +46,12 @@ export function buildTerrainMesh(theme, mat) {
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   } else {
-    const pos = new Float32Array(GRID_V * GRID_V * 3), col = new Float32Array(GRID_V * GRID_V * 3), idx = new Uint32Array(GRID_N * GRID_N * 6);
+    const pos = new Float32Array(GRID_V * GRID_V * 3), col = new Float32Array(GRID_V * GRID_V * 3), uv = new Float32Array(GRID_V * GRID_V * 2), idx = new Uint32Array(GRID_N * GRID_N * 6);
     for (let j = 0; j < GRID_V; j++) for (let i = 0; i < GRID_V; i++) {
-      const o = (j * GRID_V + i) * 3, y = hAt(i, j);
+      const n = j * GRID_V + i, o = n * 3, y = hAt(i, j);
       const slope = Math.max(Math.abs(hAt(Math.min(i + 1, GRID_N), j) - y), Math.abs(hAt(i, Math.min(j + 1, GRID_N)) - y)) / CELL;
       pos[o] = vx(i); pos[o + 1] = y; pos[o + 2] = vx(j);
+      uv[n * 2] = vx(i) * UVS; uv[n * 2 + 1] = vx(j) * UVS;
       colorAt(vx(i), y, vx(j), slope); col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
     }
     let o = 0;
@@ -56,11 +62,49 @@ export function buildTerrainMesh(theme, mat) {
     geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
   }
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
-  const mesh = new THREE.Mesh(geo, mat('#ffffff', { vc: true }));
+
+  const material = mat('#ffffff', { vc: true, plain: true }).clone();
+  const amt = theme.detail || 0;
+  if (tex.detail && amt > 0 && !theme.flat && !theme.toon) {
+    material.normalMap = tex.detail.normal;
+    material.normalScale = new THREE.Vector2(0.55 * amt, 0.55 * amt);
+  }
+  if (tex.macro) {
+    material.onBeforeCompile = sh => {
+      sh.uniforms.gMacro = { value: tex.macro };
+      sh.uniforms.gDetail = { value: tex.detail ? tex.detail.noise : null };
+      sh.uniforms.gAmt = { value: tex.detail ? amt : 0 };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 gWPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  gWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; varying vec3 gWPos;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 gUv = gWPos.xz / ${(MACRO_EXT * 2).toFixed(1)} + 0.5;
+          vec4 gM = texture2D(gMacro, gUv);
+          gM *= step(0.0, gUv.x) * step(gUv.x, 1.0) * step(0.0, gUv.y) * step(gUv.y, 1.0);
+          diffuseColor.rgb = diffuseColor.rgb * (1.0 - gM.a) + gM.rgb;
+          if (gAmt > 0.0) {
+            float gDist = length(gWPos - cameraPosition);
+            vec3 gF = texture2D(gDetail, gWPos.xz * 0.083).rgb;
+            vec3 gMid = texture2D(gDetail, gWPos.xz * 0.0137).rgb;
+            vec3 gL = texture2D(gDetail, gWPos.xz * 0.0023).rgb;
+            float gN = (gF.r - 0.5) * 1.25 * (1.0 - smoothstep(50.0, 380.0, gDist)) + (gMid.g - 0.5) * 1.0 + (gL.b - 0.5) * 0.9;
+            diffuseColor.rgb *= 1.0 + gN * gAmt;
+            float gDry = clamp((gL.g - 0.45) * 3.0, 0.0, 1.0) * 0.4 * gAmt * (1.0 - gM.a * 0.7);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.03, 0.82), gDry);
+          }
+        }`);
+    };
+    material.customProgramCacheKey = () => 'terrain-macro';
+  }
+  const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrain';
   mesh.matrixAutoUpdate = false;
   return mesh;

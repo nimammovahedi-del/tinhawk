@@ -1,0 +1,408 @@
+// Everything that fills the valley but is not a defended target: forests, hedgerows, fences, rocks,
+// hay bales, farms, hamlets, power-station yard clutter, vehicles, street lamps, ponds, pylons and
+// wind turbines. Positions come from the shared ground plan (plan.js) so they line up with the
+// painted ground map. None of it has collision or health.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mulberry32, hash2 } from '../core/math.js';
+import { heightAt } from './terrain.js';
+
+const HALF_PI = Math.PI / 2;
+
+// ---------- small geometry toolkit ----------
+function paint(geo, color, shadeFn) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const pos = g.attributes.position, n = pos.count, col = new Float32Array(n * 3), c = new THREE.Color(color);
+  for (let i = 0; i < n; i++) { const k = shadeFn ? shadeFn(pos.getX(i), pos.getY(i), pos.getZ(i)) : 1; col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  if (!g.attributes.normal) g.computeVertexNormals();
+  return g;
+}
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
+/** Collects painted primitives and merges them into one vertex-coloured geometry. */
+class Builder {
+  constructor() { this.list = []; }
+  add(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, shadeFn = null) {
+    const g = paint(geo, color, shadeFn);
+    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(1, 1, 1));
+    g.applyMatrix4(_m);
+    this.list.push(g);
+    return this;
+  }
+  /** add a geometry already expressed in a local frame, then move that frame to world (pos + Y rotation) */
+  place(sub, x, y, z, rotY) {
+    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, rotY, 0)), _s.set(1, 1, 1));
+    for (const g of sub.list) { g.applyMatrix4(_m); this.list.push(g); }
+  }
+  get empty() { return this.list.length === 0; }
+  build(flat) {
+    const g = mergeGeometries(this.list, false);
+    if (flat) g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const cyl = (rt, rb, h, n = 10, open = false) => new THREE.CylinderGeometry(rt, rb, h, n, 1, open);
+/** Gable roof prism: ridge along X, eaves at y = 0, ridge at y = h. */
+function gable(w, h, d) {
+  const x = w / 2, z = d / 2;
+  const v = [
+    -x, 0, z, x, 0, z, x, h, 0, -x, 0, z, x, h, 0, -x, h, 0,      // front slope
+    x, 0, -z, -x, 0, -z, -x, h, 0, x, 0, -z, -x, h, 0, x, h, 0,   // back slope
+    -x, 0, -z, -x, 0, z, -x, h, 0,                                // gable ends
+    x, 0, z, x, 0, -z, x, h, 0,
+    -x, 0, -z, x, 0, -z, x, 0, z, -x, 0, -z, x, 0, z, -x, 0, z,   // underside
+  ];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
+  return g;
+}
+const aoY = (h, lo = 0.72) => (x, y) => lo + (1 - lo) * Math.min(1, Math.max(0, y / h + 0.5));   // darker towards the bottom of a centred primitive
+
+export function createScenery(game, theme, mat, plan) {
+  const group = new THREE.Group(); group.name = 'scenery';
+  const flat = !!theme.flat;
+  const C = h => new THREE.Color(h);
+  const mixHex = (a, b, t) => '#' + C(a).lerp(C(b), t).getHexString();
+  const vcMat = mat('#ffffff', { vc: true });                     // structures (gets wall grunge on detailed themes)
+  const plainMat = mat('#ffffff', { vc: true, plain: true });      // vegetation and small props
+  const owned = [];
+  const culled = [];           // instanced chunks that are hidden when beyond the fog
+  const wood = mixHex(theme.rock, theme.roofs[0], 0.35), darkMetal = mixHex(theme.metal, '#101214', 0.45);
+
+  // ---------- instancing in spatial chunks ----------
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), COL = new THREE.Color();
+  function chunked(name, geo, material, items, place, CH = 440) {
+    const buckets = new Map();
+    for (const it of items) { const key = Math.floor(it[0] / CH) + ',' + Math.floor(it[2] / CH); let l = buckets.get(key); if (!l) buckets.set(key, l = []); l.push(it); }
+    for (const list of buckets.values()) {
+      const im = new THREE.InstancedMesh(geo, material, list.length);
+      list.forEach((it, i) => { COL.setRGB(1, 1, 1); place(it, i); im.setMatrixAt(i, M); im.setColorAt(i, COL); });
+      im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.computeBoundingSphere(); im.name = name; im.matrixAutoUpdate = false;
+      group.add(im); culled.push(im);
+    }
+  }
+
+  // ---------- trees ----------
+  {
+    const tierShade = (y0, h) => (x, y) => 0.62 + 0.5 * Math.min(1, Math.max(0, (y + h / 2) / h));
+    const b = new Builder();
+    b.add(cyl(0.3, 0.48, 2.6, 5, true), wood, 0, 1.3, 0, 0, 0, 0, () => 2.2);   // brightened: instance tint (foliage colour) multiplies the trunk too
+    b.add(new THREE.ConeGeometry(3.3, 6.2, 7, 1, false), '#ffffff', 0, 5.0, 0, 0, 0, 0, tierShade(0, 6.2));
+    b.add(new THREE.ConeGeometry(2.5, 5.4, 7, 1, true), '#ffffff', 0, 8.0, 0, 0, 0.45, 0, tierShade(0, 5.4));
+    b.add(new THREE.ConeGeometry(1.6, 4.6, 7, 1, true), '#ffffff', 0, 10.9, 0, 0, 0.9, 0, tierShade(0, 4.6));
+    const conifer = b.build(false);
+    const lump = (r, detail, seed, amp) => {
+      const g = new THREE.IcosahedronGeometry(r, detail), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const k = 1 + (hash2(Math.round(x * 31 + seed) + Math.round(z * 17), Math.round(y * 23 + seed)) - 0.5) * amp;
+        p.setXYZ(i, x * k, y * k * 0.84, z * k);
+      }
+      return g;
+    };
+    const canopyShade = r => (x, y) => 0.6 + 0.48 * Math.min(1, Math.max(0, (y + r) / (2 * r)));
+    const b2 = new Builder();
+    b2.add(cyl(0.3, 0.52, 3.6, 6, true), wood, 0, 1.8, 0, 0, 0, 0, () => 2.2);
+    b2.add(lump(3.3, 1, 3, 0.3), '#ffffff', 0, 6.5, 0, 0, 0, 0, canopyShade(3.0));
+    b2.add(lump(2.5, 1, 9, 0.3), '#ffffff', 2.1, 5.3, 0.8, 0, 1, 0, canopyShade(2.3));
+    b2.add(lump(2.3, 1, 17, 0.3), '#ffffff', -1.8, 5.5, -1.3, 0, 2, 0, canopyShade(2.1));
+    const broad = b2.build(false);
+    {   // soft, rounded canopy shading: normals point away from the middle of the crown
+      const p = broad.attributes.position, n = broad.attributes.normal;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 3.7) {
+        const x = p.getX(i), y = p.getY(i) - 5.2, z = p.getZ(i), l = Math.hypot(x, y + 1.2, z) || 1;
+        n.setXYZ(i, x / l, (y + 1.2) / l, z / l);
+      }
+    }
+    const bush = paint(lump(1.25, 0, 5, 0.3), '#ffffff', canopyShade(1.1)); bush.translate(0, 0.7, 0); if (flat) bush.computeVertexNormals();
+    const treeCols = theme.tree.map(C), leaf = theme.tree.map(t => C(t).lerp(C(theme.grass[0]), 0.42)), autumn = C(theme.fields[2]).lerp(C(theme.roofs[2 % theme.roofs.length]), 0.35);
+    const tint = (pal, it, withAutumn) => {
+      COL.copy(pal[Math.floor(it[5] * 97) % pal.length]).multiplyScalar(0.92 + it[5] * 0.45);
+      if (withAutumn && (it[5] * 1000) % 1 < 0.1) COL.lerp(autumn, 0.55);
+    };
+    const tree = pal => (it, i) => {
+      Q.setFromAxisAngle(UP, it[4]); S3.set(it[3], it[3] * (0.9 + (i % 5) * 0.06), it[3]); P3.set(it[0], it[1] - 0.35, it[2]); M.compose(P3, Q, S3);
+      tint(pal, it, pal === leaf);
+    };
+    chunked('conifers', conifer, plainMat, plan.veg.conifers, tree(treeCols));
+    chunked('broadleaf', broad, plainMat, plan.veg.broadleaf, tree(leaf));
+    chunked('bushes', bush, plainMat, plan.veg.bushes, (it, i) => {
+      Q.setFromAxisAngle(UP, it[4]); S3.set(it[3] * 1.2, it[3], it[3] * 1.2); P3.set(it[0], it[1] - 0.15, it[2]); M.compose(P3, Q, S3); tint(leaf, it, true);
+    });
+    // hedges: unit box along X scaled to [length, height, 1.5]
+    const hg = paint(new THREE.BoxGeometry(1, 1, 1.5, 4, 1, 1), '#ffffff', (x, y) => 0.66 + 0.4 * (y + 0.5)); hg.translate(0, 0.5, 0);
+    { const p = hg.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) p.setY(i, 1 + (hash2(Math.round(p.getX(i) * 40), 3) - 0.5) * 0.3); hg.computeVertexNormals(); }
+    const hedgeCol = C(theme.tree[1 % theme.tree.length]).lerp(C(theme.grass[1]), 0.25);
+    chunked('hedges', hg, plainMat, plan.veg.hedges, (it, i) => {
+      Q.setFromAxisAngle(UP, it[3]); S3.set(it[4], it[5], 1); P3.set(it[0], it[1] - 0.1, it[2]); M.compose(P3, Q, S3); COL.copy(hedgeCol).multiplyScalar(0.85 + (i % 7) * 0.05);
+    });
+    // fences: 3.2 m panels
+    const fb = new Builder();
+    fb.add(box(3.2, 0.09, 0.05), wood, 0, 0.5, 0); fb.add(box(3.2, 0.09, 0.05), wood, 0, 0.95, 0); fb.add(box(0.11, 1.2, 0.11), wood, -1.6, 0.6, 0);
+    const fenceGeo = fb.build(flat), panels = [];
+    for (const f of plan.veg.fences) {
+      const n = Math.max(1, Math.round(f[4] / 3.2)), cs = Math.cos(f[3]), sn = Math.sin(f[3]);
+      for (let k = 0; k < n; k++) { const o = (k + 0.5 - n / 2) * 3.2, x = f[0] + cs * o, z = f[2] - sn * o; panels.push([x, heightAt(x, z), z, f[3]]); }
+    }
+    chunked('fences', fenceGeo, plainMat, panels, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); });
+    // rocks
+    const rock = paint(lump(1, 0, 13, 0.5), theme.rock, (x, y) => 0.75 + 0.3 * (y + 1) / 2); rock.computeVertexNormals();
+    chunked('rocks', rock, plainMat, plan.veg.rocks, (it, i) => {
+      Q.setFromAxisAngle(UP, it[4]); S3.set(it[3] * (1 + (i % 3) * 0.3), it[3] * 0.7, it[3]); P3.set(it[0], it[1] + it[3] * 0.1, it[2]); M.compose(P3, Q, S3); COL.setScalar(0.8 + it[5] * 0.35);
+    });
+    // round hay bales lying on their side
+    const bg = paint(cyl(0.8, 0.8, 1.35, 10), mixHex(theme.fields[0], theme.fields[2], 0.4), (x, y, z) => 0.8 + 0.25 * (z + 0.8) / 1.6); bg.rotateZ(HALF_PI); bg.translate(0, 0.8, 0); if (flat) bg.computeVertexNormals();
+    chunked('bales', bg, plainMat, plan.veg.bales, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); });
+  }
+
+  // ---------- farm, hamlet and plant structures ----------
+  const winLit = new THREE.MeshBasicMaterial({ color: '#27323e', toneMapped: false }); owned.push(winLit);
+  const lampMat = new THREE.MeshBasicMaterial({ color: '#5a5e62', toneMapped: false }); owned.push(lampMat);
+  const winDay = C('#232c36'), winNight = C(theme.window), lampDay = C('#6a6e72'), lampNight = C(theme.neon ? '#bff6ff' : '#ffe9bf');
+  {
+    const body = new Builder(), glass = new Builder();
+    const tints = ['#7d5a44', '#3f5a6e', '#6e6a5c', '#8a3a32', '#4a5e4a'].map(c => mixHex(c, theme.metal, theme.toon ? 0.1 : 0.45));
+    const wallOf = i => theme.walls[i % theme.walls.length], roofOf = i => theme.roofs[i % theme.roofs.length];
+    const house = (d, s, g, r2) => {
+      const { w, d: dd, h, roofH } = d, wall = wallOf(d.wall || 0), roof = roofOf(d.roof || 0);
+      s.add(box(w, h, dd), wall, 0, h / 2, 0, 0, 0, 0, aoY(h, 0.7));
+      s.add(box(w + 0.16, 0.5, dd + 0.16), mixHex(wall, theme.rock, 0.6), 0, 0.25, 0);
+      s.add(gable(w + 1.0, roofH, dd + 1.2), roof, 0, h - 0.1, 0);
+      if (r2() < 0.7) s.add(box(0.9, 2.0, 0.9), mixHex(roof, theme.rock, 0.5), w * 0.24, h + roofH * 0.75, 0.6);
+      for (const sd of [-1, 1]) {
+        const nwin = Math.max(2, Math.round(w / 4));
+        for (let k = 0; k < nwin; k++) { const x = (k + 0.5) / nwin * w - w / 2; if (sd > 0 && k === Math.floor(nwin / 2)) continue; g.add(new THREE.PlaneGeometry(1.1, 1.3), '#ffffff', x, h * 0.56, sd * (dd / 2 + 0.05), 0, sd > 0 ? 0 : Math.PI, 0); }
+      }
+      s.add(box(1.05, 2.0, 0.12), mixHex(roof, '#1a1a1a', 0.4), (Math.floor(Math.max(2, Math.round(w / 4)) / 2) + 0.5) / Math.max(2, Math.round(w / 4)) * w - w / 2, 1.0, dd / 2 + 0.03);
+      g.add(new THREE.PlaneGeometry(0.9, 1.0), '#ffffff', w / 2 + 0.05, h + roofH * 0.3, 0, 0, HALF_PI, 0);
+    };
+    const kinds = {
+      cottage: house, farmhouse: house,
+      barn(d, s) {
+        const { w, d: dd, h, roofH } = d, wall = mixHex(wood, theme.accent, 0.35), roof = mixHex(theme.metal, roofOf(d.roof || 0), 0.4);
+        s.add(box(w, h, dd), wall, 0, h / 2, 0, 0, 0, 0, aoY(h, 0.66));
+        s.add(gable(w + 1.2, roofH, dd + 1.6), roof, 0, h - 0.1, 0);
+        s.add(box(4.2, 4.4, 0.14), mixHex(wall, '#141414', 0.55), -w * 0.18, 2.2, dd / 2 + 0.04);
+        s.add(box(w * 0.5, 0.25, 5.2), roof, w * 0.2, 3.3, dd / 2 + 2.5, 0.16, 0, 0);       // lean-to
+        for (const x of [w * 0.02, w * 0.42]) s.add(box(0.25, 3.0, 0.25), wood, x, 1.5, dd / 2 + 4.9);
+      },
+      shed(d, s) {
+        const { w, d: dd, h } = d;
+        s.add(box(w, h, dd), mixHex(wood, theme.walls[1], 0.3), 0, h / 2, 0, 0, 0, 0, aoY(h, 0.7));
+        s.add(box(w + 0.6, 0.16, dd + 0.8), mixHex(theme.metal, theme.rock, 0.4), 0, h + 0.22, 0, 0.13, 0, 0);
+        s.add(box(w * 0.4, h * 0.72, 0.1), mixHex(wood, '#121212', 0.55), -w * 0.1, h * 0.36, dd / 2 + 0.03);
+      },
+      workshop(d, s, g) {
+        const { w, d: dd, h } = d;
+        s.add(box(w, h, dd), theme.concrete, 0, h / 2, 0, 0, 0, 0, aoY(h, 0.72));
+        s.add(box(w + 0.5, 0.35, dd + 0.5), theme.metal, 0, h + 0.17, 0);
+        s.add(box(w * 0.34, h * 0.74, 0.12), darkMetal, -w * 0.2, h * 0.37, dd / 2 + 0.04);
+        g.add(new THREE.PlaneGeometry(w * 0.2, 0.9), '#ffffff', w * 0.22, h * 0.62, dd / 2 + 0.06);
+        s.add(box(1.2, 0.8, 1.2), theme.metal, w * 0.25, h + 0.75, -dd * 0.2);
+      },
+      gatehouse(d, s, g) {
+        const { w, d: dd, h } = d;
+        s.add(box(w, h, dd), theme.white, 0, h / 2, 0, 0, 0, 0, aoY(h, 0.75));
+        s.add(box(w + 1.4, 0.25, dd + 1.4), theme.metal, 0, h + 0.12, 0);
+        for (const sd of [-1, 1]) g.add(new THREE.PlaneGeometry(w * 0.62, 1.1), '#ffffff', 0, h * 0.62, sd * (dd / 2 + 0.05), 0, sd > 0 ? 0 : Math.PI, 0);
+        s.add(box(0.14, 0.14, 7), theme.accent, -w / 2 - 0.6, 1.1, 3.6);      // barrier arm
+        s.add(box(0.3, 1.1, 0.3), theme.metal, -w / 2 - 0.6, 0.55, 0.3);
+      },
+      silo(d, s) {
+        const n = flat ? 8 : 14;
+        s.add(cyl(d.r, d.r, d.h, n), mixHex(theme.metal, theme.white, 0.45), 0, d.h / 2, 0, 0, 0, 0, aoY(d.h, 0.74));
+        s.add(new THREE.ConeGeometry(d.r * 1.04, d.r * 0.7, n), theme.metal, 0, d.h + d.r * 0.35, 0);
+        s.add(box(0.5, d.h, 0.12), darkMetal, 0, d.h / 2, d.r + 0.05);
+        for (let k = 1; k < 4; k++) s.add(cyl(d.r * 1.015, d.r * 1.015, 0.16, n, true), darkMetal, 0, d.h * k / 4, 0);
+      },
+      pile(d, s) {
+        const g = new THREE.ConeGeometry(d.r, d.h, 9, 2), p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) { const k = 1 + (hash2(Math.round(p.getX(i) * 9), Math.round(p.getZ(i) * 9)) - 0.5) * 0.3; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+        g.computeVertexNormals();
+        s.add(g, d.tone ? mixHex(theme.rock, theme.road, 0.5) : '#17181a', 0, d.h / 2, 0, 0, 0, 0, aoY(d.h, 0.8));
+      },
+      conveyor(d, s) {
+        const rise = d.h1 - d.h0, len = Math.hypot(d.len, rise), a = Math.atan2(rise, d.len);
+        s.add(box(len, 1.5, 2.2), theme.metal, 0, (d.h0 + d.h1) / 2, 0, 0, 0, a, aoY(1.5, 0.8));
+        s.add(box(len, 0.3, 2.5), theme.accent, 0, (d.h0 + d.h1) / 2 + 0.95, 0, 0, 0, a);
+        for (const t of [0.25, 0.5, 0.75]) { const hh = d.h0 + rise * t; s.add(box(0.4, hh, 0.4), darkMetal, (t - 0.5) * d.len, hh / 2, 0.8); s.add(box(0.4, hh, 0.4), darkMetal, (t - 0.5) * d.len, hh / 2, -0.8); }
+      },
+      container(d, s) {
+        const col = tints[d.tint % tints.length], y = 1.3 + (d.lift || 0);
+        s.add(box(6.06, 2.59, 2.44), col, 0, y, 0, 0, 0, 0, aoY(2.59, 0.8));
+        for (let k = 0; k < 9; k++) s.add(box(0.1, 2.4, 2.5), mixHex(col, '#000000', 0.22), -2.7 + k * 0.675, y, 0);
+      },
+      baleStack(d, s) {
+        const col = mixHex(theme.fields[0], theme.fields[2], 0.4);
+        for (let k = 0; k < d.n; k++) for (let r = 0; r < 2 - (k % 2); r++) { const g = cyl(0.8, 0.8, 1.35, 9); g.rotateX(HALF_PI); s.add(g, col, k * 1.7 - d.n * 0.85, 0.8 + r * 1.5, r * 0.3, 0, 0, 0, (x, y) => 0.8 + 0.2 * (y + 0.8) / 1.6); }
+      },
+    };
+    for (const d of plan.decor) {
+      const fn = kinds[d.kind]; if (!fn) continue;
+      const s = new Builder(), g = new Builder(), r2 = mulberry32(Math.floor(Math.abs(d.x * 13 + d.z * 7)) + 1);
+      fn(d, s, g, r2);
+      body.place(s, d.x, d.y - 0.15, d.z, d.rotY); glass.place(g, d.x, d.y - 0.15, d.z, d.rotY);
+    }
+    // vehicles
+    const paintCols = ['#8a8f94', '#b9b6ae', '#3c4650', '#6e2f2a', '#2f4a3a', '#c4c0b2'].map(c => mixHex(c, theme.metal, theme.toon ? 0 : 0.25));
+    const glassCol = '#1b2228', tyre = '#141414';
+    const wheels = (s, xs, zHalf, r = 0.36) => { for (const x of xs) for (const sd of [-1, 1]) { const g = cyl(r, r, 0.26, 7); g.rotateX(HALF_PI); s.add(g, tyre, x, r, sd * zHalf); } };
+    for (const v of plan.vehicles) {
+      const s = new Builder(), col = paintCols[v.tint % paintCols.length];
+      if (v.type === 'car') {
+        s.add(box(4.2, 0.72, 1.74), col, 0, 0.76, 0, 0, 0, 0, aoY(0.72, 0.8));
+        s.add(box(2.25, 0.62, 1.56), glassCol, -0.25, 1.4, 0); s.add(box(2.05, 0.08, 1.5), col, -0.25, 1.74, 0);
+        wheels(s, [-1.35, 1.35], 0.82);
+      } else if (v.type === 'truck') {
+        s.add(box(5.6, 2.5, 2.4), mixHex(col, theme.white, 0.4), -1.3, 2.05, 0, 0, 0, 0, aoY(2.5, 0.82));
+        s.add(box(1.9, 2.0, 2.3), col, 2.75, 1.65, 0); s.add(box(0.1, 0.8, 2.0), glassCol, 3.72, 2.05, 0);
+        s.add(box(7.6, 0.3, 2.2), darkMetal, -0.3, 0.75, 0); wheels(s, [-3.2, -2.0, 2.6], 1.05, 0.5);
+      } else if (v.type === 'tractor') {
+        s.add(box(2.6, 0.9, 1.1), mixHex('#4a6a3a', theme.metal, 0.3), 0.6, 1.3, 0); s.add(box(1.4, 1.4, 1.3), glassCol, -0.7, 2.1, 0); s.add(box(1.5, 0.1, 1.4), mixHex('#4a6a3a', theme.metal, 0.3), -0.7, 2.85, 0);
+        wheels(s, [-0.8], 0.95, 0.85); wheels(s, [1.5], 0.8, 0.5);
+      } else {
+        s.add(box(4.4, 0.9, 2.0), mixHex(wood, theme.metal, 0.4), 0, 1.05, 0); s.add(box(1.6, 0.1, 0.1), darkMetal, 3.0, 0.8, 0); wheels(s, [-0.4], 1.0, 0.45);
+      }
+      body.place(s, v.x, v.y, v.z, v.rotY);
+    }
+    // pipe racks
+    for (const pr of plan.pipes) {
+      const dx = pr.b[0] - pr.a[0], dz = pr.b[1] - pr.a[1], len = Math.hypot(dx, dz), ry = -Math.atan2(dz, dx), s = new Builder();
+      const cx = (pr.a[0] + pr.b[0]) / 2, cz = (pr.a[1] + pr.b[1]) / 2, y = heightAt(cx, cz);
+      for (let k = 0; k < pr.n; k++) { const g = cyl(0.28, 0.28, len, 6, true); g.rotateZ(HALF_PI); s.add(g, k % 2 ? theme.white : theme.metal, 0, pr.h + 0.3, (k - (pr.n - 1) / 2) * 0.75); }
+      const posts = Math.max(2, Math.round(len / 9));
+      for (let k = 0; k <= posts; k++) { const x = (k / posts - 0.5) * (len - 0.6); s.add(box(0.25, pr.h, 0.25), darkMetal, x, pr.h / 2, -pr.n * 0.4); s.add(box(0.25, pr.h, 0.25), darkMetal, x, pr.h / 2, pr.n * 0.4); s.add(box(0.2, 0.2, pr.n * 0.8 + 0.4), darkMetal, x, pr.h, 0); }
+      body.place(s, cx, y, cz, ry);
+    }
+    // lamp posts and flood masts
+    const heads = new Builder(), pools = [];
+    for (const l of plan.lamps) {
+      const s = new Builder(), hd = new Builder();
+      if (l.flood) {
+        s.add(cyl(0.22, 0.4, l.h, 6), darkMetal, 0, l.h / 2, 0); s.add(box(3.2, 0.25, 0.4), darkMetal, 0, l.h, 0);
+        for (const x of [-1.2, 0, 1.2]) hd.add(box(0.8, 0.5, 0.3), '#ffffff', x, l.h - 0.45, 0.2);
+      } else {
+        s.add(cyl(0.09, 0.14, l.h, 5), darkMetal, 0, l.h / 2, 0); s.add(box(1.5, 0.1, 0.12), darkMetal, 0.7, l.h, 0);
+        hd.add(box(0.7, 0.14, 0.3), '#ffffff', 1.2, l.h - 0.1, 0);
+      }
+      const ry = hash2(Math.round(l.x), Math.round(l.z)) * 6.28;
+      body.place(s, l.x, l.y, l.z, ry); heads.place(hd, l.x, l.y, l.z, ry);
+      pools.push(l);
+    }
+    // plant perimeter fence: posts in the body, translucent mesh panels
+    const mesh = [];
+    for (const f of plan.fenceRuns) {
+      const dx = f.b[0] - f.a[0], dz = f.b[1] - f.a[1], len = Math.hypot(dx, dz), n = Math.max(1, Math.round(len / 4));
+      for (let k = 0; k <= n; k++) { const x = f.a[0] + dx * k / n, z = f.a[1] + dz * k / n; body.add(box(0.1, f.h + 0.3, 0.1), darkMetal, x, heightAt(x, z) + f.h / 2, z); }
+      const y0 = heightAt(f.a[0], f.a[1]), y1 = heightAt(f.b[0], f.b[1]);
+      mesh.push(f.a[0], y0, f.a[1], f.b[0], y1, f.b[1], f.b[0], y1 + f.h, f.b[1], f.a[0], y0, f.a[1], f.b[0], y1 + f.h, f.b[1], f.a[0], y0 + f.h, f.a[1]);
+    }
+    if (mesh.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(mesh, 3)); g.computeVertexNormals();
+      const fm = new THREE.MeshBasicMaterial({ color: mixHex(theme.metal, '#202428', 0.4), transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }); owned.push(fm);
+      const m = new THREE.Mesh(g, fm); m.name = 'chainfence'; group.add(m);
+    }
+    const bm = new THREE.Mesh(body.build(flat), vcMat); bm.name = 'structures'; group.add(bm);
+    if (!glass.empty) { const gm = new THREE.Mesh(glass.build(false), winLit); gm.name = 'decor-windows'; group.add(gm); }
+    if (!heads.empty) { const hm = new THREE.Mesh(heads.build(false), lampMat); hm.name = 'lamp-heads'; group.add(hm); }
+    // light pools under the lamps (additive, only visible towards night)
+    if (pools.length) {
+      const list = [];
+      for (const l of pools) {
+        const r = l.flood ? 26 : 9, g = new THREE.CircleGeometry(r, 14); g.rotateX(-HALF_PI);
+        const p = paint(g, '#ffffff', (x, y, z) => Math.max(0, 1 - Math.hypot(x, z) / r) ** 1.6);
+        p.translate(l.x, l.y + 0.25, l.z); list.push(p);
+      }
+      const pm = new THREE.MeshBasicMaterial({ color: lampNight, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      owned.push(pm);
+      const m = new THREE.Mesh(mergeGeometries(list, false), pm); m.name = 'light-pools'; m.renderOrder = 2; group.add(m);
+      group.userData.poolMat = pm;
+    }
+  }
+
+  // ---------- ponds ----------
+  const waterMat = new THREE.MeshStandardMaterial({ color: '#39454c', roughness: 0.22, metalness: 0.0, flatShading: false }); owned.push(waterMat);
+  const waterDeep = C(theme.neon ? '#2a1c50' : theme.toon ? '#3a8ad8' : theme.flat ? '#2f6a8c' : '#1c2a32');
+  for (const p of plan.ponds) {
+    const g = new THREE.CircleGeometry(1, 28); g.rotateX(-HALF_PI);
+    const m = new THREE.Mesh(g, waterMat); m.scale.set(p.rx, 1, p.rz); m.rotation.y = p.rot; m.position.set(p.x, heightAt(p.x, p.z) + 0.22, p.z); m.name = 'water'; group.add(m);
+  }
+
+  // ---------- pylons and power lines ----------
+  {
+    const b = new Builder(), linePts = [];
+    const sub = plan.plantW(-15, 95), V = plan.village, R = plan.relay;
+    const runs = [
+      [[sub[0] - 30, sub[1] + 20], [V.x + 175, V.z + 10]],
+      [[sub[0] - 10, sub[1] + 40], [R.x + 70, R.z - 110]],
+      [[sub[0] + 40, sub[1] + 30], [980, 560]],
+    ];
+    for (const [[x0, z0], [x1, z1]] of runs) {
+      const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(len / 95)), ry = Math.atan2(x1 - x0, z1 - z0), tops = [];
+      for (let k = 0; k <= n; k++) {
+        const x = x0 + (x1 - x0) * k / n, z = z0 + (z1 - z0) * k / n, y = heightAt(x, z);
+        for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {     // four splayed legs
+          const g = cyl(0.16, 0.22, 33, 4); b.add(g, theme.metal, x + sx * 1.6, y + 16.2, z + sz * 1.6, sz * 0.085, 0, -sx * 0.085);
+        }
+        for (const hy of [6, 12, 18, 24]) { const w = 5.6 - hy * 0.17; b.add(box(w, 0.14, 0.14), theme.metal, x, y + hy, z, 0, ry, 0); b.add(box(0.14, 0.14, w), theme.metal, x, y + hy, z, 0, ry, 0); }
+        b.add(box(17, 0.5, 0.5), theme.metal, x, y + 30, z, 0, ry, 0);
+        b.add(box(11, 0.5, 0.5), theme.metal, x, y + 24, z, 0, ry, 0);
+        tops.push([x, y + 30, z]);
+      }
+      const ox = Math.cos(ry) * 8, oz = -Math.sin(ry) * 8;
+      for (let k = 0; k < n; k++) for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
+        const p = t => { const a = tops[k], c = tops[k + 1]; return [a[0] + (c[0] - a[0]) * t + ox * s, a[1] + (c[1] - a[1]) * t - Math.sin(t * Math.PI) * 6, a[2] + (c[2] - a[2]) * t + oz * s]; };
+        linePts.push(...p(i / 8), ...p((i + 1) / 8));
+      }
+    }
+    const pm = new THREE.Mesh(b.build(flat), plainMat); pm.name = 'pylons'; group.add(pm);
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(linePts, 3));
+    const lm = new THREE.LineBasicMaterial({ color: theme.neon ? '#0e0a1e' : '#30343a', transparent: true, opacity: 0.75 }); owned.push(lm);
+    group.add(new THREE.LineSegments(lg, lm));
+  }
+
+  // ---------- wind turbines ----------
+  const rotors = [];
+  {
+    const tb = new Builder(), HT = 78;
+    for (const t of plan.turbines) {
+      const s = new Builder();
+      s.add(cyl(1.1, 2.3, HT, flat ? 8 : 14), theme.white, 0, HT / 2, 0, 0, 0, 0, aoY(HT, 0.8));
+      s.add(box(3.2, 3, 8.5), theme.white, 0, HT + 1.2, 0.8);
+      tb.place(s, t.x, t.y - 1, t.z, t.yaw);
+      const rb = new Builder();
+      for (let k = 0; k < 3; k++) { const g = new THREE.BoxGeometry(1.9, 36, 0.5); g.translate(0, 19, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 30) p.setX(i, p.getX(i) * 0.3); rb.add(g, theme.white, 0, 0, 0, 0, 0, k * 2.094); }
+      { const hub = new THREE.SphereGeometry(1.6, 8, 6); rb.add(hub, theme.white); }
+      const rm = new THREE.Mesh(rb.build(flat), plainMat);
+      const pivot = new THREE.Group(); pivot.position.set(t.x, t.y - 1 + HT + 1.2, t.z); pivot.rotation.y = t.yaw;
+      rm.position.z = -4.2; rm.rotation.z = t.phase; pivot.add(rm); group.add(pivot);
+      rotors.push(rm);
+    }
+    if (!tb.empty) { const m = new THREE.Mesh(tb.build(flat), plainMat); m.name = 'turbine-towers'; group.add(m); }
+  }
+
+  // ---------- per-frame ----------
+  const sphere = new THREE.Sphere();
+  function update(dt, mood, time) {
+    const night = mood ? mood.night : 0, wind = mood ? mood.wind : 3;
+    winLit.color.copy(winDay).lerp(winNight, night);
+    lampMat.color.copy(lampDay).lerp(lampNight, Math.min(1, night * 1.6));
+    if (group.userData.poolMat) { group.userData.poolMat.opacity = Math.min(1, night * 1.4) * 0.11; group.userData.poolMat.visible = night > 0.02; }
+    if (mood) waterMat.color.copy(mood.fog).multiplyScalar(0.3).lerp(waterDeep, 0.6);
+    for (const r of rotors) r.rotation.z += dt * (0.25 + wind * 0.09);
+    // hide instanced chunks that are entirely inside the fog
+    const cam = game.camera, far = game.scene && game.scene.fog ? game.scene.fog.far * 1.02 : 1e9;
+    if (cam) for (const im of culled) im.visible = cam.position.distanceTo(im.boundingSphere.center) - im.boundingSphere.radius < far;
+  }
+
+  function dispose() {
+    group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    owned.forEach(m => m.dispose());
+    group.removeFromParent();
+  }
+
+  return { group, update, dispose };
+}
