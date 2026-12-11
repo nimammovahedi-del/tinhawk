@@ -55,6 +55,7 @@ export function createCampaign(opts = {}) {
     /** Store a mission result ({ missionId, success, score, rating, medal, time }). Returns the updated entry. */
     record(r) {
       if (!r || !r.missionId || indexOf(r.missionId) < 0) return null;
+      if (r.skipped) { c.assist = false; return null; }      // a debug walk (skipPhase) never counts
       const d = data[r.missionId] || (data[r.missionId] = {});
       d.attempts = (d.attempts || 0) + 1;
       if (!r.success) d.fails = (d.fails || 0) + 1;

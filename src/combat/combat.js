@@ -53,7 +53,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
   hunterBump: 12,         // hull cost of any hunter contact outside an armed run (no hunter death)
   hunterBumpCooldown: 1.5,
   ramOwnSpeed: 0.5,       // a clean ram also needs the player's own speed >= this x ramMinSpeed
-  ramMinClosing: 12,      // ... and a closing speed of at least this (m/s): slower touches are bumps
+  ramMinClosing: 5,       // ... and a closing speed of at least this (m/s): slower touches are bumps. Low enough that a tail chase at cruise on a slower enemy is a kill
   nudgeHull: 4,           // hull cost of such a slow touch (the enemy loses 1 hp unless that would kill it)
   hitstopHunter: 0.09, shakeHunter: 0.7,
 }, {
@@ -180,7 +180,7 @@ export function createCombat(game) {
     const pSpeed = P.vel.length();
     // a clean ram needs the player to be moving himself (a parked drone is not a rammer)
     // a clean ram needs the player moving himself AND a real closing speed (a slow tail nudge is a bump)
-    const fast = (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed && closing >= T.ramMinClosing;
+    const fast = (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed && closing >= (def.ramMinClosing ?? T.ramMinClosing);   // a type may ask less (courier: tail catches)
     if (def.huntsPlayer && hunterContact(P, E, e, closing, pSpeed, boosted, fast)) return;
     // armour: the PLAYER's own speed must reach armorSpeed (boost or a dive), whatever the enemy
     // does. Measured as his total speed when the hit is within armorCone of his flight direction,
@@ -207,6 +207,9 @@ export function createCombat(game) {
         e.deflectUntil = Math.max(e.deflectUntil || 0, tNow + T.ramContactCooldown);
         const clear = rP + e.radius + 0.3;
         if (P.pos.distanceToSquared(e.pos) < clear * clear) P.pos.copy(e.pos).addScaledVector(_n, -clear);
+        // and leave the pass separating, so the next touch is a new pass, not the tail of this one
+        const c0 = Math.max(closing, 0), rem = c0 * (1 - T.ramDeflect * Math.min(1, mass / (mass + 1))) - 2 - (c0 * 0.5) / mass;
+        if (rem > -2) { _dv.copy(_n).multiplyScalar(-(rem + 2)); applyImpulse(P, _dv); }
       }
       const hull = (def.ramHull || 0) * T.ramHullScale;
       emit('ram', { enemy: e, pos: _hitPos, speed: closing, damage: dmg, killed, boosted });
@@ -224,7 +227,7 @@ export function createCombat(game) {
       stats.bumps++;
       emit('bump', { enemy: e, pos: _hitPos, speed: closing });
       emit('fx:shake', { amount: T.shakeBump });
-      const nudge = closing < T.ramMinClosing && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed;
+      const nudge = closing < (def.ramMinClosing ?? T.ramMinClosing) && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed;
       // a slow touch from a moving player: small damage to both, never a kill
       if (nudge && !def.armorSpeed && e.hp > 1) E.damage(e, 1, 'bump', { byPlayer: true });
       // it slammed into a (nearly) parked player: both get hurt (armour shrugs it off)

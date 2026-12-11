@@ -33,6 +33,7 @@ export const ENEMY_TYPES = {
     id: 'scout', name: 'Scout', label: 'SCT', brain: 'scout',
     radius: 1.6, hp: 1, speed: 30, evadeSpeed: 33, accel: 26, turnAccel: 34,   // evadeSpeed < player cruise: a tail chase closes at 4-5 m/s
     damage: 12, score: 100, threat: 1,
+    ramMinClosing: 4,              // the first enemy: catching it from behind at cruise counts
     alt: [26, 60], clearance: 12, lookTime: 2.2, lookMin: 30,
     terminalRange: 90, separation: 7, mass: 1, ramHull: 2, bumpHull: 10,
     // evasion scales with skill: it only breaks from a fast closing player (evadeClosing), at
@@ -210,6 +211,7 @@ export const ENEMY_TYPES = {
     radius: 1.7, hp: 1, speed: 38, jinkSpeed: 32, accel: 26, turnAccel: 46,
     cruiseOver: 0, jinkLoss: 6,
     jinkCooldown: 1.5,             // s after each jink
+    ramMinClosing: 2,              // a tail catch at a few m/s overtake counts (the chase is the challenge)
     jinkMaxClosing: 14,            // no jinks when he closes faster than this (he could not answer it)
     bendLook: 60, bendSlow: 0.1,   // slows up to 10% where the route bends hard within bendLook m
     damage: 0, score: 600, threat: 3,

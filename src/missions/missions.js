@@ -6,7 +6,9 @@
 // pads (launch pad first; forward pads get a repeater), sites (can lose the mission; siteFail overrides
 // limits), watch (extra site bars), airframes, batteryScale, repeaters, par { time }, medals { bronze,
 // silver, gold } (rating thresholds, derived below), objectives[], grace, skill (enemy skill base),
-// adaptive { min, max } (spawn budget bounds, never beyond +-25%), hotLaunch { groups, text, window },
+// adaptive { min, max } (spawn budget bounds, within 0.6x to 1.4x), hotLaunch { groups, text, window },
+// siteDamage (scale on damage to defended targets), limit / limitWarn / limitText, tips { reason: sentence },
+// rateTime(M) -> { label, frac, tip } (a player-driven rating part in place of time), elite / straggle: false,
 // reinforce, events[], phases[], prelaunch(M), setup(M), update(M, dt), finalize(M, success), on {}, outro.
 // Phases: { id, name, enter(M), update(M, dt), done(M) | until: trigger, exit(M), on {}, spawns[], comms[] }.
 import * as THREE from 'three';
@@ -32,7 +34,7 @@ const notKill = p => p.cause === 'impact' || p.cause === 'escape' || p.cause ===
 const lightningNear = (M, r = 260) => { const p = M.player.pos; const a = M.rng() * Math.PI * 2, d = 30 + M.rng() * r; return above(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 0); };
 /**
  * Storm lightning, telegraphed: a STRIKE marker and a crackle on the radio 2 s ahead, then the bolt. A drone
- * flying high in the open (45 m+ over the ground, nothing taller within 60 m) near the bolt takes 35 damage
+ * flying high in the open (45 m+ over the ground, nothing taller within 60 m) near the bolt takes 20 damage
  * and a second of static on the feed; low over the ground, in a trench or beside a mast it is safe.
  */
 function strike(M, r) {
@@ -50,7 +52,7 @@ function strike(M, r) {
       const near = Math.hypot(p.pos.x - at.x, p.pos.z - at.z) < 110;
       const sheltered = agl < 45;
       if (near && !sheltered && !tallNear(M2, p.pos, 60)) {
-        p.damage?.(35, 'lightning');
+        p.damage?.(20, 'lightning');
         M2.game.systems?.signal?.interfere?.(1.2);
         M2.event('lightning-hit', {});
         M2.say('You took that bolt! Get down low, it is safer by the ground.', 'bad');
@@ -145,7 +147,8 @@ const M1_SAY = {
   5: 'Last ring is lined up with the gap under the bridge. Hold your line straight through.',
 };
 /** First-mission scouts: slower and far less jumpy than the type default (a per-scout copy of its type data). */
-function gentleScout(M, e) { if (e.def) e.def = { ...e.def, speed: 24, evadeSpeed: 28, evadeChance: 0.25, evadeCooldown: 7, weaveAmp: 0.25 }; }
+// tutorial scouts: slow and rarely jink (a tail catch at cruise is a ram by the scout type's own rule)
+function gentleScout(M, e) { if (e.def) e.def = { ...e.def, speed: 20, evadeSpeed: 25, evadeChance: 0.15, evadeCooldown: 8, weaveAmp: 0.2 }; }
 const m1 = {
   id: 'm1', index: 1, name: 'First Light', tagline: 'Pre-flight, a gate run, first contact',
   conditions: 'dawn', pads: ['pad-a'], sites: ['village'], siteFail: { village: 0.2 }, airframes: 6, grace: 2,
@@ -153,6 +156,8 @@ const m1 = {
   escalate: false,           // the tutorial keeps its own gentle drip of scouts
   par: { time: 240 },
   limit: 720, limitWarn: 120,   // a generous 12 minutes, its clock shown for the last two
+  // player-driven, not a clock: scouts brought down for scouts sent (no penalty for a slow, careful course)
+  rateTime: M => ({ label: 'Intercepts', frac: Math.min(1, M.killed('scout') / Math.max(4, M.spawned('scout'))), tip: 'Fewer misses: line up behind a scout and close on it steadily, then ram.' }),
   tips: {
     time: 'Scouts jink when you are close and slow: line up from further out, keep your speed and ram straight through.',
     airframes: 'Keep above the trees between rings and slow down before the trench: the walls are close.',
@@ -253,6 +258,9 @@ const m1 = {
 const m2 = {
   id: 'm2', index: 2, name: 'Crosswind', tagline: 'Two sites, a gale, and the wind keeps turning',
   conditions: 'windy', pads: ['pad-d', 'pad-a'], sites: ['farms', 'village'], siteFail: { farms: 0.22, village: 0.45 }, airframes: 6, grace: 6, skill: 0.3,
+  siteDamage: 0.45,
+  // player-driven, not a clock: raids broken (at least one of each raid downed) out of four
+  rateTime: M => ({ label: 'Raids broken', frac: Math.min(1, (M.vars.brokeN || 0) / 4), tip: 'Break every raid: down at least one drone from each before it reaches the farms.' }),
   par: { time: 400 },
   limit: 540,
   tips: {
@@ -260,14 +268,14 @@ const m2 = {
     'site:village': 'When the wind backs round, fly to the named site before the raid arrives: meet it on the wind side.',
     airframes: 'Gust fronts shove you sideways: keep 30 m over the ground while one is blowing.',
   },
-  rules: { win: 'break all four raids', lose: ['Hollin Farm below 22%', 'Brindle Hollow below 45%', 'all six airframes lost'], length: '4 to 7 minutes' },
+  rules: { win: 'ride out four raids and break at least two of them (hit or down a drone from each)', lose: ['three raids get through untouched', 'Hollin Farm below 22%', 'Brindle Hollow below 45%', 'all six airframes lost'], length: '4 to 7 minutes' },
   briefing: [
     'A gale is coming over the western ridge and the raiders are riding it. You launch from FARM STRIP, beside Hollin Farm, a long way west of Brindle Hollow.',
     'Two sites, eight hundred metres apart, and you cannot sit on both. Each raid comes in on the wind; when the wind backs round, the next raid comes from the new side and goes for the other site. Hearth calls every shift. Reposition early.',
     'Gust fronts roll through without warning and shove you off your line. A spotter may circle the ridge: while it is up, the raids come thicker.',
   ],
   objectives: [
-    { id: 'raids', text: 'Break the raids', kind: 'primary', total: 4 },
+    { id: 'raids', text: 'Break at least two raids', kind: 'primary', total: 2 },
     { id: 'hold', text: 'Keep farm and village standing', kind: 'primary' },
     { id: 'barns', text: 'Lose no barn at Hollin Farm', kind: 'bonus' },
     { id: 'gust', text: 'Ram 3 drones inside a gust front', kind: 'bonus', total: 3 },
@@ -298,7 +306,7 @@ const m2 = {
     raid(1, 'Raid one', M => [
       { type: 'scout', count: 4, interval: 1.5 },
       { type: 'kamikaze', count: 2, delay: 12, interval: 3 },
-    ], M => { const [x, z] = M.vars.spotterAt; M.spawn({ type: 'jammer', count: 1, pos: above(x, z, 120), anchor: above(x, z, 0), target: 'farms', tag: 'spotter', delay: 20, skill: 0.2, fixed: true, mark: 'SPOTTER' }); }),
+    ], M => { const [x, z] = M.vars.spotterAt; M.spawn({ type: 'jammer', count: 1, pos: above(x, z, 120), anchor: above(x, z, 0), target: 'farms', tag: 'spotter', delay: 20, skill: 0.2, fixed: true, mark: 'SPOTTER', onSpawn: slowJammer }); }),
     windShift(2),
     raid(2, 'Raid two', M => [
       { type: 'scout', count: 3, interval: 1.5 },
@@ -321,6 +329,7 @@ const m2 = {
   ],
   finalize(M, ok) { if (!ok) return; M.done('hold'); if (M.isOpen('barns')) M.done('barns'); },
 };
+const RAIDS_NEED = 2;
 const SITE_SAY = { farms: 'Hollin Farm', village: 'Brindle Hollow', both: 'both sites' };
 function raid(n, name, groups, extra) {
   return {
@@ -335,9 +344,18 @@ function raid(n, name, groups, extra) {
       if (mk) M.marker('defend', 'objective', mk, `DEFEND ${SITE_SAY[site].toUpperCase()}`, { radius: 90 });
       extra?.(M);
     },
-    // the raid's own tag (split swarmlets included) cleared, or 100 s: no waiting on a lone straggler
-    done: M => M.cleared(`r${n}`) || M.phaseTime > 100,
-    exit(M) { M.unmark('defend'); M.progress('raids', n, 4); M.say(n < 4 ? `${name} broken.` : 'That was the last of them.', 'good'); },
+    // the raid is over when its own tag (split swarmlets included) is cleared, or after 100 s (130 s for the
+    // first, which a pilot still climbing off the pad meets late); it counts as broken if the pilot downed or
+    // hit at least one of it (an armoured bomber that survives a ram still breaks up). Two of four are needed.
+    done: M => M.cleared(`r${n}`) || M.phaseTime > (n === 1 ? 130 : 100),
+    exit(M) {
+      M.unmark('defend');
+      const broke = M.killed(`r${n}`) >= 1 || M.tagged(`r${n}`).some(e => e.maxHp && e.hp < e.maxHp);
+      if (broke) M.vars.brokeN = (M.vars.brokeN || 0) + 1;
+      M.progress('raids', Math.min(RAIDS_NEED, M.vars.brokeN || 0), RAIDS_NEED);
+      if (!broke && 4 - n < RAIDS_NEED - (M.vars.brokeN || 0)) { M.failObjective('raids'); M.fail('raids', 'Too many raids got through untouched.'); return; }
+      M.say(!broke ? `${name} got through untouched.` : n < 4 ? `${name} broken.` : 'That was the last of them.', broke ? 'good' : 'bad');
+    },
   };
 }
 const farmsPos = () => above(LAYOUT.sites.farms.x, LAYOUT.sites.farms.z, 0);
@@ -364,7 +382,7 @@ const m3 = {
   par: { time: 400 },
   limit: 540,
   // the convoy's timing is fixed: rate how much of it got home, not the clock
-  rateTime: M => ({ label: 'Convoy', frac: (M.vars.trucks || []).reduce((a, t) => a + (t.alive && t.progress >= 0.999 ? 0.4 + 0.6 * (t.hp / (t.maxHp || 1)) : 0), 0) / TRUCKS, tip: 'Bring more trucks home, and in better shape: kill dive drones before they reach the road.' }),
+  rateTime: M => ({ label: 'Convoy', frac: (M.vars.trucks || []).reduce((a, t) => a + (t.alive && t.progress >= 0.999 ? 0.6 + 0.4 * (t.hp / (t.maxHp || 1)) : 0), 0) / TRUCKS, tip: 'Bring more trucks home, and in better shape: kill dive drones before they reach the road.' }),
   tips: {
     bridge: 'When the bombers turn for the bridge, be at the bridge first: take the bombers before their run, the scouts can wait.',
     'site:bridge': 'When the bombers turn for the bridge, be at the bridge first: take the bombers before their run, the scouts can wait.',
@@ -506,18 +524,19 @@ const JAM_HOME = [LAYOUT.sites.relay.x, LAYOUT.sites.relay.z];
 const m4 = {
   id: 'm4', index: 4, name: 'Static', tagline: 'Hunt the jammers in the rain',
   conditions: 'rain', pads: ['pad-c', 'pad-a'], sites: ['relay'], airframes: 5, grace: 6, skill: 0.4,
-  par: { time: 270 },
-  limit: 360,
+  siteDamage: 0.45,
+  par: { time: 330 },
+  limit: 480,
   tips: {
     'site:relay': 'Swarm packs hit the hill every 45 s: between emitters, sweep the hill once, then go back to the hunt.',
     relay: 'Swarm packs hit the hill every 45 s: between emitters, sweep the hill once, then go back to the hunt.',
     time: 'Fly straight at the centre of each emitter circle: it tightens every few seconds and is 30 m wide after 90 s.',
   },
-  rules: { win: 'silence every jammer, hold Relay Hill while the link reboots, clear the hill', lose: ['the relay mast is destroyed', 'all five airframes lost'], length: '3 to 5 minutes' },
+  rules: { win: 'silence every jammer, hold Relay Hill while the link reboots, clear the hill', lose: ['the relay mast is destroyed', 'all five airframes lost'], length: '4 to 6 minutes' },
   briefing: [
     'Rain over the valley and the control link is full of noise. Jammer drones are loitering at stand-off range eating your link: the closer you get to one, the worse it gets.',
     'Hearth takes direction-finding fixes on each emitter. The first fix is a wide circle; every few seconds it tightens. Run them down. They move when you close in, but never far from the hill.',
-    'Meanwhile a swarm hits Relay Hill every 45 seconds. When the last emitter is down the relay needs 90 seconds to reboot the link, and they will throw everything at it. If the mast goes, the mission goes with it.',
+    'Meanwhile a swarm hits Relay Hill about once a minute. When the last emitter is down the relay needs 90 seconds to reboot the link, and they will throw everything at it. If the mast goes, the mission goes with it.',
   ],
   objectives: [
     { id: 'jammers', text: 'Silence the jammers', kind: 'primary', total: 4 },
@@ -541,8 +560,8 @@ const m4 = {
         M.say(`Another emitter just lit up. ${5 - Math.min(4, M.killed('jammer'))} on the list now.`, 'warn');
       } },
     // the swarm clock: a pack of swarmlets on the hill every 45 s until the link is back
-    { id: 'swarmclock', at: [45, 50], repeat: [45, 45], max: 12, phases: ['sweep', 'surge'],
-      run(M, d) { M.spawn({ type: 'swarmlet', count: d.count < 4 ? 3 : 4, sector: d.count % 2 ? 'swarm' : 'swarm2', target: 'relay', tag: 'sw', spread: 30 }); if (d.count === 1) M.say('Swarm on the hill. They will keep coming every minute or so.', 'warn'); } },
+    { id: 'swarmclock', at: [50, 55], repeat: [55, 55], max: 12, phases: ['sweep', 'surge'],
+      run(M, d) { M.spawn({ type: 'swarmlet', count: 3, sector: d.count % 2 ? 'swarm' : 'swarm2', target: 'relay', tag: 'sw', spread: 30 }); if (d.count === 1) M.say('Swarm on the hill. They will keep coming every minute or so.', 'warn'); } },
   ],
   on: {
     'enemy:killed'(M, p) {
@@ -587,7 +606,13 @@ const m4 = {
   ],
   finalize(M, ok) { if (!ok) return; if (M.isOpen('link')) M.done('link'); M.done('relay'); },
 };
-function dfMark(M, e) { M.marker(`jam${e.id}`, 'threat', e.pos, 'EMITTER ±240m', { radius: 240 }); }
+/** Emitters the pilot has to hunt (M4, M8): one clean ram silences one. */
+function dfMark(M, e) { slowJammer(M, e); e.hp = e.maxHp = 1; M.marker(`jam${e.id}`, 'threat', e.pos, 'EMITTER ±240m', { radius: 240 }); }
+/**
+ * Mission jammers flee at 24 m/s, not the type's 31: a clean ram needs 12 m/s of closing speed, so a fleeing
+ * emitter can be run down at cruise (and faster with boost). A per-jammer copy of its type data.
+ */
+function slowJammer(M, e) { if (e.def && e.def.fleeSpeed > 24) e.def = { ...e.def, fleeSpeed: 24 }; }
 function jamProgress(M, e) {
   M.unmark(`jam${e.id}`);
   const total = M.vars.jamTotal || 2;
@@ -625,6 +650,8 @@ const m5 = {
   id: 'm5', index: 5, name: 'Night Shift', tagline: 'Keep the lights on at Kessler until dawn',
   conditions: 'night', pads: ['pad-b', 'pad-a'], sites: ['plant'], siteFail: { plant: 0.35 }, airframes: 5, grace: 0, skill: 0.45,
   batteryScale: 0.6,
+  siteDamage: 0.55,
+  elite: false,            // no ELITE hunter: the night is about the plant, not a duel
   par: { time: 420 },
   limit: 540,
   escalate: false,           // the night is fixed-length: the DAWN clock, not escalation, sets the pace
@@ -680,7 +707,9 @@ const m5 = {
     if (M.vars.heat >= 1) {
       M.vars.heat = 0;
       const hot = M.targets('plant').filter(t => t.alive && t.id !== 'plant-substation');
-      if (hot.length) M.game.systems?.defense?.damageTarget?.(M.pick(hot), 8, null, 'overheat');
+      // the mission's siteDamage softens attacks, not the overheat: undo it here (assist still applies)
+      const def = M.game.systems?.defense, scale = (def?.damageScale || 1) / (M.game.mission?.assist ? 0.75 : 1);
+      if (hot.length) def?.damageTarget?.(M.pick(hot), 8 / (scale || 1), null, 'overheat');
       if (!M.vars.heatSaid && M.integrity('plant') < 0.6) { M.vars.heatSaid = true; M.say('Kessler is cooking, Needle. PAD B, now!', 'bad'); }
     }
     M.vars.padHold = M.onPad('pad-b') ? (M.vars.padHold || 0) + dt : 0;
@@ -748,6 +777,9 @@ function substation(M) { return M.targets('plant').find(t => t.id === 'plant-sub
 function blackout(M) {
   M.vars.dark = true; M.vars.everDark = true;
   M.failObjective('lights');
+  // a second blackout needs a second restart: the objective opens again
+  const ro = M.objective('restart');
+  if (ro && ro.state === 'done') { ro.state = 'active'; ro.progress = 0; }
   M.activate('restart');
   M.setActive('powercut', 99999);
   const sl = M.landmarkData('searchlights');
@@ -760,16 +792,17 @@ function blackout(M) {
 // ===================================================================== 6. Kestrel Gap
 const COURIER_SPEED = () => ENEMY_TYPES.courier?.speed ?? 36;
 const GOAL_IN_GORGE = 700;
-const RUNNERS = 4, STOP = 3;
+const RUNNERS = 4, STOP = 2, LET_THROUGH = 2;
 /** Courier speed over its base (the player's level top speed), per runner: the first is caught at cruise
- * (a clean ram needs 12 m/s of closing speed, so it runs 12 under), the second needs a dive or a short boost,
+ * (it runs 8 under cruise; a tail catch is a kill), the second needs a dive or a short boost,
  * the last needs boost on the straights and good lines in the bends. */
-const COURIER_OVER = [-12, -6, -2, 2];
+const COURIER_OVER = [-8, -4, -1, 2];   // measured by the enemies builder: -8 at cruise, -4/-1 with boost, +2 hard
 /** A runner's nominal speed: the type's base (read from the type data) shifted by its COURIER_OVER. */
 const runnerSpeed = n => Math.max(20, COURIER_SPEED() - (ENEMY_TYPES.courier?.cruiseOver ?? 0) + (COURIER_OVER[n - 1] ?? 0));
 const m6 = {
   id: 'm6', index: 6, name: 'Kestrel Gap', tagline: 'Run down the couriers before they get away',
-  conditions: 'dusk', pads: ['pad-e', 'pad-b'], sites: [], airframes: 4, grace: 4, skill: 0.5,
+  conditions: 'dusk', pads: ['pad-e', 'pad-b'], sites: [], airframes: 5, grace: 4, skill: 0.5,
+  elite: false,            // no ELITE hunter: it would pull the pilot off the runner
   // the runners set the pace: rate the margin at each catch (seconds the runner still had to go)
   rateTime: M => ({ label: 'Margin', frac: (M.vars.margins || []).reduce((a, x) => a + Math.min(1, x / 25), 0) / STOP, tip: 'Catch each runner earlier: be at the start of its route when it commits, then cut the corners.' }),
   tips: {
@@ -778,16 +811,16 @@ const m6 = {
   },
   repeaters: [{ pos: { x: 620, y: 150, z: -700 }, range: 900, name: 'Gap rim repeater' }, { pos: { x: 60, y: 30, z: -700 }, range: 900, name: 'Cut repeater' }, { pos: { x: 300, y: 20, z: 450 }, range: 800, name: 'Lake repeater' }],
   par: { time: 330 },
-  limit: 280,
-  rules: { win: 'stop three of the four runners', lose: ['two runners reach their goal line', 'all four airframes lost'], length: '3 to 4 minutes' },
+  limit: 420,
+  rules: { win: 'stop two of the four runners', lose: ['three runners reach their goal line', 'all five airframes lost'], length: '4 to 6 minutes' },
   briefing: [
     'Dusk at KESTREL POST, the hilltop camp above the gorge. Four courier drones are going to try to carry something out of the valley, one after another.',
-    'Each runner takes one of four ways out: up Kestrel Gap to the lit pass gate 700 m into the gorge, down the river trench under Brindle Bridge to a goal line just short of the footbridge (its deck sits too low to fly under), over the western hills, or along the lakeside road to the south-east rim. Hearth calls each route about ten seconds before the runner commits: use that time to get there.',
-    'Couriers stay low, and each runner is faster than the last: the first can be caught at cruise, the last only with boost or a dive. Stop three of the four: a second runner through and it is over. Repeaters on the gorge rim, the Cut and the lake keep your link alive down low.',
+    'Each runner takes one of four ways out: up Kestrel Gap to the lit pass gate 700 m into the gorge, down the river trench under Brindle Bridge to a goal line just short of the footbridge (its deck sits too low to fly under), over the western hills, or along the lakeside road to the south-east rim. Hearth calls each route twenty seconds before the runner commits: use that time to get there.',
+    'Couriers stay low, and each runner is faster than the last: the first can be caught at cruise, the last only with boost or a dive. Stop two of the four: a third runner through and it is over. Repeaters on the gorge rim, the Cut and the lake keep your link alive down low.',
   ],
   objectives: [
-    { id: 'runners', text: 'Stop three of the four runners', kind: 'primary', total: STOP },
-    { id: 'escape', text: 'Let no more than 1 runner through', kind: 'primary' },
+    { id: 'runners', text: 'Stop two of the four runners', kind: 'primary', total: STOP },
+    { id: 'escape', text: 'Let no more than 2 runners through', kind: 'primary' },
     { id: 'early', text: 'Catch the gorge runner early', kind: 'bonus' },
     { id: 'escorts', text: 'Down the escorts', kind: 'bonus', total: 6 },
   ],
@@ -830,7 +863,7 @@ const m6 = {
     M.vars.order = order;
     M.vars.caught = 0; M.vars.escaped = 0; M.vars.run = 0;
   },
-  prelaunch(M) { M.say('Needle, Hearth. Four runners before dark. Get airborne, I will call each route as it lines up.'); },
+  prelaunch(M) { M.say('Needle, Hearth. Four runners before dark. Get up, I will call each route as it lines up.'); },
   on: {
     'enemy:killed'(M, p) {
       const t = p.enemy?.tag;
@@ -841,15 +874,15 @@ const m6 = {
   },
   update(M, dt) { courierClock(M, dt); },
   phases: [1, 2, 3, 4].flatMap(n => [
-    { id: `call${n}`, name: `Runner ${n}: lining up`, until: { time: 10 },
+    { id: `call${n}`, name: `Runner ${n}: lining up`, until: { time: 20 },
       enter(M) {
         const which = M.vars.order[n - 1], route = M.vars.routes[which];
         M.vars.run = n;
-        M.marker('start', 'waypoint', route[0], 'RUNNER START');
+        M.marker('start', 'waypoint', route[0], 'RUNNER START').next = true;     // where to be when it commits
         const goal = route[route.length - 1];
         M.marker('goal', 'waypoint', which === 'gorge' && M.landmarkData('passGate') ? M.landmarkData('passGate').pos : goal, which === 'gorge' ? 'PASS GATE' : 'GOAL LINE', { radius: 25 });
         placeGoal(M, which, route);
-        M.timer('COMMITS', 10, { warn: 10 });
+        M.timer('COMMITS', 20, { warn: 10 });
         M.say(ROUTE_CALL[which](n, M), 'warn');
       } },
     { id: `run${n}`, name: `Runner ${n}`, intensity: 0.2,
@@ -858,15 +891,15 @@ const m6 = {
       exit(M) { M.unmark('goal'); clearGoal(M); },
     },
     ...(n < RUNNERS ? [{ id: `gap${n}`, name: 'Regroup', until: { time: 24 },
-      enter(M) { if (M.vars.caught >= STOP) { M.say('Three down, the job is done. One more is lining up: stop it for the record.'); } else M.say(n === 2 ? 'Halfway. Climb, check your pack, and watch the next call.' : 'Reset. Climb, and watch the next call.'); } }] : []),
+      enter(M) { if (M.vars.caught >= STOP) { M.say('Two down, the job is done. The rest are for the record.'); } else M.say(n === 2 ? 'Halfway. Climb, check your pack, and watch the next call.' : 'Reset. Climb, and watch the next call.'); } }] : []),
   ]),
   finalize(M, ok) { if (!ok) return; M.done('escape'); },
 };
 const ROUTE_CALL = {
-  gorge: n => `Runner ${n} lining up for Kestrel Gap. Commits in ten. Goal: the lit pass gate.`,
-  river: (n, M) => (M.vars.riverGoal === 'lake' ? `Runner ${n} is going down the river trench to the lake. Ten seconds.` : `Runner ${n}: river trench, under Brindle Bridge to the footbridge line. Ten seconds.`),
-  hills: n => `Runner ${n} is going low over the western hills. Ten seconds. Long way out.`,
-  lakeside: n => `Runner ${n} is on the lakeside road for the south-east rim. Ten seconds.`,
+  gorge: n => `Runner ${n} lining up for Kestrel Gap. Commits in twenty. Goal: the lit pass gate.`,
+  river: (n, M) => (M.vars.riverGoal === 'lake' ? `Runner ${n} is going down the river trench to the lake. Twenty seconds.` : `Runner ${n}: river trench, under Brindle Bridge to the footbridge line. Twenty seconds.`),
+  hills: n => `Runner ${n} is going low over the western hills. Twenty seconds. Long way out.`,
+  lakeside: n => `Runner ${n} is on the lakeside road for the south-east rim. Twenty seconds.`,
 };
 function placeGoal(M, which, route) {
   M.vars.beacons = [];
@@ -908,8 +941,8 @@ function courierGone(M, e, escaped) {
   if (escaped) {
     M.vars.escaped++;
     M.event('courier-escaped', { route: M.vars.which });
-    if (M.vars.escaped >= 2) { M.failObjective('escape'); M.fail('escaped', 'Second runner is through. We lost it.'); return; }
-    M.say('That one is through. We cannot let another go.', 'bad');
+    if (M.vars.escaped > LET_THROUGH) { M.failObjective('escape'); M.fail('escaped', 'A third runner is through. We lost it.'); return; }
+    M.say(M.vars.escaped >= LET_THROUGH ? 'That one is through. We cannot let another go.' : 'That one is through. One more is all we can give them.', 'bad');
     if (RUNNERS - e.__n < STOP - M.vars.caught) { M.failObjective('runners'); M.fail('escaped', 'Not enough runners left to stop. It is over.'); }
     return;
   }
@@ -917,7 +950,7 @@ function courierGone(M, e, escaped) {
   (M.vars.margins ||= []).push(Math.max(0, (e.__path ? e.__path.length - (e.__s || 0) : 0) / (M.vars.cspeed || COURIER_SPEED())));
   M.progress('runners', M.vars.caught, STOP);
   if (M.vars.which === 'gorge' && e.__s - M.vars.gorgeLead < 400) M.done('early');
-  M.say(['Runner down! Good hunting.', 'Second runner down. Clean work.', 'Third runner down. That is the job.', 'All four. Outstanding.'][M.vars.caught - 1] || 'Runner down.', 'good');
+  M.say(['Runner down! Good hunting.', 'Second runner down. That is the job.', 'Third runner down. Clean work.', 'All four. Outstanding.'][M.vars.caught - 1] || 'Runner down.', 'good');
 }
 // ESCAPE clock from real progress, and the goal-line check (also for real couriers that ignore the route end)
 function courierClock(M) {
@@ -949,13 +982,13 @@ function lakeWave(M, i, n, o = {}) {
   if (o.low) pts = pts.map((p, k) => (k > 0 && k < pts.length - 1 ? v(p.x, WATER_LEVEL + 9, p.z) : p));
   const route = M.safeRoute(pts, { name: `heavy-${i}${o.low ? 'low' : ''}`, radius: 3.6, alt: 'given', maxShift: 30 });
   M.spawn({ type: 'heavy', count: n, route, target: 'relay', tag: 'heavy', delay: o.delay ?? 3, interval: 7, skill: o.skill ?? Math.min(0.9, 0.4 + 0.1 * i), fixed: true,
-    // storm raiders are lighter than the type's 3 hits: two good rams (one for the teaching heavies)
-    onSpawn(M2, e) { e.__end = route[route.length - 1]; e.hp = e.maxHp = o.hp ?? 2; o.onSpawn?.(M2, e); } });
+    // storm raiders are lighter than the type's 3 hits: one clean dive (the armour still bounces a level ram)
+    onSpawn(M2, e) { e.__end = route[route.length - 1]; e.hp = e.maxHp = o.hp ?? 1; o.onSpawn?.(M2, e); } });
   M.marker('lake', 'waypoint', route[2], 'INTERCEPT OVER THE LAKE', { radius: 120 });
   M.plan[`route${i}`] = route.map(p => [Math.round(p.x), Math.round(p.z)]);
   return route;
 }
-const HEAVIES = 9, LEAK = 2;
+const HEAVIES = 9, LEAK = 3;
 const LEAK_DAMAGE = 14;      // hp off the relay mast (about 6 % of Relay Hill) for each heavy that gets through
 /**
  * Leak rule: a heavy that reaches the end of its lake route has got through. It fires one salvo at the
@@ -976,16 +1009,17 @@ function heavyLeaks(M) {
 const m7 = {
   id: 'm7', index: 7, name: 'Storm Front', tagline: 'Armoured raiders come in low over the lake',
   conditions: 'storm', pads: ['pad-f', 'pad-c'], sites: ['relay'], airframes: 4, grace: 6, skill: 0.55,
+  siteDamage: 0.6,
   par: { time: 240 },
   limit: 370,
-  rules: { win: 'ride out five waves of armoured raiders with no more than two of them getting through', lose: ['a third heavy gets through', 'the relay mast is destroyed', 'all four airframes lost'], length: '3 to 5 minutes' },
+  rules: { win: 'ride out five waves of armoured raiders with no more than three of them getting through', lose: ['a fourth heavy gets through', 'the relay mast is destroyed', 'all four airframes lost'], length: '3 to 5 minutes' },
   briefing: [
     'A storm line is crossing from the south-east and armoured raiders are coming in under it, low across Lake Marrow, for Relay Hill. You launch from LAKESIDE on the shore: meet them over the water, before they climb to the hill.',
-    'Heavies shrug off a soft hit: a ram only counts above about 150 km/h of your own speed, so climb above them and dive on them. Their rear and top are thinner: from behind or above, about 100 km/h does it. Two good hits bring one down. Anything slower bounces you off and costs hull.',
+    'Heavies shrug off a soft hit: a ram only counts above about 150 km/h of your own speed, so climb above them and dive on them. Their rear and top are thinner: from behind or above, about 100 km/h does it. One clean hit brings one down. Anything slower bounces you off and costs hull.',
     'One heavy first, alone, to get your eye in. Then three waves of two, a lull in the eye of the storm, and the last wave. Lightning is called two seconds ahead: stay low when it comes, a drone high in the open takes the bolt.',
   ],
   objectives: [
-    { id: 'leak', text: 'Let no more than 2 heavies through', kind: 'primary' },
+    { id: 'leak', text: 'Let no more than 3 heavies through', kind: 'primary' },
     { id: 'hold', text: 'Keep the relay mast up', kind: 'primary' },
     { id: 'heavies', text: 'Down all nine heavies', kind: 'bonus', total: HEAVIES },
     { id: 'lake', text: 'Every heavy falls in the lake', kind: 'bonus' },
@@ -1003,15 +1037,15 @@ const m7 = {
   prelaunch(M) { M.say('Needle, Hearth. It is ugly out there. Four airframes. Make them count.'); },
   events: [
     { id: 'lightning-strike', at: [12, 25], repeat: [14, 30], max: 20, run(M) { strike(M, 300); } },
-    { id: 'gustfront', at: [50, 80], repeat: [60, 90], max: 4, run(M) { M.gust(16, 1.5); M.say('Squall coming through!', 'warn'); } },
+    { id: 'gustfront', at: [50, 80], repeat: [60, 90], max: 4, run(M) { M.gust(12, 1.3); M.say('Squall coming through!', 'warn'); } },
   ],
   on: {
     'enemy:escaped': (M, p) => {
       if (p.enemy?.tag !== 'heavy') return;
       const n = M.vars.through = (M.vars.through || 0) + 1;
       M.failObjective('lake'); M.failObjective('heavies');
-      if (n > LEAK) { M.failObjective('leak'); M.fail('heavies', 'A third heavy got through. Relay Hill cannot hold.'); return; }
-      M.say(n === 1 ? 'A heavy got through and pulled out over the hills. One more is all we can take.' : 'Second heavy through. Not one more.', 'bad');
+      if (n > LEAK) { M.failObjective('leak'); M.fail('heavies', 'A fourth heavy got through. Relay Hill cannot hold.'); return; }
+      M.say(['A heavy got through and pulled out over the hills.', 'Second heavy through. One more is all we can take.', 'Third heavy through. Not one more.'][n - 1], 'bad');
     },
     'ram:deflect': M => { if (M.isOpen('clean')) M.failObjective('clean'); if (!M.vars.deflectSaid) { M.vars.deflectSaid = true; M.say('Too slow, it shrugged that off. Dive into it.', 'warn'); } },
     'enemy:killed'(M, p) {
@@ -1051,7 +1085,7 @@ const m7 = {
     { id: 'lull1', name: 'Regroup', until: { time: 15 }, enter(M) { M.unmark('lake'); M.say('Next pair is forming on the far shore. Get altitude for the dive.'); } },
     { id: 'squall', name: 'Squall line', intensity: 0.1,
       enter(M) {
-        M.gust(20, 1.6);
+        M.gust(14, 1.3);
         lakeWave(M, 1, 2);
         M.spawn({ type: 'kamikaze', count: 2, sector: 'high', target: 'relay', tag: 'k', delay: 25, interval: 4, mark: 'DIVER' });
         M.say('Squall line, two more heavies across the lake, dive drones above.', 'warn');
@@ -1077,7 +1111,7 @@ const m7 = {
       } },
     { id: 'backwall', name: 'Back wall', intensity: 0.2,
       enter(M) {
-        M.gust(22, 1.8);
+        M.gust(16, 1.4);
         lakeWave(M, 3, 2);
         M.spawn({ type: 'kamikaze', count: 2, sector: 'high', target: 'relay', tag: 'k', delay: 10, interval: 4, mark: 'DIVER' });
         M.spawn({ type: 'hunter', count: 2, sector: 'high', tag: 'hunter', delay: 16, interval: 4, alt: [60, 100], fixed: true });
@@ -1098,12 +1132,13 @@ const m7 = {
  *           (a courier that gets through spots for the bombardment), and the first assault hits the sites
  *   river   on the bridge approach the shield fails: strip the pods while heavies and bombers press in;
  *           the core stays closed until that escort is cleared
- *   siege   parked over a site, it bombards; dive-drone waves every 30 s until the core (eight hits) is down
+ *   siege   parked over a site, it bombards; dive-drone waves every 30 s until the core (five hits) is down
  */
-const CARRIER_HP = 8, POD_HP = 2, CARRIER_SPEED = 4.4, SHIELD_OFF = 200;
+const CARRIER_HP = 5, POD_HP = 1, CARRIER_SPEED = 6, CARRIER_SLOW = 4, SHIELD_OFF = 450;
 const m8 = {
   id: 'm8', index: 8, name: 'Carrier Down', tagline: 'The carrier comes through the gap',
-  conditions: 'stormnight', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: 5, grace: 0, skill: 0.6,
+  conditions: 'stormnight', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: 6, grace: 0, skill: 0.6,
+  siteDamage: 0.6,
   par: { time: 480 },
   limit: 820,
   limitText: 'The carrier ground the valley down. We could not stop it in time.',
@@ -1114,12 +1149,12 @@ const m8 = {
     carrier: 'The core only opens after the pods and the bridge escort are down: pods first, then the heavies and bombers, then ram the core.',
     airframes: 'Hunters come for you all night: turn hard and lead them into the ground, and pit when the hull is low.',
   },
-  rules: { win: 'bring down the carrier', lose: ['Brindle Hollow or Kessler below 35%', 'the relay below 30%', 'all five airframes lost'], length: '7 to 10 minutes' },
+  rules: { win: 'bring down the carrier', lose: ['Brindle Hollow or Kessler below 35%', 'the relay below 30%', 'all six airframes lost'], length: '7 to 10 minutes' },
   hotLaunch: { groups: [{ type: 'scout', count: 3, sector: 'S', target: 'village', tag: 'hot', interval: 1.5, alt: [50, 80] }], text: 'Scouts on the village already. Scramble!', window: 45 },
   briefing: [
     'A storm night, and everything they have left is coming. Their carrier is crossing the north-east massif: it will come down Kestrel Gap, follow the river over Brindle Bridge and settle over the village or the plant. Hot launch: scouts are already inbound.',
-    'Jammers fly ahead of it to blind the valley. In the gorge its engine pods sit under a shield that nothing gets through: hunt its hunters and its couriers, and hold the sites. On the bridge approach the shield fails. Strip the four pods, then ram the core: eight hits. Parked over a site, it bombards it until it dies.',
-    'Hold the village, the plant and the hill through all of it. Five airframes. Lightning is called two seconds ahead: stay low when it comes.',
+    'Jammers fly ahead of it to blind the valley. In the gorge its engine pods sit under a shield that nothing gets through: hunt its hunters and its couriers, and hold the sites. On the bridge approach the shield fails. Strip the four pods, then ram the core: five hits. Parked over a site, it bombards it until it dies.',
+    'Hold the village, the plant and the hill through all of it. Six airframes. Lightning is called two seconds ahead: stay low when it comes.',
   ],
   objectives: [
     { id: 'carrier', text: 'Bring down the carrier', kind: 'primary' },
@@ -1153,7 +1188,7 @@ const m8 = {
     { id: 'lightning-strike', at: [20, 40], repeat: [20, 40], max: 20, run(M) { strike(M, 300); } },
     { id: 'gustfront', at: [90, 140], repeat: [100, 140], max: 4, run(M) { M.gust(14, 1.5); M.say('Gust front!', 'warn'); } },
   ],
-  reinforce: { group: M => ({ type: 'hunter', count: 1, sector: M.pick(['N', 'S', 'E', 'W']), tag: 'rh', alt: [70, 110] }), text: 'Another hunter, coming for you.', minAdapt: 0.4, cooldown: 90, max: 2 },
+  reinforce: { group: M => ({ type: 'hunter', count: 1, sector: M.pick(['N', 'S', 'E', 'W']), tag: 'rh', alt: [70, 110] }), text: 'Another hunter, coming for you.', minAdapt: 0.4, cooldown: 90, max: 1 },
   on: {
     'enemy:killed'(M, p) {
       if (p.enemy?.tag === 'jammer') jamProgress(M, p.enemy);
@@ -1177,7 +1212,7 @@ const m8 = {
     'target:damaged'(M, p) { if (p.target?.id === 'plant-substation' && !M.vars.cut) { M.vars.cut = true; M.setActive('powercut', 40); M.event('powercut', { seconds: 40 }); M.say('Substation hit. Kessler is dark for a while.', 'warn'); } },
     'boss:exposed': M => {
       if (M.vars.carrier?.podsAlive > 0) return;
-      M.say('Pods are gone. The core is open. Eight hits. Hit it!', 'good');
+      M.say('Pods are gone. The core is open. Five hits. Hit it!', 'good');
       if (!M.vars.overBridge) M.done('pods'); else M.failObjective('pods');
     },
     'site:critical': (M, p) => M.say(`${({ village: 'Brindle Hollow', plant: 'Kessler', relay: 'Relay Hill' })[p.site] || p.site} is in trouble.`, 'bad'),
@@ -1198,6 +1233,7 @@ const m8 = {
     if (M.vars.shield) shieldCarrier(c, true);
     if (d && M.vars.shield && d.s >= M.vars.bridgeS - SHIELD_OFF) {
       M.vars.shield = false; shieldCarrier(c, false);
+      d.speed = CARRIER_SLOW;          // out of the gorge it labours: time to strip the pods before the bridge
       M.event('shield-down', {});
       M.say('Shield is down on the bridge approach! Strip the pods before it crosses.', 'good');
     }
@@ -1215,9 +1251,9 @@ const m8 = {
       c.pos.copy(M.vars.hold); c.vel?.set?.(0, 0, 0);
       M.vars.bomb = (M.vars.bomb || 0) - dt;
       if (M.vars.bomb <= 0) {
-        M.vars.bomb = Math.max(3, 5 - (M.vars.spotted || 0));
+        M.vars.bomb = Math.max(4, 6 - (M.vars.spotted || 0));
         const list = aliveOf(M, M.vars.end);
-        if (list.length) { const t = M.pick(list); M.game.systems?.defense?.damageArea?.(v(t.pos.x, t.pos.y + 4, t.pos.z), 22, 45, 'carrier'); M.event('carrier-bomb', { site: M.vars.end }); }
+        if (list.length) { const t = M.pick(list); M.game.systems?.defense?.damageArea?.(v(t.pos.x, t.pos.y + 4, t.pos.z), 22, 35, 'carrier'); M.event('carrier-bomb', { site: M.vars.end }); }
       }
     }
   },
@@ -1253,10 +1289,10 @@ const m8 = {
             M.marker('carrier', 'objective', e.pos, 'CARRIER', { follow: e });
           } });
         // its screen: hunters for the pilot, couriers running for the sites to spot for the bombardment
-        M.spawn({ type: 'hunter', count: 2, sector: 'a', tag: 'h', delay: 12, interval: 5, alt: [70, 110], fixed: true });
+        M.spawn({ type: 'hunter', count: 1, sector: 'a', tag: 'h', delay: 12, alt: [70, 110], fixed: true });
         const runner = M.vars.runnerRoute;
         if (runner) for (let i = 0; i < 2; i++) M.spawn({ type: 'courier', count: 1, route: runner, tag: 'runner', delay: 40 + i * 45, skill: 0.4, fixed: true, onSpawn: (M2, e) => { if (e.def?.cruiseOver != null) e.def = { ...e.def, cruiseOver: -4 }; M2.marker(`run${e.id}`, 'threat', e.pos, 'SPOTTER', { follow: e }); } });
-        M.spawn({ type: 'kamikaze', count: 4, sector: 'b', target: 'village', tag: 'as', delay: 50, interval: 3 });
+        M.spawn({ type: 'kamikaze', count: 3, sector: 'b', target: 'village', tag: 'as', delay: 50, interval: 3 });
         M.spawn({ type: 'splitter', count: 1, sector: 'c', target: 'relay', tag: 'as', delay: 90 });
         M.spawn({ type: 'scout', count: 3, sector: 'a', target: 'plant', tag: 'as', delay: 120, interval: 2 });
       },
@@ -1270,14 +1306,14 @@ const m8 = {
         const c = M.vars.carrier;
         if (c?.alive) { c.podsAlive += 1; M.vars.coreGate = true; }
         M.spawn({ type: 'heavy', count: 2, sector: 'a', target: M.vars.end, tag: 'as2', delay: 4, interval: 8, fixed: true });
-        M.spawn({ type: 'bomber', count: 2, sector: 'a', target: M.vars.end === 'plant' ? 'village' : 'plant', tag: 'as2', delay: 12, interval: 8, fixed: true });
-        M.spawn({ type: 'swarmlet', count: 6, sector: 'b', target: 'relay', tag: 'as2', delay: 30, spread: 35 });
+        M.spawn({ type: 'bomber', count: 1, sector: 'a', target: M.vars.end === 'plant' ? 'village' : 'plant', tag: 'as2', delay: 12, fixed: true });
+        M.spawn({ type: 'swarmlet', count: 4, sector: 'b', target: 'relay', tag: 'as2', delay: 30, spread: 35 });
       },
       done: M => !M.vars.carrier?.alive || !!M.vars.parked,
     },
     { id: 'core', name: 'Siege', intensity: 0.3, escalate: false,
       enter(M) {
-        if (M.vars.carrier?.alive) M.spawn({ type: 'hunter', count: 2, sector: 'a', tag: 'h2', delay: 5, interval: 4, alt: [70, 110], fixed: true });
+        if (M.vars.carrier?.alive) M.spawn({ type: 'hunter', count: 1, sector: 'a', tag: 'h2', delay: 5, alt: [70, 110], fixed: true });
       },
       update(M, dt) {
         if (!M.vars.carrier?.alive) return;
@@ -1285,7 +1321,7 @@ const m8 = {
         if (M.vars.wave <= 0) {
           M.vars.wave = 30;
           M.vars.waves = (M.vars.waves || 0) + 1;
-          M.spawn({ type: 'kamikaze', count: Math.min(5, 2 + M.vars.waves), sector: M.pick(['a', 'b', 'c']), target: M.vars.end, tag: 'siege', interval: 2, fixed: true });
+          M.spawn({ type: 'kamikaze', count: Math.min(4, 1 + M.vars.waves), sector: M.pick(['a', 'b', 'c']), target: M.vars.end, tag: 'siege', interval: 2, fixed: true });
           if (M.vars.waves === 1) M.say('Dive drones coming off it in waves. Every thirty seconds.', 'warn');
         }
       },
@@ -1325,7 +1361,7 @@ for (const m of MISSIONS) {
   const prim = m.objectives.filter(o => o.kind === 'primary' && !o.hidden).length, bonus = m.objectives.filter(o => o.kind === 'bonus').length;
   const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
   const r = x => Math.round(max * x / 50) * 50;
-  m.medals = { bronze: r(0.5), silver: r(0.68), gold: r(0.84) };
+  m.medals = { bronze: r(0.5), silver: r(0.66), gold: r(0.78) };   // round 2: gold within reach of a strong honest run
   m.par.score = m.medals.silver;
   m.ratingMax = max;
   // every mission has a hard limit (escalation makes it rare): it is part of the stated rules

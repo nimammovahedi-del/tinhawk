@@ -156,6 +156,7 @@ export function createPost(game) {
   const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: Math.min(4, renderer.capabilities.maxSamples || 0) });
   const composer = new EffectComposer(renderer, rt);
   const renderPass = new RenderPass(game.scene, game.camera);
+  let bloomWarm = 3;
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.4, 0.6, 0.82);
   const outputPass = new OutputPass();
   const shader = { ...FeedShader, uniforms: { ...FeedShader.uniforms, lensK: { value: 1 } },
@@ -244,7 +245,9 @@ export function createPost(game) {
 
     const bloom = (mood ? mood.bloom : 0) * T.bloomScale + white * 0.6;
     applyQuality();
-    bloomPass.enabled = T.bloom && bloom > 0.03;
+    // the first frames run the bloom pass once at zero strength so its shaders compile during loading,
+    // not on the first explosion (that was a 130 ms hitch on the first ram)
+    bloomPass.enabled = T.bloom && (bloom > 0.03 || bloomWarm-- > 0);
     bloomPass.strength = bloom;
 
     if (!T.enabled) { renderer.render(game.scene, game.camera); return; }

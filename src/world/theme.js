@@ -89,7 +89,7 @@ export const THEMES = {
     grass: ['#6c7552', '#58644b'], fields: ['#9d9267', '#66754f', '#77624b', '#4f5f44', '#8b8b67'], rock: '#75716a', snow: '#bdbdb8', road: '#8b8a85',
     walls: ['#b4ac9c', '#9e9585', '#bfbab0', '#908b81'], roofs: ['#76493c', '#5d4b45', '#7d5d4d', '#4f4b49'],
     tree: ['#47593f', '#536545', '#3f503c'], concrete: '#97968f', metal: '#70757a', accent: '#8f3b32', white: '#c0beb6', rubble: '#3c3a36',
-    enemy: '#1c1d1f', enemyPanel: '#34363a', enemyLight: '#ff3b2a', enemyRotorOpacity: 0.4, steam: '#c9c9c6', steamOp: 0.8, window: '#e8c890', pad: '#d0d0d0',
+    enemy: '#2a2c2f', enemyPanel: '#3e4045', enemyLight: '#ff3b2a', enemyRotorOpacity: 0.4, steam: '#c9c9c6', steamOp: 0.8, window: '#e8c890', pad: '#d0d0d0',
     fire: ['#e8dcc0', '#c9a070', '#8a5a40', '#3c3a38'],
     post: { grain: 0.11, scan: 0.15, ca: 0.0013, barrel: 0.13, vignette: 0.4, sat: 0.74, staticBase: 0.05 },
     hud: { ...HUD_BASE, col: '#f4f4f4', enemy: '#f4f4f4', accent: '#f4f4f4', warn: '#f4f4f4', font: '"Consolas", "Courier New", monospace', weight: 700, osd: true, shadow: 'rgba(0,0,0,.9)', panel: 'rgba(0,0,0,.25)' },

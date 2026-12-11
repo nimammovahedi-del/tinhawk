@@ -31,6 +31,11 @@ const T = registerTuning('player', {
   // arming
   armMaxTiltDeg: 25,
   armMaxThrottle: 0.12,
+  armMinBattery: 0.03,   // pre-arm check: refuse to arm on an empty pack (reason 'battery', HUD 'BATT')
+  // map edge: a soft wall pushes back toward the valley, then a hard stop
+  boundarySoft: 2000,    // m from the map centre
+  boundaryHard: 2150,
+  boundaryPush: 25,      // m/s^2 push back at the hard limit (grows from 0 at the soft wall)
   // touchdown
   butterSink: 1.5, butterSpeed: 2, butterTiltDeg: 15,
   bounceSink: 3.5, bounceHullMin: 5, bounceHullMax: 15,
@@ -54,7 +59,8 @@ const T = registerTuning('player', {
   launchTime: { min: 0.2, max: 3, step: 0.05 }, minAuthority: { min: 0, max: 1, step: 0.01 }, windScale: { min: 0, max: 2, step: 0.05 },
   padTop: { min: 0, max: 3, step: 0.05 }, padRadius: { min: 1, max: 20, step: 0.5 }, railTop: { min: 0, max: 4, step: 0.01 }, railRadius: { min: 0.2, max: 5, step: 0.1 },
   railKick: { min: 0, max: 40, step: 0.5 }, railPitchDeg: { min: 0, max: 60, step: 1 },
-  armMaxTiltDeg: { min: 5, max: 90, step: 1 }, armMaxThrottle: { min: 0, max: 0.5, step: 0.01 },
+  armMaxTiltDeg: { min: 5, max: 90, step: 1 }, armMaxThrottle: { min: 0, max: 0.5, step: 0.01 }, armMinBattery: { min: 0, max: 0.5, step: 0.01 },
+  boundarySoft: { min: 500, max: 2200, step: 10 }, boundaryHard: { min: 500, max: 2200, step: 10 }, boundaryPush: { min: 0, max: 100, step: 1 },
   butterSink: { min: 0.1, max: 5, step: 0.1 }, butterSpeed: { min: 0.1, max: 8, step: 0.1 }, butterTiltDeg: { min: 1, max: 45, step: 1 },
   bounceSink: { min: 0.5, max: 10, step: 0.1 }, bounceHullMin: { min: 0, max: 50, step: 1 }, bounceHullMax: { min: 0, max: 80, step: 1 },
   hardSink: { min: 1, max: 15, step: 0.1 }, hardHullMax: { min: 0, max: 100, step: 1 }, tipSpeed: { min: 0.5, max: 20, step: 0.1 }, tipTiltDeg: { min: 5, max: 90, step: 1 },
@@ -87,6 +93,27 @@ export function createPlayer(game, flight) {
   // under, like a bridge deck above it) and buildings. Used by the flight model's climb-out and its
   // terrain-ahead altitude floor.
   const _gq = [];
+  // landable tops: hard obstacles (bridge deck, flat structures) and buildings directly under x, z that
+  // are below refY. Returned as the height the frame centre rests at, so the collision sphere (radius)
+  // sits on the top instead of bumping it (so the drone can land on a roof or the deck and take off again).
+  const _gs = [];
+  flight.solidTop = (x, z, refY) => {
+    const w = game.world;
+    let h = -Infinity;
+    const ob = w.obstacles;
+    if (ob?.query) {
+      const l = ob.query(x, z, 0, _gs);
+      for (let i = 0; i < l.length; i++) { const o = l[i]; if (!o.soft && o.y1 <= refY && o.y1 > h) h = o.y1; }
+    }
+    const tg = w.targets;
+    if (tg) for (let i = 0; i < tg.length; i++) {
+      const t = tg[i];
+      if (!t.alive || t.kind === 'bridge' || t.site === 'bridge' || !(t.height > 0)) continue;
+      const dx = x - t.pos.x, dz = z - t.pos.z;
+      if (dx * dx + dz * dz <= t.radius * t.radius) { const top = t.pos.y + t.height; if (top <= refY && top > h) h = top; }
+    }
+    return h + player.radius - FLIGHT.clearance + 0.05;
+  };
   flight.groundTop = (x, z, refY) => {
     const w = game.world;
     let h = (w.surfaceAt || w.heightAt)(x, z);
@@ -162,7 +189,8 @@ export function createPlayer(game, flight) {
     player.padIndex = -1;
     return null;
   }
-  const inWater = pos => (game.world.waterDepth ? game.world.waterDepth(pos.x, pos.z) > 0.05 : false);
+  // in the water: over water AND down at its surface (not on the bridge deck or a boathouse roof above it)
+  const inWater = pos => (game.world.waterDepth ? game.world.waterDepth(pos.x, pos.z) > 0.05 && pos.y < (game.world.waterLevel ?? -11) + 1.5 : false);
 
   // ------------------------------------------------------------------ damage
   player.damage = (amount, cause) => {
@@ -175,7 +203,7 @@ export function createPlayer(game, flight) {
 
   player.destroy = cause => {
     if (!player.alive) return;
-    if (player.state === 'launching' && cause !== 'self' && cause !== 'water') return;
+    if (player.state === 'launching' && cause !== 'self' && cause !== 'water' && cause !== 'battery') return;
     player.alive = false; player.state = 'dead'; player.deadT = T.deadTime; player.lastCause = cause;
     player.boosting = false; player.speed = 0; player.onPad = null; player.pitting = false;
     emit('player:destroyed', { cause, pos: player.pos.clone() });
@@ -242,6 +270,7 @@ export function createPlayer(game, flight) {
     if (flight.armed) return;
     if (throttleUp(c)) { emit('player:armfail', { reason: 'throttle' }); return; }
     if (flight.tilt > T.armMaxTiltDeg * DEG) { emit('player:armfail', { reason: 'angle' }); return; }
+    if (player.battery < T.armMinBattery) { emit('player:armfail', { reason: 'battery', label: 'BATT' }); return; }
     flight.arm();
     player.landedT = 0;
     emit('player:armed', {});
@@ -392,6 +421,7 @@ export function createPlayer(game, flight) {
       case 'launching':
       case 'flying': {
         stepFlight(dt, c, player.state === 'flying');
+        boundary(dt);
         obstacles();
         if (!player.alive) break;
         contact(dt);
@@ -431,6 +461,23 @@ export function createPlayer(game, flight) {
       default: break;
     }
   };
+
+  // map edge: from boundarySoft a growing push back toward the centre (HUD: TURN BACK), hard stop at boundaryHard
+  let boundaryT = 0;
+  function boundary(dt) {
+    const p = flight.pos, r = Math.hypot(p.x, p.z);
+    if (r <= T.boundarySoft) { if (boundaryT > 0) { boundaryT = 0; emit('player:boundary', { distance: r, over: 0, inside: true }); } return; }
+    const nx = p.x / r, nz = p.z / r, over = r - T.boundarySoft, k = Math.min(1, over / Math.max(1, T.boundaryHard - T.boundarySoft));
+    const a = T.boundaryPush * k;
+    flight.vel.x -= nx * a * dt; flight.vel.z -= nz * a * dt;
+    if (r > T.boundaryHard) {
+      p.x = nx * T.boundaryHard; p.z = nz * T.boundaryHard;
+      const out = flight.vel.x * nx + flight.vel.z * nz;
+      if (out > 0) { flight.vel.x -= nx * out; flight.vel.z -= nz * out; }
+    }
+    boundaryT -= dt;
+    if (boundaryT <= 0) { boundaryT = 0.5; emit('player:boundary', { distance: r, over, limit: T.boundaryHard }); }
+  }
 
   function controlsIdle(c) {
     if (flight.mode === 'angle' && !flight.rigid) return !((c.forward || 0) > 0.05 || (c.vertical || 0) > 0.05 || c.boost);

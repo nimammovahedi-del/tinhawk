@@ -22,7 +22,7 @@ export function createAutopilot(game) {
   const P = Object.assign({ react: 0.25, skill: 1, pick: 'urgent', boost: true, markers: true, attack: true, camp: null, campR: 0, aimNoise: 0, pitAt: 0.22, cruise: 1, crashEvery: 0, sit: 0, takeoff: true, prio: null, rngSeed: 1 }, game.__policy || {});
   let rs = P.rngSeed * 7919 + 13; const rnd = () => { rs = (rs * 1103515245 + 12345) & 0x7fffffff; return rs / 0x7fffffff; };
   const ap = { enabled: false, target: null, skill: P.skill, mode: 'idle', pad: null, goal: null, P };
-  let closingNow = 99, reactT = 0, armWait = 0, pitWait = 0, flightT = 0, nextCrash = P.crashEvery || Infinity, crashing = 0, sat = false, noiseT = 0;
+  let climbT = 0, landSeen = 0, closingNow = 99, reactT = 0, armWait = 0, pitWait = 0, flightT = 0, nextCrash = P.crashEvery || Infinity, crashing = 0, sat = false, noiseT = 0;
   const noise = new THREE.Vector3(), _q2 = new THREE.Vector3();
 
   function pick() {
@@ -61,6 +61,7 @@ export function createAutopilot(game) {
     let best = null, bd = Infinity;
     for (const m of ms) {
       if (!m || !m.pos) continue;
+      if (!P.attack && (m.kind === 'threat' || m.enemy || m.follow)) continue;   // a non-attacker does not chase marked enemies
       if (m.next === true) return m;
       const pri = m.kind === 'gate' ? 0 : m.kind === 'waypoint' ? 60 : m.kind === 'threat' ? 80 : m.kind === 'objective' ? 150 : m.kind === 'land' ? 300 : m.kind === 'friendly' ? 600 : 400;
       _d.subVectors(m.pos, p);
@@ -99,6 +100,8 @@ export function createAutopilot(game) {
     // pit stop: wait until charged and repaired
     if (p.state === 'landed' && p.onPad && (p.battery < 0.97 || p.hull < p.maxHull * 0.95)) { ap.mode = 'pit'; pitWait += dt; if (pitWait < 30) return c; }
     if (!P.takeoff) return c;
+    // asked to hold on this pad (restart, recovery): sit still until the marker goes
+    if (p.state === 'landed' && p.onPad && game.mission?.markers?.some(m => m.kind === 'land' && Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) < 12)) { ap.mode = 'hold'; return c; }
     if (P.sit && flightT > P.sit) { ap.mode = 'sit'; return c; }
     pitWait = 0; ap.mode = 'takeoff';
     if (!f.armed) { armWait += dt; if (armWait > 0.25) { c.arm = true; armWait = 0; } return c; }
@@ -125,6 +128,10 @@ export function createAutopilot(game) {
     } else {
       reactT -= dt;
       if (reactT <= 0 || !ap.target?.alive) { reactT = P.react; ap.target = pick(); }
+      // the radio asks for a landing (M1 recovery, M5 restart): a person drops the fight and goes, after a
+      // few seconds to take it in (longer for a weaker pilot)
+      const lm = P.markers ? game.mission?.markers?.find(m => m.kind === 'land') : null;
+      if (lm) { landSeen = landSeen || game.time.now; if (game.time.now - landSeen > (P.skill < 0.7 ? 15 : 5)) ap.target = null; } else landSeen = 0;
       // a course to fly: keep flying it unless an enemy is close (a scout chase can last a minute)
       const mg = markerGoal();
       if (ap.target && mg?.kind === 'gate' && ap.target.pos.distanceTo(p.pos) > 180 && !ap.target.isBoss) ap.target = null;
@@ -159,8 +166,11 @@ export function createAutopilot(game) {
         }
         attacking = dist < 400;
       }
-      // ACE tactics: armour: get 40 m above its path first, then dive in on boost
-      if (P.smart && e.def?.armorSpeed && dist > 110 && pos.y < e.pos.y + 30) { _lead.y += 45; }
+      // ACE tactics: armour: get 40 m above its path first, then dive in on boost; stuck on its tail at
+      // a crawl (bumping, no kill) a person pulls up and away and comes round for another dive
+      if (P.smart && e.def?.armorSpeed && dist < 30 && closing < 10 && climbT <= 0) climbT = 4;
+      if (climbT > 0) { climbT -= dt; _lead.copy(e.pos).addScaledVector(e.vel, 4); _lead.y += 60; attacking = false; }
+      else if (P.smart && e.def?.armorSpeed && dist > 110 && pos.y < e.pos.y + 30) { _lead.y += 45; }
     } else if (ap.mode === 'marker') {
       const m = ap.goal;
       _lead.copy(m.pos);

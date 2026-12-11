@@ -19,7 +19,9 @@ import { medalFor, betterMedal as betterOf } from '../systems/score.js';
 import { getRoute, landmark, makePath, roadY, underBridge, clearRoute, routeHits, gateLineHits } from './routes.js';
 
 const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
-export const SITE_NAMES = { village: 'Brindle Hollow', plant: 'Kessler Station', relay: 'Relay Hill', farms: 'The farms', bridge: 'Brindle Bridge', convoy: 'Convoy' };
+/** Each site's proper name, from the layout (so "Hollin Farm was destroyed.", never "The farms was"). */
+export const SITE_NAMES = { village: 'Brindle Hollow', plant: 'Kessler Power Station', relay: 'Relay Hill', farms: 'Hollin Farm', bridge: 'Brindle Bridge',
+  ...Object.fromEntries(Object.values(LAYOUT.sites || {}).filter(x => x?.id && x.name).map(x => [x.id, x.name])), convoy: 'The convoy' };
 export const DEFAULT_FAIL = { village: 0.35, plant: 0.35, relay: 0.3, bridge: 0.4 };
 const COMMS_GAP = 2.6;          // s between radio lines
 const COMMS_KEEP = 6;           // lines kept in mission.comms
@@ -250,7 +252,7 @@ export function createMissionDirector(game) {
     if (b === undefined) return R.rng() * Math.PI * 2;
     return (b + (R.rng() - 0.5) * 36) * Math.PI / 180;
   }
-  /** Spawn budget scale from the pressure model, bounded to +-25% (or the mission's own bounds); frozen in the final phase. */
+  /** Spawn budget scale from the pressure model, 0.6x to 1.4x (or the mission's own adaptive bounds); frozen in the final phase. */
   function countScale() {
     if (finalPhase()) return 1;
     const a = mission.adapt, d = R.def.adaptive || {};
@@ -801,7 +803,8 @@ export function createMissionDirector(game) {
     };
     mission.adaptLog = [];
     mission.assist = R.assist;
-    if (game.systems?.defense) game.systems.defense.damageScale = R.assist ? ASSIST.damage : 1;
+    // def.siteDamage: the mission's own scale on damage to defended targets (x0.75 more on a reduced-threat retry)
+    if (game.systems?.defense) game.systems.defense.damageScale = (def.siteDamage ?? 1) * (R.assist ? ASSIST.damage : 1);
     mission.plan = R.plan;
     const w = game.world;
     if (w) {
@@ -947,6 +950,7 @@ export function createMissionDirector(game) {
   function finish(success, reason, text) {
     if (!R || R.ended) return;
     const def = R.def;
+    if (R.skipped && def !== ENDLESS) { success = true; reason = 'skipped'; text = null; }
     if (game.systems?.defense) game.systems.defense.damageScale = 1;
     if (def === ENDLESS) return;              // endless ends with game:over
     R.ended = true;
@@ -984,7 +988,7 @@ export function createMissionDirector(game) {
     const result = {
       missionId: def.id, name: def.name, success, reason, reasonText: text || (success ? 'Mission complete.' : 'Mission failed.'),
       score: total, rating: rating.total, ratingParts: rating.parts, medal, medals: def.medals, par: def.par,
-      assist: R.assist, assistText: R.assist ? ASSIST.text : null,
+      assist: R.assist, assistText: R.assist ? ASSIST.text : null, skipped: !!R.skipped,
       missed: missedFor(def, rating, medal, success), nextMedal: null,
       tip: success ? null : tipFor(def, reason),
       adapt: mission.adaptLog.slice(),
@@ -1060,9 +1064,15 @@ export function createMissionDirector(game) {
   }
   function setObjForce(o, state) { if (o.state === state) return; if (state === 'done') { setObj(o.id, 'done'); return; } o.state = state; E.emit('mission:objective', { objective: o }); }
 
+  /**
+   * Debug / test walk: ends the current phase (its enemies despawned). A run that was skipped is flagged
+   * result.skipped and always ends as a win (reason 'skipped'): what the despawns set off (a carrier or a
+   * courier gone) never fails it. campaign.record ignores skipped runs.
+   */
   function skipPhase() {
     if (!R || R.ended) return;
     if (R.def === ENDLESS) { game.systems?.waves?.skip?.(); return; }
+    R.skipped = true;
     if (R.takeoffAt == null) { R.takeoffAt = mission.time; mission.state = 'active'; dispatch('takeoff', { skipped: true }); }
     R.pending.length = 0;
     for (const e of R.tracked) if (e.alive) game.enemies?.kill?.(e, 'despawn');

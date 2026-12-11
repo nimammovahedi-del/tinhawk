@@ -239,10 +239,12 @@ export function createFlight({ heightAt } = {}) {
   /** highest thing (terrain, obstacle, building) at x, z that a drone at height refY would hit */
   const topAt = (x, z, refY) => (f.groundTop ? f.groundTop(x, z, refY) : groundAt(x, z));
 
-  /** Floor height at x, z: the surface, raised by any platform (launch pads) covering the point. */
+  /** Floor height at x, z: the surface, raised by any platform (launch pads) covering the point, and by
+   *  landable tops (roofs, the bridge deck) below the drone when the player provides f.solidTop. */
   function floorAt(x, z) {
     let h = groundAt(x, z);
     onPlatform = false;
+    if (f.solidTop) { const st = f.solidTop(x, z, f.pos.y + 1.5); if (st > h) { h = st; onPlatform = true; } }
     const P = f.platforms;
     for (let i = 0; i < P.length; i++) {
       const p = P[i], dx = x - p.x, dz = z - p.z;
@@ -282,6 +284,7 @@ export function createFlight({ heightAt } = {}) {
     aimLead: 0,                             // rad between the aim and the nose
     climbOut: false,                        // the post-launch climb-out hold is active
     groundTop: null,                        // optional (x, z, refY) -> top of terrain / obstacles / buildings (set by the player)
+    solidTop: null,                         // optional (x, z, refY) -> landable floor height from tops below refY (set by the player)
     platforms: [],                          // [{ x, z, r, y }] flat discs that act as ground (launch pads)
     floorAt: (x, z) => floorAt(x, z),
 

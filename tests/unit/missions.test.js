@@ -141,7 +141,8 @@ test('losing a defended site fails missions that defend it', () => {
   for (const [id, site] of [['m1', 'village'], ['m2', 'farms'], ['m3', 'bridge'], ['m4', 'relay'], ['m5', 'plant'], ['m7', 'relay'], ['m8', 'plant']]) {
     const { game, mission } = setup(id);
     takeoff(game); step(game, 10);
-    for (const t of game.world.targets.filter(t => t.site === site)) game.systems.defense.damageTarget(t, t.hp, t.pos, 'test');
+    // missions may scale site damage (siteDamage, assist): overkill so every target falls
+    for (const t of game.world.targets.filter(t => t.site === site)) game.systems.defense.damageTarget(t, t.hp * 10, t.pos, 'test');
     step(game, 0.2);
     assert.equal(mission.state, 'failed', `${id} ${site}`);
     assert.ok(['site:' + site, 'relay', 'bridge'].includes(mission.result.reason), `${id} ${mission.result.reason}`);
@@ -180,7 +181,7 @@ test('M3: the convoy moves after takeoff, halts near hostiles and resumes after 
   assert.ok(lead.pos.distanceTo(p2) > 5, 'resumed');
 });
 
-test('M6: two escapes fail; three of four must be stopped', () => {
+test('M6: three escapes fail; two of four must be stopped', () => {
   const { game, mission } = setup('m6', 3);
   takeoff(game);
   const escapeOne = () => {
@@ -193,6 +194,8 @@ test('M6: two escapes fail; three of four must be stopped', () => {
   assert.equal(mission.state, 'active');
   assert.equal(mission.objectives.find(o => o.id === 'runners').state, 'active');
   escapeOne();
+  assert.equal(mission.state, 'active', 'two through is still survivable');
+  escapeOne();
   assert.equal(mission.state, 'failed'); assert.equal(mission.result.reason, 'escaped');
   // a courier that vanishes without a kill or escape event still resolves its run (counted as through)
   const b = setup('m6', 3).game; takeoff(b);
@@ -200,12 +203,12 @@ test('M6: two escapes fail; three of four must be stopped', () => {
   b.enemies.kill(b.enemies.list.find(e => e.tag === 'courier'), 'despawn');
   step(b, 0.5);
   assert.equal(b.mission.phase.id, 'gap1');
-  // three caught and one through wins
+  // two caught and two through wins
   const c = setup('m6', 4).game; takeoff(c);
   for (let k = 0; k < 4; k++) {
     let h = 0; while (!c.enemies.list.some(e => e.tag === 'courier') && h++ < 400) step(c, 0.5);
     const e = c.enemies.list.find(x => x.tag === 'courier');
-    if (k === 1) { c.events.emit('enemy:escaped', { enemy: e }); c.enemies.kill(e, 'escape'); } else c.enemies.kill(e, 'ram');
+    if (k === 1 || k === 3) { c.events.emit('enemy:escaped', { enemy: e }); c.enemies.kill(e, 'escape'); } else c.enemies.kill(e, 'ram');
     step(c, 0.5);
   }
   assert.equal(c.mission.state, 'complete');
@@ -228,7 +231,7 @@ test('M6: route order and starts vary with the seed; a runner is announced befor
   assert.equal(mission.timer.label, 'COMMITS');
   assert.ok(mission.markers.some(m => m.label === 'GOAL LINE' || m.label === 'PASS GATE'));
   assert.equal(game.enemies.spawned.filter(e => e.tag === 'courier').length, 0);
-  step(game, 11);
+  step(game, 21);                                    // the call is 20 s (round 2: time to get to the start)
   assert.equal(mission.phase.id, 'run1');
   assert.equal(game.enemies.spawned.filter(e => e.tag === 'courier').length, 1);
   assert.equal(mission.timer.label, 'ESCAPE');
@@ -379,7 +382,8 @@ test('reset clears state and removes mission targets', () => {
 
 test('rating, not kill count, decides medals', () => {
   for (const m of MISSIONS) {
-    const prim = m.objectives.filter(o => o.kind === 'primary').length, bonus = m.objectives.length - prim;
+    const shown = m.objectives.filter(o => !o.hidden);   // hidden objectives are outside the maximum (round 2)
+    const prim = shown.filter(o => o.kind === 'primary').length, bonus = shown.length - prim;
     const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
     assert.equal(m.ratingMax, max);
     assert.ok(m.medals.gold < max);
@@ -504,7 +508,7 @@ test('M2: the wind blows from the side the raids come from; M5 pack scale is res
 });
 
 test('escaped enemies are never kills; leakers are a stated win rule (M7 heavies, M5 bombers)', () => {
-  // M7: two heavies may get through (the all-nine bonus fails); the third ends the mission
+  // M7: three heavies may get through (the all-nine bonus fails); the fourth ends the mission
   const run7 = (escapes, seed = 3) => {
     const { game, mission } = setup('m7', seed);
     takeoff(game); step(game, 8);
@@ -518,14 +522,14 @@ test('escaped enemies are never kills; leakers are a stated win rule (M7 heavies
     }
     return mission;
   };
-  let m = run7(2);
+  let m = run7(3);
   assert.equal(m.state, 'complete', `ended ${m.state} in ${m.phase?.id}`);
   assert.equal(m.result.objectives.find(o => o.id === 'heavies').state, 'failed');
   assert.equal(m.result.objectives.find(o => o.id === 'leak').state, 'done');
-  assert.equal(m.script.killed('heavy'), 7, 'escapes are not kills');
+  assert.equal(m.script.killed('heavy'), 6, 'escapes are not kills');
   m = run7(99);
   assert.equal(m.state, 'failed'); assert.equal(m.result.reason, 'heavies');
-  assert.match(m.result.reasonText, /third heavy/i);
+  assert.match(m.result.reasonText, /fourth heavy/i);
   assert.equal(m.script.killed('heavy'), 0);
   // M5: two bombers may get away; the third fails the night
   const run5 = escapes => {
@@ -601,7 +605,7 @@ test('storm lightning is called 2 s ahead and only hurts a drone high in the ope
 // ------------------------------------------------------------------ fix round 2
 // TODO for the world / layout owners (not missions files): at +10 m pad-a's rail clips House 17 and House 26
 // (11-12 m tall, 77 m and 121 m out), pad-b's (yaw 3pi/4) runs into a pylon, pad-e's into rising terrain.
-test('launch rails: every mission start pad is clear of hard obstacles, buildings and terrain for 150 m at +10 m', { todo: 'pad-a houses, pad-b pylon, pad-e terrain: world/layout owners' }, async () => {
+test('launch rails: every mission start pad is clear of hard obstacles, buildings and terrain for 150 m at +10 m', async () => {
   const { gateLineHits } = await import('../../src/missions/routes.js');
   const game = makeTestGame({ mode: 'campaign' }); addRealWorld(game);
   for (const m of MISSIONS) {

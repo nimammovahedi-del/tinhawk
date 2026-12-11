@@ -1,47 +1,62 @@
-// Balance: the campaign played headless by scripted pilots (tests/pilots.mjs) with the real director,
-// enemies, combat, defense, battery and signal. Three seeds per cell keeps this to ~25 s; for the full
-// six-seed table run `node tests/pilots.mjs all all 6`.
+// Balance: the campaign played headless by honest pilots (tests/pilots.mjs + tests/pilot-ai.mjs) that fly
+// the REAL player and flight model through the controls object: human reaction delay, limited aim rate,
+// aim noise, boost that drains, crashes, real takeoff and landing. Three seeds per cell keeps this to a few
+// minutes; for the six-seed table run `node tests/pilots.mjs all idle,sitter,rusher,weak,average,strong 6`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MISSIONS } from '../../src/missions/missions.js';
 import { gateLineHits } from '../../src/missions/routes.js';
 import { createMissionDirector } from '../../src/missions/director.js';
 import { makeTestGame, addRealWorld, makeFakeEnemies } from './helpers.js';
-import { runMission, matrix, advertisedMax, SEEDS } from '../pilots.mjs';
+import { matrix, advertisedMax, SEEDS } from '../pilots.mjs';
 
 const seeds = SEEDS(3);
 const ids = MISSIONS.map(m => m.id);
-const rows = matrix(ids, ['idle', 'sitter', 'weak', 'mid', 'strong'], seeds);
+const rows = [
+  ...matrix(ids, ['idle', 'sitter', 'rusher'], seeds.slice(0, 2), { timeline: true }),
+  ...matrix(ids, ['weak', 'average', 'strong'], seeds, { timeline: true }),
+];
 const cell = (id, pilot) => rows.find(r => r.id === id && r.pilot === pilot);
+const wins = (list, pilot) => list.reduce((a, id) => a + cell(id, pilot).wins, 0);
 const allRuns = rows.flatMap(r => r.runs);
+const table = () => rows.map(r => `${r.id} ${r.pilot} ${r.wins}/${r.n} ${JSON.stringify(r.reasons)}`).join('\n');
 
-test('idle and sitter pilots never win, and every mission reaches a result inside 1.5x its advertised length', () => {
+test('idle, sitter and rusher never win; every mission reaches a result inside 1.5x its advertised length', () => {
   for (const m of MISSIONS) {
-    const bound = 1.5 * advertisedMax(m);
-    assert.ok(bound > 0, `${m.id} advertises a length`);
-    for (const p of ['idle', 'sitter']) {
+    const bound = 1.5 * advertisedMax(m) + 80;            // + the 75 s pad timeout of a pilot who never lifts
+    assert.ok(advertisedMax(m) > 0, `${m.id} advertises a length`);
+    for (const p of ['idle', 'sitter', 'rusher']) {
       const c = cell(m.id, p);
       assert.equal(c.wins, 0, `${m.id} ${p} wins ${c.wins}/${c.n}`);
       for (const r of c.runs) {
-        assert.ok(r.state === 'failed', `${m.id} ${p} s${r.seed} ended ${r.state} in ${r.phase}`);
+        assert.equal(r.state, 'failed', `${m.id} ${p} s${r.seed} ended ${r.state} in ${r.phase}`);
         assert.ok(r.time <= bound, `${m.id} ${p} s${r.seed} took ${r.time}s > ${bound}s`);
       }
     }
   }
 });
 
-test('difficulty curve: weak wins m1-m3, mid wins m1-m5, strong wins every mission', () => {
-  const need = (id, pilot) => { const c = cell(id, pilot); assert.ok(c.wins >= 2, `${id} ${pilot} wins ${c.wins}/${c.n} ${JSON.stringify(c.reasons)}`); };
-  for (const id of ['m1', 'm2', 'm3']) need(id, 'weak');
-  for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) need(id, 'mid');
-  for (const id of ids) need(id, 'strong');
-  // and it gets harder: the weak pilot is out of his depth from m4, the mid pilot (no boost) from m7
-  for (const id of ['m6', 'm7', 'm8']) assert.ok(cell(id, 'weak').wins === 0, `${id} weak`);
-  for (const id of ['m7', 'm8']) assert.ok(cell(id, 'mid').wins <= 1, `${id} mid`);
+test('difficulty curve with honest pilots (3 seeds): weak wins M1, average M1-M3 and about half of M4-M6, strong M1-M8 mostly', () => {
+  const t = table();
+  assert.ok(cell('m1', 'weak').wins >= 1, `weak m1\n${t}`);
+  for (const id of ['m1', 'm2', 'm3']) assert.ok(cell(id, 'average').wins >= 2, `average ${id}\n${t}`);
+  assert.ok(wins(['m4', 'm5', 'm6'], 'average') >= 3, `average m4-m6 ${wins(['m4', 'm5', 'm6'], 'average')}/9\n${t}`);
+  for (const id of ['m1', 'm2', 'm3', 'm4', 'm5']) assert.ok(cell(id, 'strong').wins >= 2, `strong ${id}\n${t}`);
+  assert.ok(wins(['m6', 'm7', 'm8'], 'strong') >= 4, `strong m6-m8 ${wins(['m6', 'm7', 'm8'], 'strong')}/9\n${t}`);
+  // and it gets harder: the weak pilot does not win the last two
+  for (const id of ['m7', 'm8']) assert.equal(cell(id, 'weak').wins, 0, `weak ${id}`);
 });
 
-test('the finale is an arc: the strong pilot needs at least 6 minutes for the carrier', () => {
-  for (const r of cell('m8', 'strong').runs.filter(x => x.state === 'complete')) assert.ok(r.flightTime >= 360, `m8 won in ${r.flightTime}s`);
+test('the game reacts to the pilot: strong pilots meet more (elite groups), struggling ones get breathers', () => {
+  const log = (pilot, kind) => allRuns.filter(r => r.pilot === pilot).reduce((a, r) => a + (r.adapt || []).filter(x => x.kind === kind).length, 0);
+  const rate = pilot => { const rs = allRuns.filter(r => r.pilot === pilot && r.id !== 'm1'); return rs.reduce((a, r) => a + r.spawned, 0) / rs.reduce((a, r) => a + Math.max(60, r.flightTime), 0) * 60; };
+  assert.ok(log('strong', 'elite') > log('weak', 'elite'), `elite strong ${log('strong', 'elite')} weak ${log('weak', 'elite')}`);
+  assert.ok(Math.abs(rate('strong') - rate('weak')) / rate('weak') > 0.05, `spawns per minute strong ${rate('strong').toFixed(2)} weak ${rate('weak').toFixed(2)}`);
+  assert.ok(log('weak', 'breather') + log('average', 'breather') + log('strong', 'breather') >= 1, 'a breather was given somewhere');
+});
+
+test('the finale is an arc: the strong pilot needs at least 5 minutes for the carrier', () => {
+  for (const r of cell('m8', 'strong').runs.filter(x => x.state === 'complete')) assert.ok(r.flightTime >= 300, `m8 won in ${r.flightTime}s`);
 });
 
 test('wins are real: no complete result carries a failed or open primary; hidden objectives stay hidden', () => {
@@ -56,26 +71,26 @@ test('wins are real: no complete result carries a failed or open primary; hidden
   }
 });
 
-test('every failure has a plain debrief line, and site integrity in the result is current', () => {
+test('every failure has a plain debrief line and a concrete tip; site integrity in the result is current', () => {
   for (const r of allRuns.filter(x => x.state === 'failed')) {
     const t = r.result.reasonText;
     assert.ok(t && t !== 'Mission failed.' && !/site:|[a-z]+:[a-z]/.test(t), `${r.id} ${r.reason}: "${t}"`);
     assert.ok(/[A-Z]/.test(t[0]) && t.length <= 90, `${r.id} "${t}"`);
+    assert.ok(!/The farms was|Convoy was/.test(t), t);
+    assert.ok(r.result.tip && r.result.tip.length > 25 && /\.$/.test(r.result.tip), `${r.id} ${r.reason} tip "${r.result.tip}"`);
     if (r.reason?.startsWith('site:')) {
       const s = r.reason.slice(5), def = MISSIONS.find(m => m.id === r.id);
       const failAt = def.siteFail?.[s] ?? { village: 0.35, plant: 0.35, relay: 0.3, bridge: 0.4 }[s];
       assert.ok(r.result.integrity[s] < failAt, `${r.id} ${s} integrity ${r.result.integrity[s]} at fall`);
     }
   }
+  for (const r of allRuns.filter(x => x.state === 'complete')) assert.ok(Array.isArray(r.result.missed), `${r.id} missed list`);
 });
 
 test('radio lines stay under 90 characters and objective texts under 34', () => {
   for (const m of MISSIONS) for (const o of m.objectives) assert.ok(o.text.length <= 34, `${m.id} objective "${o.text}" (${o.text.length})`);
   const lines = new Set();
-  for (const id of ids) for (const p of ['idle', 'weak', 'strong']) for (const s of seeds.slice(0, 2)) {
-    const r = runMission(id, s, p, { timeline: true });
-    for (const l of r.timeline) if (l.includes(' RADIO ')) lines.add(`${id} ${l.split(' RADIO ')[1]}`);
-  }
+  for (const r of allRuns) for (const l of r.timeline) { const k = l.match(/ RADIO\[\w+\] (.*)$/); if (k) lines.add(`${r.id} ${k[1]}`); }
   assert.ok(lines.size > 80, `${lines.size} lines heard`);
   for (const l of lines) assert.ok(l.length - 3 <= 90, `radio line ${l.length - 3}: ${l}`);
 });
@@ -92,5 +107,26 @@ test('gate rings: the fly-through line (60 m either side) misses buildings, hard
       assert.deepEqual(hits, [], `${m.id} s${seed} ${g.label}: ${JSON.stringify(hits)}`);
     }
     mission.reset();
+  }
+});
+
+test('skipPhase walks every mission to a flagged win that the campaign ignores', async () => {
+  const { createCampaign } = await import('../../src/missions/campaign.js');
+  const { createDefense } = await import('../../src/systems/defense.js');
+  const idle = createMissionDirector(makeTestGame({ mode: 'campaign' }));
+  idle.reset(); idle.reset();                       // toMenu before any mission ran
+  for (const m of MISSIONS) {
+    const game = makeTestGame({ mode: 'campaign' }); addRealWorld(game); game.enemies = makeFakeEnemies(game);
+    game.systems.defense = createDefense(game);
+    const mission = createMissionDirector(game);
+    mission.start(m.id, { seed: 3 });
+    game.events.emit('player:takeoff', {});
+    for (let i = 0; i < 40 && mission.state !== 'complete' && mission.state !== 'failed'; i++) { mission.skipPhase(); mission.update(0.1); }
+    assert.equal(mission.state, 'complete', `${m.id} ${mission.result?.reason}`);
+    assert.equal(mission.result.skipped, true);
+    const store = new Map(), c = createCampaign({ storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+    assert.equal(c.record(mission.result), null);
+    assert.equal(c.attempts(m.id), 0);
+    mission.reset(); mission.reset();               // safe twice
   }
 });

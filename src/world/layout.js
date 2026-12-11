@@ -20,7 +20,7 @@ export const LAYOUT = {
   bridge: { x: 20, z: -50, axis: [0.9928, -0.1197], rotY: 0.12, length: 132, width: 12, deckY: 2.2, clearance: 12 },
   // Launch pads for the player's interceptors. y is filled in from the terrain at load.
   pads: [
-    { id: 'pad-a', name: 'PAD A', label: 'Village', x: -110, z: 30, yaw: Math.PI * 0.75 },
+    { id: 'pad-a', name: 'PAD A', label: 'Village', x: -110, z: 30, yaw: Math.PI * 1.5 },                  // rail points east over open ground, away from the village roofs
     { id: 'pad-b', name: 'PAD B', label: 'Plant', x: 150, z: -40, yaw: Math.PI * 0.75 },                   // rail points away from the plant halls and towers
     { id: 'pad-c', name: 'PAD C', label: 'Relay Hill', x: 62, z: 384, yaw: 0 },
   ],

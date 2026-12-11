@@ -143,6 +143,7 @@ function startMission(id = lastMissionId) {
   E.emit('game:start', { mission: lastMissionId, mode: game.mode });
   game.mission.start(lastMissionId);                       // sets weather, active pads, extra sites, objectives
   game.player.beginRun({ select: world.pads.length > 1 && game.mode === 'endless' });
+  game.fx.prewarm?.();                                     // compile every effect, enemy and wreck material now, not at the first explosion
   if (!game.bot) game.input.requestPointerLock();
 }
 const startRun = () => startMission('endless');

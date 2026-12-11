@@ -136,6 +136,8 @@ export function createMenus(game) {
   function hints(back) {
     return `<div class="fm-hints"><span><b>&uarr;&darr;&larr;&rarr;</b> move</span><span><b>ENTER</b> / <b>A</b> select</span>${back ? `<span><b>ESC</b> / <b>B</b> ${back}</span>` : ''}</div>`;
   }
+  const assistOffered = id => { try { return !!(game.campaign && game.campaign.offerAssist && game.campaign.offerAssist(id)); } catch (e) { return false; } };
+  const assistLabel = () => 'Reduced threat: ' + (game.campaign && game.campaign.assist ? 'On' : 'Off');
   const rateMode = () => setting('flightMode', 'angle') === 'acro' || !!setting('rigidCam', false);
   const ctlRows = () => (rateMode() ? KEYS_ACRO : KEYS_ANGLE);
   let ctlFull = false;
@@ -190,14 +192,16 @@ export function createMenus(game) {
     missions() {
       const list = campaignList();
       let cards = '';
-      for (const m of list) {
-        const lock = !m.unlocked;
+      for (let li = 0; li < list.length; li++) {
+        const m = list[li], lock = !m.unlocked, pm = list[li - 1];
+        const netUnlock = !lock && pm && !pm.done && (pm.fails || 0) >= 3; // the safety net opened it
         cards += `<button class="fm-card fm-nav${lock ? ' fm-locked' : ''}${m.done ? ' fm-done' : ''}" data-act="${lock ? 'locked' : 'brief'}" data-id="${esc(m.id)}" ${lock ? 'aria-disabled="true"' : ''}>
           <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
           <span class="fm-cname">${esc(m.name)}</span>
           <span class="fm-tag">${esc(lock ? 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.' : m.tagline || '')}</span>
           <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>${m.attempts ? `<span class="fm-cbest">TRIES ${m.attempts}</span>` : ''}`}</span>
-          ${m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
+          ${netUnlock || m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
+          ${m.assistOffered ? '<span class="fm-tag fm-note fm-assistnote">Reduced threat available</span>' : ''}
         </button>`;
       }
       return `${header('CAMPAIGN // SELECT MISSION', 'MISSIONS ' + list.filter(m => m.done).length + '/' + list.length)}
@@ -255,7 +259,7 @@ export function createMenus(game) {
           <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
-        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}<span class="fm-hint">${rateMode() ? 'You start on the ground: E to arm, then raise the throttle (W).' : 'You start on the ground: E to arm, hold Space to lift off.'}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
+        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${rateMode() ? 'You start on the ground: E to arm, then raise the throttle (W).' : 'You start on the ground: E to arm, hold Space to lift off.'}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
       </div>${hints('back')}`;
     },
 
@@ -402,10 +406,75 @@ export function createMenus(game) {
         <h1 class="fm-big">Settings</h1>
         <div class="fm-setlist">${rows}</div>
         <p class="fm-sub fm-sethelp" data-help></p>
-        <div class="fm-row">${btn('Done', 'back', 'data-back')}</div>
+        <div class="fm-row">${btn('Done', 'back', 'data-back')}${hasPadSetup() ? btn('Gamepad / radio setup', 'padsetup') : ''}</div>
+      </div>${hints('back')}`;
+    },
+
+    padsetup() {
+      const map = (game.settings && game.settings.padMap) || null;
+      let rows = '';
+      for (const a of PAD_AXES) {
+        const m = map && map[a[0]];
+        rows += `<div class="fm-padrow" data-ax="${a[0]}"><span class="fm-slabel">${a[1]}</span><span class="fm-padbar"><i></i><b></b></span>
+          <span class="fm-padax">${m ? 'Axis ' + m.axis + (m.invert ? ' inv' : '') : 'Standard'}</span>
+          ${btn('Assign', 'padassign', `data-ax="${a[0]}"`)}${btn(m && m.invert ? 'Inverted' : 'Normal', 'padinv', `data-ax="${a[0]}"${m ? '' : ' disabled'}`)}</div>`;
+      }
+      return `${header('GAMEPAD / RADIO SETUP', map ? 'CUSTOM MAP' : 'STANDARD MAPPING')}
+      <div class="fm-panel fm-narrow fm-settings" style="width:min(760px,94vw)">
+        <h1 class="fm-big">Gamepad / radio</h1>
+        <p class="fm-sub">For a radio in joystick mode or a non-standard pad. Press Assign, then move that stick fully in the direction shown. Standard gamepads need nothing here.</p>
+        <div class="fm-setlist">${rows}<div class="fm-padraw" data-raw></div></div>
+        <p class="fm-sub fm-sethelp" data-padmsg></p>
+        <div class="fm-row">${btn('Back', 'settings', 'data-back data-primary')}${btn('Reset to standard', 'padreset')}</div>
       </div>${hints('back')}`;
     },
   };
+
+  // ------------------------------------------------------------ gamepad / radio axis setup
+  // input.padAxes() -> raw axes; input.detectAxis(cb) -> cb({ axis, delta }) once, returns cancel.
+  // Saved as settings.padMap = { roll, pitch, yaw, throttle: { axis, invert } } (+ = right / forward / right / full).
+  const PAD_AXES = [['roll', 'Roll', 'Move ROLL fully right'], ['pitch', 'Pitch', 'Push PITCH fully forward'], ['yaw', 'Yaw', 'Move YAW fully right'], ['throttle', 'Throttle', 'Raise THROTTLE to full']];
+  const PAD_STD = { roll: 2, pitch: 3, yaw: 0, throttle: 1 };
+  const hasPadSetup = () => !!(game.input && typeof game.input.padAxes === 'function' && typeof game.input.detectAxis === 'function');
+  let padDetect = null, padDetectKey = null, padLoop = false;
+  function padCancel() { if (padDetect) { try { padDetect(); } catch (e) { /* gone */ } } padDetect = null; padDetectKey = null; }
+  function savePadMap(map) {
+    const v = map && Object.keys(map).some(k => map[k]) ? map : null;
+    if (game.settings) game.settings.padMap = v;
+    emit('ui:setting', { key: 'padMap', value: v });
+  }
+  function padMsg(t) { const m = root.querySelector('[data-padmsg]'); if (m) m.textContent = t; }
+  function padAssign(key) {
+    if (!hasPadSetup()) return;
+    padCancel();
+    const a = PAD_AXES.find(x => x[0] === key); if (!a) return;
+    padDetectKey = key;
+    padMsg(a[2] + '...  (Esc / B to cancel)');
+    const b = root.querySelector(`[data-act="padassign"][data-ax="${key}"]`); if (b) b.textContent = 'Move it...';
+    padDetect = game.input.detectAxis(r => {
+      padDetect = null; padDetectKey = null;
+      if (!r || !Number.isInteger(r.axis)) return;
+      const map = Object.assign({}, (game.settings && game.settings.padMap) || {});
+      map[key] = { axis: r.axis, invert: r.delta < 0 };
+      savePadMap(map);
+      show('padsetup');
+      padMsg(a[1] + ' set to axis ' + r.axis + (r.delta < 0 ? ', inverted' : '') + '.');
+    });
+  }
+  function padTick() {
+    if (api.current !== 'padsetup') { padLoop = false; padCancel(); return; }
+    requestAnimationFrame(padTick);
+    let ax = null; try { ax = game.input.padAxes(); } catch (e) { ax = null; }
+    const map = (game.settings && game.settings.padMap) || {};
+    for (const row of root.querySelectorAll('.fm-padrow')) {
+      const k = row.dataset.ax, m = map[k], i = m ? m.axis : PAD_STD[k];
+      let v = ax && ax.length > i ? ax[i] : 0; if (m && m.invert) v = -v;
+      const bar = row.querySelector('.fm-padbar i');
+      if (bar) { const c = Math.max(-1, Math.min(1, v)); bar.style.left = (c < 0 ? 50 + c * 50 : 50) + '%'; bar.style.width = Math.abs(c) * 50 + '%'; }
+    }
+    const raw = root.querySelector('[data-raw]');
+    if (raw) raw.textContent = ax && ax.length ? 'Raw axes: ' + Array.from(ax, (v, i) => i + ':' + (v >= 0 ? '+' : '') + v.toFixed(2)).join('  ') : 'No gamepad or radio detected: connect one and move a stick.';
+  }
 
   // ------------------------------------------------------------ settings model
   const SETTINGS = [
@@ -426,7 +495,8 @@ export function createMenus(game) {
     { key: 'flashes', label: 'Flashes', opts: [['on', 'On'], ['reduced', 'Reduced']], def: 'on', help: 'Reduced tones down lightning and hit flashes.' },
     { key: 'hudScale', label: 'HUD size', opts: [[0.9, '90%'], [1, '100%'], [1.15, '115%'], [1.3, '130%']], def: 1, help: 'Scales every in-flight readout.' },
     { key: 'volume', group: 'Sound and look', label: 'Volume', min: 0, max: 1, step: 0.05, def: 0.8, show: v => Math.round(v * 100) + '%', help: 'Master volume.' },
-    { key: 'quality', label: 'Graphics quality', opts: [['high', 'High'], ['low', 'Low']], help: 'Low trades detail and shadows for frame rate.' },
+    { key: 'quality', label: 'Graphics quality', opts: [['high', 'High'], ['low', 'Low']], help: 'Low turns shadows off and thins distant scenery for frame rate. Applies at once in the menus, or from the next mission.' },
+    { key: 'shadows', label: 'Shadows', opts: [[true, 'On'], [false, 'Off']], def: true, help: 'Sun shadows from terrain, buildings and drones. Applies at once in the menus, or from the next mission.' },
     { key: 'look', label: 'Look', opts: THEMES.map(t => [t[0], t[0] + ' ' + t[1]]), help: 'Art style. B is the analog FPV goggle feed.' },
   ];
   function settingValue(s) {
@@ -445,10 +515,14 @@ export function createMenus(game) {
       for (let i = 0; i < n; i++) seg += `<i class="${i < k ? 'fm-f' : ''}"></i>`;
       val = `<span class="fm-slider2"><span class="fm-segs">${seg}</span><output>${esc(s.show(v))}</output></span>`;
     }
-    return `<div class="fm-set fm-nav" tabindex="0" data-key="${s.key}" data-help="${esc(s.help || '')}"><span class="fm-slabel">${esc(s.label)}</span>${val}</div>`;
+    const off = s.key === 'look' && lookLocked();
+    return `<div class="fm-set fm-nav${off ? ' fm-disabled' : ''}" tabindex="0" data-key="${s.key}" data-help="${esc(off ? 'Change the look from the main menu.' : s.help || '')}"${off ? ' aria-disabled="true"' : ''}><span class="fm-slabel">${esc(s.label)}${off ? ' <small>Change the look from the main menu</small>' : ''}</span>${val}</div>`;
   }
+  // main.js ignores ui:theme unless game.state === 'menu' (the look is chosen on the ground)
+  const lookLocked = () => !!game.state && game.state !== 'menu';
   function changeSetting(key, dir, absolute) {
     const s = SETTINGS.find(x => x.key === key); if (!s) return;
+    if (key === 'look' && lookLocked()) return;
     let v = settingValue(s);
     if (s.opts) {
       let i = s.opts.findIndex(o => o[0] === v); if (i < 0) i = 0;
@@ -690,6 +764,8 @@ export function createMenus(game) {
     const key = prevFocus || (name !== 'briefing' && name !== 'debrief' ? lastFocus[name] : null);
     const restore = key && root.querySelector(key);
     focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('.fm-nav'));
+    if (!same || name !== 'padsetup') padCancel();
+    if (name === 'padsetup' && !padLoop && hasPadSetup()) { padLoop = true; requestAnimationFrame(padTick); }
     startPadPoll(!same); // a new view ignores whatever was held when it opened; a re-render keeps repeats going
   }
   window.addEventListener('resize', () => { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); });
@@ -735,6 +811,7 @@ export function createMenus(game) {
   }
   function back() {
     if (api.current === 'pause') { emit('ui:resume'); return; }
+    if (padDetectKey) { padCancel(); show('padsetup'); padMsg('Cancelled.'); return; }
     const b = root.querySelector('[data-back]'); if (b) b.click();
   }
   function activate(el) {
@@ -751,6 +828,11 @@ export function createMenus(game) {
       case 'endless': emit('ui:start'); break;
       case 'settings': show('settings'); break;
       case 'controls': show('controls'); break;
+      case 'padsetup': show('padsetup'); break;
+      case 'padassign': padAssign(el.dataset.ax); break;
+      case 'padinv': { const map = Object.assign({}, (game.settings && game.settings.padMap) || {}), k = el.dataset.ax; if (map[k]) { map[k] = { axis: map[k].axis, invert: !map[k].invert }; savePadMap(map); show('padsetup'); } break; }
+      case 'padreset': padCancel(); savePadMap(null); show('padsetup'); padMsg('Back to the standard gamepad mapping.'); break;
+      case 'assist': if (game.campaign) { game.campaign.assist = !game.campaign.assist; el.innerHTML = assistLabel(); el.toggleAttribute('data-on', !!game.campaign.assist); } break;
       case 'ctlfull': { ctlFull = !ctlFull; const t = root.querySelector('.fm-ctl'); if (t) t.classList.toggle('fm-ctlfull', ctlFull); el.innerHTML = ctlFull ? 'Fewer controls' : 'Full controls'; break; }
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
@@ -836,6 +918,7 @@ export function createMenus(game) {
       holdT = holdDir ? 1e9 : 0;
       return;
     }
+    if (padDetectKey) { if (now2[1] && !prev[1]) { padCancel(); show('padsetup'); padMsg('Cancelled.'); } prev = now2; return; }
     const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
     let dir = now2[2] ? 1 : now2[3] ? 2 : now2[4] ? 3 : now2[5] ? 4 : 0;
     if (!dir) dir = ay < -0.6 ? 1 : ay > 0.6 ? 2 : ax < -0.6 ? 3 : ax > 0.6 ? 4 : 0;

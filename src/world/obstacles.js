@@ -76,6 +76,7 @@ export function createObstacles(game, plan) {
           run('footbridge', ax, az, bx, bz, d.w / 2 + 0.4, t => { const y0 = base(t) - Math.sin(t * Math.PI) * 0.8; return [y0 - 0.6, y0 + 1.3]; });
           run('cable', ax, az, bx, bz, 0.6, t => { const c = base(t) + 5.4 - Math.sin(t * Math.PI) * 4.6, dk = base(t) - Math.sin(t * Math.PI) * 0.8; return [Math.min(c, dk + 1.3) - 0.3, c + 0.5]; }, false, null, 1.5);
           for (const [x, z, yy] of [[d.a[0], d.a[1], ya], [d.b[0], d.b[1], yb]]) add('mast', x, z, 1.2, heightAt(x, z) - 1, yy + 6);
+          for (const t of [1 / 3, 2 / 3]) { const px = ax + (bx - ax) * t, pz = az + (bz - az) * t; run('footbridgePier', px - (bz - az) / Math.hypot(bx - ax, bz - az) * (d.w / 2 + 0.6), pz + (bx - ax) / Math.hypot(bx - ax, bz - az) * (d.w / 2 + 0.6), px + (bz - az) / Math.hypot(bx - ax, bz - az) * (d.w / 2 + 0.6), pz - (bx - ax) / Math.hypot(bx - ax, bz - az) * (d.w / 2 + 0.6), 0.9, Math.min(heightAt(px, pz), -14) - 1, base(t) - Math.sin(t * Math.PI) * 0.8 - 0.4, false, null, 1); }
           break;
         }
         case 'gateSpan': {      // the pass-gate cable with its hanging lamps and pennants
@@ -89,7 +90,7 @@ export function createObstacles(game, plan) {
     // ---- the weir sill and its wing walls
     const w = plan.water?.weir;
     if (w) {
-      run('weir', w.x - w.dz * w.half, w.z + w.dx * w.half, w.x + w.dz * w.half, w.z - w.dx * w.half, 1.6, WATER_LEVEL - 4, WATER_LEVEL + 2.9);
+      run('weir', w.x - w.dz * w.half, w.z + w.dx * w.half, w.x + w.dz * w.half, w.z - w.dx * w.half, 1.6, WATER_LEVEL - 4, (w.crestY ?? WATER_LEVEL + 2.2) + 1.45);
       for (const sd of [-1, 1]) { const x = w.x + sd * w.dz * (w.half - 7), z = w.z - sd * w.dx * (w.half - 7); add('weir', x, z, 4, WATER_LEVEL - 4, Math.max(heightAt(x, z), heightAt(x + w.dx * 10, z + w.dz * 10)) + 1.8); }
     }
   }

@@ -66,11 +66,14 @@ test('empty battery destroys the player once with cause battery', () => {
   assert.deepEqual(p.log.filter(l => l[0] === 'destroy'), [['destroy', 'battery']]);
 });
 
-test('empty battery destroy is not repeated while still flying', () => {
+test('an empty battery is fatal: a refused destroy (launch window) is retried until the drone is down, then never again', () => {
   const { game, battery, p } = setup();
-  p.destroy = function (c) { this.log.push(['destroy', c]); }; // does not change state
+  let refuse = 0;
+  p.destroy = function (c) { this.log.push(['destroy', c]); if (refuse++ >= 30) this.alive = false; };   // refused 30 times (launching)
   run(game, 320, [battery]);
-  assert.equal(p.log.filter(l => l[0] === 'destroy').length, 1);
+  const n = p.log.filter(l => l[0] === 'destroy').length;
+  assert.equal(n, 31, `destroy attempts ${n}`);
+  assert.equal(p.alive, false);
 });
 
 test('player kills recharge, other kills do not, capped at 1', () => {

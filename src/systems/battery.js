@@ -129,8 +129,9 @@ export function createBattery(game) {
       game.events.emit('battery:critical', { level: battery.level });
     }
     if (battery.level <= 0 && !depleted) {
-      depleted = true;
+      // latch only once the drone is actually down (retried every frame until it is)
       p.destroy('battery');
+      if (!p.alive) depleted = true;
     }
   }
 

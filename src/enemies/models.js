@@ -21,18 +21,21 @@ const U = {
   uRotor: { value: new THREE.Color('#2b2f3a') },
   uRotorOp: { value: 0.4 },
   uTintK: { value: 0.62 },     // how far each type's own hull colour overrides the theme's enemy colour
+  uDay: { value: 1 },          // 1 - night (the manager writes it from the sky mood): flat hull lift by day
 };
+/** 0 = day, 1 = night. The manager calls this each frame from game.world.sky.mood.night. */
+export function setEnemyNight(n) { U.uDay.value = 1 - Math.min(1, Math.max(0, n || 0)); }
 
 function bodyMaterial(key) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, flatShading: true });
   m.onBeforeCompile = sh => {
-    sh.uniforms.uBody = U.uBody; sh.uniforms.uPanel = U.uPanel; sh.uniforms.uTintK = U.uTintK;
+    sh.uniforms.uBody = U.uBody; sh.uniforms.uPanel = U.uPanel; sh.uniforms.uTintK = U.uTintK; sh.uniforms.uDay = U.uDay;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aTint; varying vec3 vTint, vObjP, vObjN;')
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvObjN = objectNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint; vObjP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uBody, uPanel; uniform float uTintK; varying vec3 vTint, vObjP, vObjN;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uBody, uPanel; uniform float uTintK, uDay; varying vec3 vTint, vObjP, vObjN;')
       .replace('#include <color_fragment>', `
         // per-type hull colour over the theme colour; panels a lighter shade of it; bare metal stays grey
         vec3 hull = mix(uBody * 1.25, vTint, uTintK);
@@ -45,8 +48,9 @@ function bodyMaterial(key) {
         vec3 cell = floor(pp); float hv = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
         base *= (1.0 - 0.45 * ln * fd * (1.0 - vColor.b)) * (0.93 + 0.14 * hv * fd);
         diffuseColor.rgb = base;`)
-      // faint sky rim so dark hulls keep a readable outline against dark ground
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.07, 0.075, 0.085) * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.5);');
+      // sky rim so dark hulls keep a readable outline against terrain, plus a small flat lift by day
+      // (art-director review: near-black hulls vanished against ground at 150 m by day)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.2, 0.21, 0.23) * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.0) + vec3(0.025) * uDay;');
   };
   m.customProgramCacheKey = () => key;
   return m;

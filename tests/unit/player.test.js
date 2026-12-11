@@ -388,3 +388,80 @@ test('camera: on the ground the uptilt blends down to ~6 deg, back to the pilot 
   let maxStep = 0; for (let i = 61; i < a.length; i++) maxStep = Math.max(maxStep, Math.abs(a[i] - a[i - 1]));
   assert.ok(maxStep < 0.6, `smooth (largest step ${maxStep.toFixed(2)} deg at 60 Hz)`);
 });
+
+// ---------------------------------------------------------------- QA judge round 2
+test('an empty pack is fatal even during the launch window; arming is refused on an empty pack (BATT)', () => {
+  const s = setup();
+  s.player.beginRun();
+  s.game.systems.battery.level = 0.02; s.player.battery = 0.02;
+  tick(s, { arm: true }, dt);
+  const f = s.events('player:armfail')[0]?.payload;
+  assert.equal(f?.reason, 'battery'); assert.equal(f?.label, 'BATT');
+  // a pack that empties right at liftoff
+  const t = setup();
+  t.player.beginRun();
+  tick(t, { arm: true }, dt);
+  tick(t, { forward: 1, vertical: 1 }, 0.4);
+  assert.equal(t.player.state, 'launching');
+  t.game.systems.battery.level = 0.0001; t.player.battery = 0.0001;
+  tick(t, { forward: 1 }, 0.3);
+  assert.equal(t.player.alive, false);
+  assert.equal(t.player.lastCause, 'battery');
+});
+
+test('landing on a roof and on the bridge deck: C puts it down (landed), Space takes off again, no pit stop', () => {
+  const s = setup();
+  const w = addRealWorld(s.game);
+  const house = w.targets.find(t => t.kind === 'house' && t.alive && t.radius > 6);
+  const B = LAYOUT.bridge;
+  const deck = w.obstacles.query(B.x, B.z, 0, []).filter(o => !o.soft).sort((a, b) => b.y1 - a.y1)[0];
+  for (const [name, x, z, top] of [['roof', house.pos.x, house.pos.z, house.pos.y + house.height], ['deck', B.x, B.z, deck.y1]]) {
+    hoverAt(s, new THREE.Vector3(x, top + 6, z));
+    const d0 = s.events('player:damaged').length;
+    let n = 0; while (s.player.state === 'flying' && n++ < 90 * 15) tick(s, { vertical: -1 }, dt);
+    assert.equal(s.player.state, 'landed', `${name}: ${s.player.state} at ${(s.flight.pos.y - top).toFixed(2)} m over the top`);
+    assert.ok(Math.abs(s.flight.pos.y - top - s.player.radius) < 0.3, `${name}: resting on the top`);
+    assert.equal(s.events('player:damaged').length, d0, `${name}: no damage`);
+    assert.equal(s.player.onPad, null); assert.equal(s.player.pitting, false);
+    tick(s, {}, 2);                                     // auto-disarms
+    tick(s, { arm: true }, dt);
+    tick(s, { vertical: 1 }, 1);
+    assert.equal(s.player.state, 'flying', `${name}: took off again`);
+    assert.ok(s.flight.pos.y > top + 5);
+  }
+});
+
+test('map edge: a soft wall from 2000 m pushes back with player:boundary events, hard stop at 2150 m', () => {
+  const s = setup();
+  addRealWorld(s.game);
+  hoverAt(s, new THREE.Vector3(1900, 300, 0));
+  s.flight.yaw = s.flight.aimYaw = -Math.PI / 2;      // facing +x (outward)
+  let maxR = 0;
+  tick(s, () => { maxR = Math.max(maxR, Math.hypot(s.flight.pos.x, s.flight.pos.z)); return { forward: 1, boost: true }; }, 20);
+  assert.ok(maxR <= PLAYER.boundaryHard + 1e-6, `never beyond ${maxR.toFixed(0)}`);
+  const ev = s.events('player:boundary');
+  assert.ok(ev.length > 3 && ev[0].payload.distance > PLAYER.boundarySoft && ev[0].payload.over > 0);
+  tick(s, {}, 8);
+  assert.ok(Math.hypot(s.flight.pos.x, s.flight.pos.z) < PLAYER.boundaryHard - 20, 'pushed back');
+});
+
+test('sub-steps: a 15 fps frame (8 sub-steps) flies the same as 60 fps (2 sub-steps); one-shots fire once', () => {
+  const fly = (fps, sub) => {
+    const s = setup();
+    s.player.beginRun();
+    const h = 1 / fps / sub, frames = fps * 12;
+    for (let k = 0; k < frames; k++) {
+      const t = k / fps;
+      const c = { arm: t < 1 / fps, forward: t > 0.5 ? 1 : 0, vertical: t > 0.5 && t < 1.5 ? 1 : 0, lookYaw: t > 4 && t < 6 ? 0.6 / fps : 0 };
+      for (let i = 0; i < sub; i++) {
+        s.game.time.now += h; s.player.update(h, c); s.game.systems.battery.update(h);
+        c.lookYaw = 0; c.confirm = false;            // main clears one-shots after the first sub-step
+      }
+    }
+    return s;
+  };
+  const a = fly(15, 8), b = fly(60, 2);
+  assert.equal(a.events('player:armed').length, 1); assert.equal(b.events('player:armed').length, 1);
+  assert.ok(a.flight.pos.distanceTo(b.flight.pos) < 10, `15 vs 60 fps (inputs land on 67 ms frames): ${a.flight.pos.distanceTo(b.flight.pos).toFixed(2)} m apart`);
+  assert.ok([a.flight.pos.x, a.flight.pos.y, a.flight.vel.z].every(Number.isFinite) && a.player.alive);
+});

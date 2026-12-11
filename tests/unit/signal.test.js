@@ -117,7 +117,7 @@ test('zero signal for the grace time destroys the player once', () => {
   place(p, -LAYOUT.playRadius - 600, 400, 0);
   run(game, 2, [signal]);
   assert.equal(p.alive, true, 'still alive during grace');
-  run(game, 6, [signal]);
+  run(game, 7, [signal]);  // 8 s grace (round 2)
   assert.equal(p.alive, false);
   assert.deepEqual(p.log.filter(l => l[0] === 'destroy'), [['destroy', 'signal']]);
   assert.ok(signal.lostFor >= 0);

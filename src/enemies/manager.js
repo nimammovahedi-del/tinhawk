@@ -9,7 +9,7 @@ import { sphereVsTarget } from '../combat/collision.js';
 import { ENEMY_TYPES } from './types.js';
 import {
   BRAINS, SpatialGrid, initBrain, orient, separation, contain, avoidTerrain, steer, pickTarget,
-  routeTransit, isAirborne, createSquad, squadLeader, jamLevelAt, breakOff,
+  routeTransit, isAirborne, createSquad, squadLeader, jamLevelAt, breakOff, loiterIfIdle,
 } from './ai.js';
 
 export const ENEMY_TUNING = registerTuning('enemies', {
@@ -366,6 +366,7 @@ export function createEnemyManager(game, opts = {}) {
     e.crashable = false; e.clearNow = 0; e.lookNow = 0; e.climbMax = 0; e.minSpeed = 0; e.noContain = false; e.inFormation = false;
     if (!(e.route && !e.routeDone && def.brain !== 'courier' && routeTransit(e, ctx, _desired))) BRAINS[def.brain](e, ctx, _desired);
     if (!e.alive) return;
+    loiterIfIdle(e, ctx, _desired);
     if (!e.noTerrain) {
       if (def.separation > 0) separation(e, ctx, def.separation, T.separationWeight, _desired);
       if (!e.noContain) contain(e, ctx, _desired, def.speed);
@@ -398,6 +399,7 @@ export function createEnemyManager(game, opts = {}) {
   function syncMeshes(dt) {
     if (!game.scene) return;
     const cam = game.camera;
+    models?.setEnemyNight?.(game.world?.sky?.mood?.night ?? 0);
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (!e.mesh) attachMesh(e);

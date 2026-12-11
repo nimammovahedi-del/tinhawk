@@ -501,21 +501,24 @@ export function createPlan(targets, pads) {
   const power = [];
   {
     const sub = plantW(-15, 95);
+    // runs are polylines; the village run dog-legs north of pad-b's climb-out corridor
     const runs = [
-      [[sub[0] - 30, sub[1] + 20], [V.x + 175, V.z + 10]],
+      [[sub[0] - 30, sub[1] + 20], [100, -82], [V.x + 175, V.z + 10]],
       [[sub[0] - 10, sub[1] + 40], [R.x + 70, R.z - 110]],
       [[sub[0] + 40, sub[1] + 30], [980, 560]],
     ];
-    for (const [[x0, z0], [x1, z1]] of runs) {
+    for (const pts of runs) for (let leg = 0; leg < pts.length - 1; leg++) {
+      const [[x0, z0], [x1, z1]] = [pts[leg], pts[leg + 1]];
       const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(2, Math.round(len / 95)), ry = Math.atan2(x1 - x0, z1 - z0), towers = [];
-      for (let k = 0; k <= n; k++) {
+      if (leg > 0) towers.push(power[power.length - 1].towers.at(-1));      // angle tower shared with the previous leg
+      for (let k = leg > 0 ? 1 : 0; k <= n; k++) {
         let t = k / n;
-        const ok = t => { const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; return waterEdge(x, z) > 44 && heightAt(x, z) > -0.3 && roadDist(x, z) > 6; };
+        const ok = t => { const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; return waterEdge(x, z) > 44 && heightAt(x, z) > -0.3 && roadDist(x, z) > 6 && railDist(x, z) > 12; };
         if (!ok(t)) for (let d = 1; d < 60; d++) { const dt = d * 2 / len; if (t + dt <= 1 && ok(t + dt)) { t += dt; break; } if (t - dt >= 0 && ok(t - dt)) { t -= dt; break; } }
         const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
         towers.push([x, heightAt(x, z), z]);
       }
-      power.push({ towers, ry });
+      power.push({ towers, ry, shared: leg > 0 });
     }
   }
 
@@ -649,7 +652,10 @@ export function createPlan(targets, pads) {
 
   // ---------- the river works ----------
   // weir: a low concrete step across the Cut, north of the village
-  const weir = (() => { const s = 1060, [x, z, dx, dz] = lineAt(RIVER, s); return { x, z, s, dx, dz, rotY: Math.atan2(dx, dz), half: riverHalfAt(s) + 9 }; })();
+  const weir = (() => {
+    const s = 1060, [x, z, dx, dz] = lineAt(RIVER, s), half = riverHalfAt(s) + 9, crestY = WATER_LEVEL + 2.2;   // 0.6 m above the raised upper pool
+    return { x, z, s, dx, dz, rotY: Math.atan2(dx, dz), half, crestY, crestA: [x - dz * half, crestY, z + dx * half], crestB: [x + dz * half, crestY, z - dx * half] };
+  })();
   // gravel bars on the inside of the bends, just above the water
   const bars = [];
   {
@@ -782,6 +788,25 @@ export function createPlan(targets, pads) {
     const j = dryJoin(roads.filter(r => r.kind === 'main' || r.kind === 'lane'), ...L(66, 0), 900);
     if (j) addRoad('track', 3.4, [L(0, 0), L(66, 0), mid(L(66, 0), j, 0.5, 0.05), j], 6, 'farm');
   }
+  // launch pad dressing so the opening frame (25 degree uptilt) has something in it: rail lights
+  // leading away either side of the climb-out corridor, a marker board, a windsock ahead and to one
+  // side, low fencing behind, crates and a generator beside the pad. Nothing inside the corridor.
+  const padFences = [];
+  for (const p of pads) {
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), sx = fz, sz = -fx;
+    const P = (a, l) => [p.x + fx * a + sx * l, p.z + fz * a + sz * l];
+    const clearOf = (x, z, r) => roadDist(x, z) > r && solidClear(x, z) > r && aboveWater(x, z) > 0.8;
+    for (let a = 14; a <= 62; a += 8) for (const sd of [-1, 1]) {
+      const [x, z] = P(a, sd * (8 + a * 0.22 + 1.6));
+      if (!clearOf(x, z, 1)) continue;
+      put('post', x, z, 0, { h: 0.9, pad: p.id }); beacons.push({ x, z, y: heightAt(x, z) + 1.05, kind: 'marker', amber: (a / 8) % 2 < 1 });
+    }
+    { const [x, z] = P(9, -(8 + 9 * 0.22 + 3.5)); if (clearOf(x, z, 2)) put('sign', x, z, p.yaw + Math.PI / 2, { pad: p.id }); }
+    if (p.id !== 'pad-d' && p.id !== 'pad-f') { const [x, z] = P(30, 8 + 30 * 0.22 + 11); if (clearOf(x, z, 2)) windsocks.push({ x, z, y: heightAt(x, z), h: 6.5 }); }
+    for (const l of [-12, -4, 4, 12]) { const [x, z] = P(-17, l); if (clearOf(x, z, 1)) padFences.push([x, heightAt(x, z), z, p.yaw + Math.PI / 2, 8]); }
+    { const [x, z] = P(-3, 14); if (clearOf(x, z, 2.5)) put('crates', x, z, p.yaw + 0.3, { n: 4 }); }
+    { const [x, z] = P(-6, -14); if (clearOf(x, z, 2.5)) put('generator', x, z, p.yaw, {}); }
+  }
   // nothing in front of a launch rail: slide decor and parked vehicles sideways out of the corridors
   const fixedKinds = new Set(['slipway', 'jetty', 'footbridge', 'gateSpan', 'beaconMast', 'sign', 'post', 'lightTower']);
   for (const d of [...decor, ...vehicles]) {
@@ -850,7 +875,8 @@ export function createPlan(targets, pads) {
   // ---------- vegetation and field furniture ----------
   // trees: [x, y, z, scale, rot, tint 0..1]; hedges: [x, y, z, rotY, length, height]; fences: [x, y, z, rotY, length]
   // rocks / outcrops / scree: [x, y, z, scale, rot, tint, tilt]; reeds: [x, y, z, scale, rot, tint]; bales: [x, y, z, rotY]
-  const veg = { conifers: [], broadleaf: [], willows: [], bushes: [], hedges: [], fences: [], rocks: [], outcrops: [], reeds: [], bales: [] };
+  const veg = { conifers: [], broadleaf: [], willows: [], bushes: [], hedges: [], fences: [], rocks: [], outcrops: [], reeds: [], bales: [], driftwood: [] };
+  veg.fences.push(...padFences);
   if (farmYard) {   // post-and-rail fence round Hollin Farm, with a gap where the track leaves
     const L = frame(farmYard.x, farmYard.z, farmYard.rotY), { hw, hd, rotY } = farmYard;
     for (const [lx0, lz0, lx1, lz1] of [[-hw, -hd, hw, -hd], [-hw, hd, hw, hd], [-hw, -hd, -hw, hd], [hw, -hd, hw, -9], [hw, 9, hw, hd]]) {
@@ -975,6 +1001,24 @@ export function createPlan(targets, pads) {
           }
         }
       }
+      // bank dressing (own random stream so nothing downstream moves): riprap stones at the waterline,
+      // driftwood stranded on the gravel, low scrub and extra reeds on the lower bank
+      const br = mulberry32(911);
+      for (let s = 14; s < L; s += 3.1) {
+        const [cx, cz, dx, dz] = lineAt(RIVER, s); if (Math.hypot(cx, cz) > 1180) continue;
+        const hw = riverHalfAt(s);
+        for (const side of [-1, 1]) {
+          const nx = -dz * side, nz = dx * side;
+          for (let q = 0; q < 2; q++) if (br() < 0.75) { const o = hw - 1 + br() * 5, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
+            if (aw > -0.7 && aw < 2.0 && bridgeDist(x, z) > 8 && decorClear(x, z) > 3) veg.rocks.push([x, heightAt(x, z), z, 0.45 + br() * br() * 1.6, br() * 6.28, 0.15 + br() * 0.5, 0]); }
+          if (br() < 0.16) { const o = hw + br() * 8, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
+            if (aw > -0.4 && aw < 2.2 && bridgeDist(x, z) > 10 && decorClear(x, z) > 3) veg.driftwood.push([x, heightAt(x, z), z, 2.5 + br() * 4, Math.atan2(dx, dz) + (br() - 0.5) * 1.4, br()]); }
+          if (br() < 0.3) { const o = hw + 3 + br() * 9, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
+            if (aw > 0.6 && aw < 6 && !blocked(x, z, 1)) veg.bushes.push([x, heightAt(x, z), z, 0.45 + br() * 0.6, br() * 6.28, br()]); }
+          if (br() < 0.45) { const o = hw - 1 + br() * 3.5, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
+            if (aw > -0.3 && aw < 1.2 && !reedBlocked(x, z) && bridgeDist(x, z) > 6) veg.reeds.push([x, heightAt(x, z), z, 0.6 + br() * 0.6, br() * 6.28, br()]); }
+        }
+      }
       // lake shore
       for (let i = 0; i < 2600; i++) {
         const a = vr() * 6.28, k = 0.95 + vr() * 0.5, x = LAKE.x + Math.cos(a) * LAKE.rx * k * 1.05, z = LAKE.z + Math.sin(a) * LAKE.rz * k * 1.05, aw = aboveWater(x, z);
@@ -989,7 +1033,7 @@ export function createPlan(targets, pads) {
       if (blocked(x, z, 1.5) || apronDist(x, z) < 6 || slopeAt(x, z) > 0.9) continue;
       veg.bushes.push([x, h, z, 0.7 + vr() * 1.3, vr() * 6.28, vr()]);
     }
-    for (let i = 0; i < 40000 && veg.rocks.length < 1100; i++) {
+    for (let i = 0, cap = veg.rocks.length + 1100; i < 40000 && veg.rocks.length < cap; i++) {
       const a = vr() * Math.PI * 2, r = Math.sqrt(vr()) * 1650, x = Math.cos(a) * r, z = Math.sin(a) * r, h = heightAt(x, z);
       if (h < 12) continue;
       const slope = slopeAt(x, z);

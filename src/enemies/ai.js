@@ -377,6 +377,22 @@ export function ensureTarget(e, ctx) {
   return e.target;
 }
 
+const IDLE_LOITER = { scout: 1, kamikaze: 1, bomber: 1, splitter: 1, heavy: 1, swarmlet: 1 };
+/**
+ * Nothing left to attack (no live target anywhere): circle the valley centre instead of parking on
+ * the aim point. Called by the manager after the brain; no-op for brains with their own idle logic.
+ */
+export function loiterIfIdle(e, ctx, desired) {
+  if (e.target || !IDLE_LOITER[e.def.brain] || e.state === 'dive' || e.state === 'windup' || e.state === 'leave') return;
+  const dh = Math.hypot(e.aim.x - e.pos.x, e.aim.z - e.pos.z);
+  if (dh > 400) return;                               // still on its way to the centre
+  const sp = e.def.speed;
+  orbit(e, e.aim.x, e.aim.z, 260, sp, e.orbitDir || 1, desired);
+  holdAltitude(e, groundAhead(e, ctx, 2) + e.altPref, sp, desired, 0.6);
+  e.speedCap = sp; e.terminal = false; e.noTerrain = false;
+  e.state = 'loiter';
+}
+
 /** Replace a dead / missing target with a live one now (any site). True if one was found. */
 function pickNewTarget(e, ctx) {
   const old = e.target;
@@ -1425,7 +1441,7 @@ function heavyBrain(e, ctx, desired) {
       e.state = 'brace';
       const hx = p.pos.x - e.pos.x, hz = p.pos.z - e.pos.z, hl = Math.hypot(hx, hz) || 1;
       desired.x = (hx / hl) * def.speed * 0.7; desired.z = (hz / hl) * def.speed * 0.7;
-      e.latMax = Math.min(def.turnAccel, def.speed * 0.7 * def.braceTurnRate);   // a slow swing, not a snap
+      e.latMax = Math.min(def.turnAccel, Math.max(2, e.vel.length()) * def.braceTurnRate * 0.95);   // a slow swing, not a snap
       return;
     }
   }

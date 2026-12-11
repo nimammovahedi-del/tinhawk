@@ -17,7 +17,7 @@
 <!--
   HUD + menu sandbox. Query options:
     theme=A|B|C|D
-    aim=1 (aim point), tele=dive|bombrun|split, limit=<s> (TIME LEFT), scale=<hudScale>, nolock=1 (CLICK TO CAPTURE MOUSE)
+    state=pausesettings|padsetup, boundary=<m> (TURN BACK), aim=1 (aim point), tele=dive|bombrun|split, limit=<s> (TIME LEFT), scale=<hudScale>, nolock=1 (CLICK TO CAPTURE MOUSE)
     state=flying (default) | ready | armed | landed | flipped | selecting | launching | dead
           | title | missions | briefing | pause | debrief | debrieffail | debriefcc | gameover | settings
     mission=0          endless mock (waves) instead of the campaign mock (objectives, markers, timer, radio)
@@ -39,7 +39,7 @@ const q = new URLSearchParams(location.search);
 const flag = (k, d = false) => (q.has(k) ? q.get(k) !== '0' : d);
 const THEME = (q.get('theme') || 'B').toUpperCase();
 const STATE = q.get('state') || 'flying';
-const MENU_STATES = ['title', 'missions', 'briefing', 'pause', 'debrief', 'debrieffail', 'debriefcc', 'gameover', 'settings'];
+const MENU_STATES = ['title', 'missions', 'briefing', 'pause', 'debrief', 'debrieffail', 'debriefcc', 'gameover', 'settings', 'pausesettings', 'padsetup'];
 const isMenu = MENU_STATES.includes(STATE);
 const CAMPAIGN = flag('mission', true);
 const WARN = flag('warn'), SLOW = flag('slow'), JAM = flag('jam'), LOCKON = flag('lockon'), DEFLECT = flag('deflect');
@@ -111,16 +111,17 @@ if (CAMPAIGN) {
   M.push({ id: 'wp', kind: 'waypoint', pos: new THREE.Vector3(-900, 80, 120), label: 'Waypoint' });
 }
 
-const campaignData = MISSIONS.map((m, i) => ({ id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: i < 5, medal: ['gold', 'silver', 'bronze', null][i] || null, best: [18450, 12200, 9100, 3000][i] || 0, done: i < 3 }));
+const campaignData = MISSIONS.map((m, i) => ({ id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: i < 5, medal: ['gold', 'silver', 'bronze', null][i] || null, best: [18450, 12200, 9100, 3000][i] || 0, done: i < 3, attempts: [2, 3, 1, 4][i] || 0, fails: i === 3 ? 3 : 0, assistOffered: i === 3 }));
 const settings = { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1 };
 
 const game = {
   camera, events: createEvents(), mode: CAMPAIGN ? 'campaign' : 'endless',
-  state: isMenu ? ({ title: 'menu', missions: 'menu', briefing: 'menu', settings: 'menu', pause: 'paused', gameover: 'gameover' }[STATE] || 'debrief') : 'playing',
+  state: isMenu ? ({ title: 'menu', missions: 'menu', briefing: 'menu', settings: 'menu', padsetup: 'menu', pausesettings: 'paused', pause: 'paused', gameover: 'gameover' }[STATE] || 'debrief') : 'playing',
   theme: THEMES[THEME] || THEMES.B, settings,
   world, player, mission,
-  campaign: { list: () => campaignData, isUnlocked: id => !!campaignData.find(m => m.id === id)?.unlocked, next: id => { const i = MISSIONS.findIndex(m => m.id === id); return MISSIONS[i + 1]?.id || null; } },
-  input: { controls: { device: q.get('device') || 'keyboard' }, hasPointerLock: !q.get('nolock') },
+  campaign: { list: () => campaignData, isUnlocked: id => !!campaignData.find(m => m.id === id)?.unlocked, next: id => { const i = MISSIONS.findIndex(m => m.id === id); return MISSIONS[i + 1]?.id || null; }, offerAssist: id => !!campaignData.find(m => m.id === id)?.assistOffered, assist: false },
+  input: { controls: { device: q.get('device') || 'keyboard' }, hasPointerLock: !q.get('nolock'),
+    padAxes: () => [Math.sin(performance.now() / 700), -0.8, 0.25, -0.1, 0, 0], detectAxis: cb => { const t = setTimeout(() => cb({ axis: 4, delta: -0.9 }), 1500); return () => clearTimeout(t); } },
   enemies: { list: [] },
   combat: { lock: null, ramMinSpeed: 20 },
   systems: {
@@ -223,6 +224,7 @@ const script = [ // [time, fn]
   [1.5, () => CAMPAIGN && E.emit('mission:objective', { objective: mission.objectives[3] })],
   [1.0, () => LOCKON && hunter && E.emit('enemy:lockon', { enemy: hunter })],
   [1.7, () => DEFLECT && E.emit('ram:deflect', { enemy: lockE, speed: 31, need: 42, weak: 31.5 })],
+  [0.2, () => q.get('boundary') && (window.__bnd = setInterval(() => E.emit('player:boundary', { distance: Number(q.get('boundary')) }), 200))],
   [1.4, () => q.get('tele') && lockE && E.emit('enemy:telegraph', { id: lockE.id, type: q.get('tele'), enemy: lockE, time: 3 })],
   [1.0, () => STATE === 'landed' && E.emit('player:landed', { pad: startPad, speed: 1.2, quality: 0.9 })],
   [1.75, () => !CAMPAIGN && hud.toast('Kessler substation destroyed', 'bad')],
@@ -244,7 +246,7 @@ const result = (success) => ({
     skill: { underbridge: 1, lowpass: 4, diveram: 3, butter: 1, threadgap: 2 } },
 });
 let lastData;
-const MENU = { title: ['title'], missions: ['missions'], briefing: ['briefing', { id: q.get('id') || 'm3' }], pause: ['pause'], settings: ['settings'],
+const MENU = { title: ['title'], missions: ['missions'], briefing: ['briefing', { id: q.get('id') || 'm3' }], pause: ['pause'], settings: ['settings'], pausesettings: ['settings'], padsetup: ['padsetup'],
   debrief: ['debrief', { result: result(true), next: 'm4' }], debrieffail: ['debrief', { result: result(false), next: null }],
   debriefcc: ['debrief', { result: { ...result(true), missionId: 'm8', campaignComplete: { medals: { gold: 3, silver: 4, bronze: 1 }, total: 8 } }, next: null }],
   gameover: ['gameover', { reason: 'plant', stats: { score: 12450, best: 18200, wavesCleared: 7, byType: { scout: 12, kamikaze: 6, bomber: 3, splitter: 2, swarmlet: 21, hunter: 2 }, lostDrones: 3, time: 412 } }] };

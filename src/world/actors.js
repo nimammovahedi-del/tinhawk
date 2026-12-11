@@ -56,7 +56,7 @@ export function publishRoutes(world, plan) {
     L.searchlights = { pos: V(plan.searchlights[0]?.x ?? 0, 0, plan.searchlights[0]?.z ?? 0), list: plan.searchlights.map(s => V(s.x, s.y + s.h + 1.2, s.z)) };
     if (plan.passGate) { const p = plan.passGate; L.passGate = { pos: V(p.x, p.y + p.h * 0.6, p.z), s: p.s, dir: V(p.dx, 0, p.dz), masts: [V(p.a[0], heightAt(p.a[0], p.a[1]), p.a[1]), V(p.b[0], heightAt(p.b[0], p.b[1]), p.b[1])], height: p.h }; }
     if (plan.footbridge) { const f = plan.footbridge; L.footbridge = { pos: V(f.x, f.y, f.z), a: V(f.a[0], f.y, f.a[1]), b: V(f.b[0], f.y, f.b[1]) }; }
-    if (plan.water?.weir) { const w = plan.water.weir; L.weir = { pos: V(w.x, WATER_LEVEL, w.z) }; }
+    if (plan.water?.weir) { const w = plan.water.weir; L.weir = { pos: V(w.x, WATER_LEVEL, w.z), crestY: w.crestY, crestA: w.crestA ? V(...w.crestA) : null, crestB: w.crestB ? V(...w.crestB) : null, dir: V(w.dx, 0, w.dz) }; }
     if (plan.water?.jetty) { const j = plan.water.jetty; L.jetty = { pos: V(j.x, WATER_LEVEL + 1.1, j.z) }; }
     const S = plan.sites || {};
     if (S.farmStrip) L.farmStrip = { pos: V(S.farmStrip.x, heightAt(S.farmStrip.x, S.farmStrip.z), S.farmStrip.z), strip: S.farmStrip.strip };

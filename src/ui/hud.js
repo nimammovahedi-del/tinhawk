@@ -259,6 +259,10 @@ export function createHud(game) {
     if (on2) { bracketPath(x, y, s * 1.25, false); osd ? ol(c, Math.max(2, 2.4 * u)) : stk(c, lwu() + 1.5 * u); }
     tx(teleW[k], x, y - s * 1.25 - (hunting(e) || (game.combat && game.combat.lock === e) ? 30 : 12) * u, c, 'center', Math.max(12, Math.round(fs * 0.78))); // above: the ram cue sits below
   }
+  // nearing the map edge: TURN BACK with the distance while the event keeps firing
+  let bndD = 0, bndT = 0;
+  on('player:boundary', e => { bndD = Math.max(0, +(e && e.distance) || 0); bndT = 0.8; });
+  const bndStr = n => n + 'M TO THE EDGE';
   on('ram:deflect', e => {
     deflect.age = 0; deflect.speed = e && e.speed != null ? e.speed : 0;
     deflect.need = e && e.need != null ? e.need : (e && e.enemy && e.enemy.def && e.enemy.def.armorSpeed) || 0;
@@ -473,6 +477,7 @@ export function createHud(game) {
   // ---- per-frame model update ----
   function update(dt) {
     teleTick(dt || 0);
+    if (bndT > 0) bndT -= dt || 0;
     if (!(dt > 0)) dt = 0;
     clock += dt;
     redFlash = Math.max(0, redFlash - dt * 2.2);
@@ -695,7 +700,7 @@ export function createHud(game) {
     left = Math.max(0, left);
     const hot = left <= 20;
     if (hot && !blinkOn(2)) ga(0.4);
-    tx(cf(22, Math.ceil(left), timeLeftStr), cx, y, hot ? H.hot : H.wrn, 'center', px);
+    tx(cf(598, Math.ceil(left), timeLeftStr), cx, y, hot ? H.hot : H.wrn, 'center', px);
     ga(1);
     return true;
   }
@@ -1568,6 +1573,7 @@ export function createHud(game) {
         addWarn('RXLOSS', 'FAILSAFE IN ' + Math.max(0, lim - sg.lostFor).toFixed(1) + 's', H.enemy, true);
       } else if (q < 0.25) addWarn('SIGNAL WEAK', '', H.warn, false);
       if (pullUp) addWarn('PULL UP', '', H.enemy, true);
+      if (bndT > 0) addWarn('TURN BACK', cf(599, Math.round(bndD), bndStr), H.warn, true);
       if (outOfBounds) addWarn('OUT OF BOUNDS', 'RETURN TO THE VALLEY', H.enemy, true);
     }
     const ds = sys.defense && sys.defense.sites;
@@ -2325,7 +2331,8 @@ export function createHud(game) {
     if (pl && pl.alive !== false && anyHunter()) addWarn('HUNTER LOCK', 'BREAK - DRAG IT INTO TERRAIN', OSD_HOT, true);
     if (piloting && jamLevel() > 0.4) addWarn('JAMMED', 'RAM THE JAMMER', OSD_HOT, true);
     if (clock - armFailT < 2) addWarn(armFailReason === 'angle' ? 'ANGLE' : 'THROTTLE', armFailReason === 'angle' ? 'NOT LEVEL - CANNOT ARM' : 'LOWER THROTTLE TO ARM', OSD_HOT, false);
-    if (piloting && outOfBounds) addWarn('OUT OF RANGE', 'TURN BACK TO THE VALLEY', OSD_HOT, true);
+    if (piloting && bndT > 0) addWarn('TURN BACK', cf(599, Math.round(bndD), bndStr), OSD_HOT, true);
+    else if (piloting && outOfBounds) addWarn('OUT OF RANGE', 'TURN BACK TO THE VALLEY', OSD_HOT, true);
     if (piloting && !(sg && sg.lostFor > 0) && q < 0.25) addWarn('LINK LOW', '', H.col, true);
     const ds = sys.defense && sys.defense.sites;
     if (ds) for (let i = 0; i < nSites; i++) {

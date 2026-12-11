@@ -233,12 +233,16 @@ A mission unlocks when the one before is complete.
 **Changes from the judge panel (round 0, game-designer judge).** Every mission states WIN, FAIL and a
 target length. M2 defends two spread-out sites (village and the extra site `farms`, Hollin Farm) and the
 wind shift moves the attack axis. M5: a substation hit blacks out the plant; land on pad-b to restart it.
-M6: conditions `clear`, pads pad-e and pad-b, the route is announced before the runner commits, the gorge
+M6: conditions `dusk`, pads pad-e and pad-b, the route is announced before the runner commits, the gorge
 run ends at a lit pass gate 650 to 740 m in; signal repeaters are not line-of-sight tested. M7: raiders come
 in low over Lake Marrow, LAKESIDE is the forward intercept, defend the relay. M8: the carrier comes through
 Kestrel Gap, follows the river over the bridge and ends over a site in the dark. Limited airframes after
 M1; medals from objectives, integrity, time, airframes left and skill, not kill count; the director is
-bounded to plus or minus 25 % and does not adapt in the final phase. Hot launches with a `scramble` bonus
+scales group sizes between 0.6x and 1.4x (each mission can narrow that with `adaptive { min, max }`),
+adds or drops whole small groups and shifts event cadence by up to 35 %, and does not adapt in the final
+phase. Round 2: escalation only in phases the pilot has to finish and only while he makes no progress; an
+optional ELITE hunter for a pilot winning easily (rating bonus outside the maximum); a breather after the
+second airframe lost; stragglers called LAST and sent home; all logged in `mission.adaptLog`. Hot launches with a `scramble` bonus
 in M3, M5, M8. Heavy armour is gated on the player's own speed. Hunters lose lock on a player low in the
 trench or gorge. The water level is -11 with steep banks; the gorge is a real pass.
 

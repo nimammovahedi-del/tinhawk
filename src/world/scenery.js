@@ -10,6 +10,7 @@ import { createWater } from './water.js';
 import { createLife } from './life.js';
 import { createPower } from './power.js';
 import { createTrees } from './trees.js';
+import { createClutter } from './clutter.js';
 
 const HALF_PI = Math.PI / 2;
 
@@ -76,7 +77,7 @@ export function createScenery(game, theme, mat, plan) {
   const wood = mixHex(theme.rock, theme.roofs[0], 0.35), darkMetal = mixHex(theme.metal, '#101214', 0.45);
 
   // ---------- instancing in spatial chunks ----------
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), COL = new THREE.Color();
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), COL = new THREE.Color(), EUL = new THREE.Euler();
   // foliage: shared material for trees, bushes, willows, reeds and hedges with a wind sway (world
   // space, grows with height above the instance base) and a leaf-clump noise in the colour
   // mode 1 / 2: the near / far halves of the tree LOD, cross-faded with a screen dither between uR0 and uR1
@@ -109,14 +110,14 @@ export function createScenery(game, theme, mat, plan) {
   };
   const foliageMat = makeFoliage(0);
   const lods = [];             // chunks that swap to a cheap geometry far away
-  function chunked(name, geo, material, items, place, CH = 640, lo = null, noShadow = false) {
+  function chunked(name, geo, material, items, place, CH = 640, lo = null, noShadow = false, maxDist = 0) {
     const buckets = new Map();
     for (const it of items) { const key = Math.floor(it[0] / CH) + ',' + Math.floor(it[2] / CH); let l = buckets.get(key); if (!l) buckets.set(key, l = []); l.push(it); }
     for (const list of buckets.values()) {
       const im = new THREE.InstancedMesh(geo, material, list.length);
       list.forEach((it, i) => { COL.setRGB(1, 1, 1); place(it, i); im.setMatrixAt(i, M); im.setColorAt(i, COL); });
       im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.computeBoundingSphere(); im.name = name; im.matrixAutoUpdate = false; if (noShadow) im.userData.noShadow = true;
+      im.computeBoundingSphere(); im.name = name; im.matrixAutoUpdate = false; if (noShadow) im.userData.noShadow = true; if (maxDist) im.userData.maxDist = maxDist;
       group.add(im); culled.push(im);
       if (lo) { im.userData.hi = geo; im.userData.lo = lo; lods.push(im); }
     }
@@ -168,22 +169,33 @@ export function createScenery(game, theme, mat, plan) {
       const n = Math.max(1, Math.round(f[4] / 3.2)), cs = Math.cos(f[3]), sn = Math.sin(f[3]);
       for (let k = 0; k < n; k++) { const o = (k + 0.5 - n / 2) * 3.2, x = f[0] + cs * o, z = f[2] - sn * o; panels.push([x, heightAt(x, z), z, f[3]]); }
     }
-    chunked('fences', fenceGeo, plainMat, panels, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); }, 1280, null, true);
+    chunked('fences', fenceGeo, plainMat, panels, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); }, 640, null, true, 650);
     // rocks
     const rock = paint(lump(1, 0, 13, 0.5), theme.rock, (x, y) => 0.75 + 0.3 * (y + 1) / 2); rock.computeVertexNormals();
     chunked('rocks', rock, plainMat, plan.veg.rocks, (it, i) => {
       Q.setFromAxisAngle(UP, it[4]); S3.set(it[3] * (1 + (i % 3) * 0.3), it[3] * 0.7, it[3]); P3.set(it[0], it[1] + it[3] * 0.1, it[2]); M.compose(P3, Q, S3); COL.setScalar(0.8 + it[5] * 0.35);
-    }, 1280, null, true);
+    }, 640, null, true, 650);
+    // driftwood: bleached logs with a stub branch, lying along the flow   [x, y, z, length, rotY, tint]
+    if (plan.veg.driftwood?.length) {
+      const lb = new Builder(), bark = mixHex(theme.rock, '#8a7a62', 0.5);
+      { const g = cyl(0.16, 0.22, 1, 6); g.rotateX(HALF_PI); lb.add(g, bark, 0, 0.12, 0, 0, 0, 0, (x, y) => 0.75 + y * 1.2); }
+      { const g = cyl(0.05, 0.09, 0.5, 4); g.rotateZ(0.9); lb.add(g, bark, 0.18, 0.25, 0.2); }
+      const lg = lb.build(flat);
+      chunked('driftwood', lg, vcMat, plan.veg.driftwood, it => { Q.setFromEuler(EUL.set(0, it[4], (it[5] - 0.5) * 0.15)); S3.set(1 + it[5] * 0.6, 1 + it[5] * 0.6, it[3]); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setScalar(0.85 + it[5] * 0.3); }, 640, null, true, 500);
+    }
     // rock outcrops on the gorge walls and the massif: angular slabs, tilted into the slope
     {
       const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + (hash2(Math.round(x * 7 + 20), Math.round(y * 7 + z * 5 + 20)) - 0.5) * 0.45 - Math.max(0, y - 0.55) * 0.5; p.setXYZ(i, x * k * 1.25, y * k * 1.0, z * k * 1.05); }
       const og = paint(g, '#ffffff', (x, y) => 0.7 + 0.4 * (y + 1) / 2); og.computeVertexNormals();
+      const g0 = new THREE.IcosahedronGeometry(1, 0), p0 = g0.attributes.position;
+      for (let i = 0; i < p0.count; i++) { const x = p0.getX(i), y = p0.getY(i), z = p0.getZ(i), k = 1 - Math.max(0, y - 0.55) * 0.5; p0.setXYZ(i, x * k * 1.25, y * k, z * k * 1.05); }
+      const ogLo = paint(g0, '#ffffff', (x, y) => 0.7 + 0.4 * (y + 1) / 2); ogLo.computeVertexNormals();
       const tintR = C(theme.rock), tintB = C(theme.rock).lerp(C(theme.fields[2]), 0.35), E = new THREE.Euler();
       chunked('outcrops', og, plainMat, plan.veg.outcrops, (it, i) => {
         Q.setFromEuler(E.set(it[6] * (i % 2 ? 1 : -1), it[4], it[6] * 0.6)); S3.set(it[3], it[3] * (0.55 + (i % 3) * 0.18), it[3]); P3.set(it[0], it[1] - it[3] * 0.45, it[2]); M.compose(P3, Q, S3);
         COL.copy(tintR).lerp(tintB, it[5] * 0.6).multiplyScalar(0.78 + it[5] * 0.4);
-      });
+      }, 640, ogLo);
     }
     // willows: a drooping, bushy crown low on the riverbanks
     {
@@ -209,22 +221,25 @@ export function createScenery(game, theme, mat, plan) {
       const reeds = rb.build(false), reedCol = [C(theme.fields[0]).lerp(C(theme.tree[0]), 0.45), C(theme.fields[1]).lerp(C(theme.tree[1 % theme.tree.length]), 0.3), C(theme.fields[2]).lerp(C(theme.fields[0]), 0.5)];
       chunked('reeds', reeds, foliageMat, plan.veg.reeds, (it, i) => {
         Q.setFromAxisAngle(UP, it[4]); S3.set(it[3] * 1.6, it[3], it[3] * 1.6); P3.set(it[0], it[1] - 0.1, it[2]); M.compose(P3, Q, S3); COL.copy(reedCol[i % 3]).multiplyScalar(0.85 + it[5] * 0.35);
-      }, 1280, null, true);
+      }, 640, null, true, 650);
     }
     // round hay bales lying on their side
     const bg = paint(cyl(0.8, 0.8, 1.35, 10), mixHex(theme.fields[0], theme.fields[2], 0.4), (x, y, z) => 0.8 + 0.25 * (z + 0.8) / 1.6); bg.rotateZ(HALF_PI); bg.translate(0, 0.8, 0); if (flat) bg.computeVertexNormals();
-    chunked('bales', bg, plainMat, plan.veg.bales, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); }, 1280, null, true);
+    chunked('bales', bg, plainMat, plan.veg.bales, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); }, 640, null, true, 650);
   }
 
   // ---------- farm, hamlet and plant structures ----------
   const winLit = new THREE.MeshBasicMaterial({ color: '#27323e', toneMapped: false }); owned.push(winLit);
+  const winCandle = new THREE.MeshBasicMaterial({ color: '#27323e', toneMapped: false }); owned.push(winCandle);   // a few windows stay lit (candles) in a valley blackout
   const lampMat = new THREE.MeshBasicMaterial({ color: '#5a5e62', toneMapped: false }); owned.push(lampMat);
   const plantLampMat = new THREE.MeshBasicMaterial({ color: '#5a5e62', toneMapped: false }); owned.push(plantLampMat);
   const power = createPower(game);
   const passLampMat = new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }); owned.push(passLampMat);
+  const strobeMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }); owned.push(strobeMat);
+  const markerOrange = theme.neon ? '#ff7a2a' : '#e2601c';
   const winDay = C('#232c36'), winNight = C(theme.window), lampDay = C('#6a6e72'), lampNight = C(theme.neon ? '#bff6ff' : '#ffe9bf');
   {
-    const body = new Builder(), glass = new Builder();
+    const body = new Builder(), glass = new Builder(), candle = new Builder();
     const tints = ['#7d5a44', '#3f5a6e', '#6e6a5c', '#8a3a32', '#4a5e4a'].map(c => mixHex(c, theme.metal, theme.toon ? 0.1 : 0.45));
     const wallOf = i => theme.walls[i % theme.walls.length], roofOf = i => theme.roofs[i % theme.roofs.length];
     const house = (d, s, g, r2) => {
@@ -411,6 +426,8 @@ export function createScenery(game, theme, mat, plan) {
           for (let k = 0; k < 4; k++) { const a = k * HALF_PI + Math.PI / 4; beam(s, [Math.cos(a) * 1.4, -0.5, Math.sin(a) * 1.4], [Math.cos(a) * 0.5, H, Math.sin(a) * 0.5], 0.09, stripe[0]); }
           for (let y = 1; y < H; y += 2.2) for (let k = 0; k < 4; k++) { const a0 = k * HALF_PI + Math.PI / 4, a1 = a0 + HALF_PI, r0 = 1.4 - 0.9 * y / H, r1 = 1.4 - 0.9 * (y + 2.2) / H; beam(s, [Math.cos(a0) * r0, y, Math.sin(a0) * r0], [Math.cos(a1) * r1, y + 2.2, Math.sin(a1) * r1], 0.04, (Math.floor(y / 4.4) % 2) ? theme.white : theme.accent); }
           s.add(box(1.6, 0.25, 1.6), darkMetal, 0, H, 0); s.add(box(3.4, 1.2, 3.4), theme.concrete, 0, -0.1, 0);
+          // solid core in bold aviation bands so the mast reads from a distance
+          for (let y = 0, k = 0; y < H - 0.5; y += 3, k++) { const w0 = 1.0 - 0.45 * y / H, w1 = 1.0 - 0.45 * Math.min(H, y + 3) / H, g = new THREE.CylinderGeometry(w1 * 0.72, w0 * 0.72, Math.min(3, H - y), 4, 1); g.rotateY(Math.PI / 4); s.add(g, k % 2 ? theme.white : '#c8321e', 0, y + Math.min(3, H - y) / 2, 0); }
         } else {
           const n = Math.ceil(H / 2);
           for (let k = 0; k < n; k++) s.add(cyl(0.16, 0.18, 2, 6), stripe[k % 2], 0, 1 + k * 2, 0);
@@ -439,7 +456,7 @@ export function createScenery(game, theme, mat, plan) {
       _m.compose(_p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), _q, _s.set(1, 1, 1)); g.applyMatrix4(_m); s.list.push(g);
     }
     // ---- structures laid out in world coordinates ----
-    const lightGlow = new Builder();      // always-on amber lamps (pass gate, jetty)
+    const strobe = new Builder(); const lightGlow = new Builder();      // always-on amber lamps (pass gate, jetty)
     for (const d of plan.decor) {
       if (d.kind === 'jetty') {
         const y = d.deckY, c = Math.cos(d.rotY), sn = Math.sin(d.rotY), W = (l, t) => [d.x + l * c + t * sn, d.z - l * sn + t * c];
@@ -451,16 +468,31 @@ export function createScenery(game, theme, mat, plan) {
         const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 2.5), ry = Math.atan2(-(bz - az), bx - ax);
         for (let k = 0; k < n; k++) {
           const t0 = k / n, t1 = (k + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
-          const y0 = Math.max(heightAt(x0, z0), WATER - 1.5) + 0.12, y1 = Math.max(heightAt(x1, z1), WATER - 1.5) + 0.12, sl = Math.atan2(y1 - y0, L / n);
-          body.add(box(L / n + 0.15, 0.5, d.w), mixHex(theme.concrete, theme.road, 0.4), (x0 + x1) / 2, (y0 + y1) / 2 - 0.2, (z0 + z1) / 2, 0, ry, sl);
+          const y0 = Math.max(heightAt(x0, z0), WATER - 1.5) + 0.04, y1 = Math.max(heightAt(x1, z1), WATER - 1.5) + 0.04, sl = Math.atan2(y1 - y0, L / n);
+          // weathered, algae-stained concrete flush with the ground, with low kerbs either side
+          const wet = Math.min(1, Math.max(0, (WATER + 1.5 - Math.min(y0, y1)) / 2));
+          body.add(box(L / n + 0.15, 0.5, d.w), mixHex(mixHex(theme.concrete, theme.rock, 0.55), '#2a3226', 0.15 + wet * 0.45), (x0 + x1) / 2, (y0 + y1) / 2 - 0.25, (z0 + z1) / 2, 0, ry, sl, () => 0.72 + hash2(k, 11) * 0.18);
+          for (const sd of [-1, 1]) body.add(box(L / n + 0.15, 0.22, 0.3), mixHex(theme.concrete, theme.rock, 0.4), (x0 + x1) / 2 + Math.sin(ry) * sd * (d.w / 2 + 0.15), (y0 + y1) / 2 + 0.08, (z0 + z1) / 2 + Math.cos(ry) * sd * (d.w / 2 + 0.15), 0, ry, sl, () => 0.7);
         }
       } else if (d.kind === 'footbridge') {
         const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux, y = d.deckY;
         const ya = d.ya ?? y, yb = d.yb ?? y, deckAt = t => ya + (yb - ya) * t - Math.sin(t * Math.PI) * 0.8, n = Math.ceil(L / 3);
-        for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n; const p0 = [ax + ux * L * t0, deckAt(t0), az + uz * L * t0], p1 = [ax + ux * L * t1, deckAt(t1), az + uz * L * t1]; body.add(box(L / n + 0.1, 0.2, d.w), mixHex(wood, theme.metal, 0.3), (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2, 0, Math.atan2(-uz, ux), Math.atan2(p1[1] - p0[1], L / n)); }
+        for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n; const p0 = [ax + ux * L * t0, deckAt(t0), az + uz * L * t0], p1 = [ax + ux * L * t1, deckAt(t1), az + uz * L * t1]; const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, mz = (p0[2] + p1[2]) / 2, ry = Math.atan2(-uz, ux), pitch = Math.atan2(p1[1] - p0[1], L / n);
+          body.add(box(L / n + 0.1, 0.22, d.w), mixHex(wood, theme.metal, 0.3), mx, my, mz, 0, ry, pitch, () => 0.9 + hash2(k, 7) * 0.2);
+          for (const sd of [-1, 1]) body.add(box(L / n + 0.1, 0.75, 0.3), mixHex(theme.metal, '#22262a', 0.35), mx + nx * (d.w / 2 + 0.15) * sd, my - 0.25, mz + nz * (d.w / 2 + 0.15) * sd, 0, ry, pitch);   // edge girders
+          for (const sd of [-1, 1]) for (const [t, yy] of [[t0, p0[1]], [(t0 + t1) / 2, my]]) { const px = ax + ux * L * t + nx * (d.w / 2 + 0.1) * sd, pz = az + uz * L * t + nz * (d.w / 2 + 0.1) * sd; body.add(box(0.09, 1.15, 0.09), darkMetal, px, yy + 0.6, pz); }
+          for (const sd of [-1, 1]) for (const hy of [1.15, 0.6]) body.add(box(L / n + 0.1, hy > 1 ? 0.09 : 0.05, hy > 1 ? 0.12 : 0.05), hy > 1 ? mixHex(wood, theme.white, 0.2) : darkMetal, mx + nx * (d.w / 2 + 0.1) * sd, my + hy, mz + nz * (d.w / 2 + 0.1) * sd, 0, ry, pitch);
+        }
+        // two river piers at the third points with cutwaters
+        for (const t of [1 / 3, 2 / 3]) {
+          const px = ax + ux * L * t, pz = az + uz * L * t, top = deckAt(t) - 0.55, bed = Math.min(heightAt(px, pz), WATER - 2.5) - 0.5, h = top - bed;
+          body.add(box(1.3, h, d.w + 0.8), mixHex(theme.concrete, theme.rock, 0.3), px, bed + h / 2, pz, 0, Math.atan2(-uz, ux), 0, aoY(h, 0.75));
+          for (const e of [-1, 1]) { const cw = new THREE.CylinderGeometry(0.65, 0.65, h, 3); body.add(cw, mixHex(theme.concrete, theme.rock, 0.35), px + nx * (d.w / 2 + 0.4) * e, bed + h / 2, pz + nz * (d.w / 2 + 0.4) * e, 0, Math.atan2(-uz, ux) + (e > 0 ? 0 : Math.PI), 0); }
+          body.add(box(1.8, 0.4, d.w + 1.2), mixHex(theme.concrete, theme.white, 0.15), px, top - 0.1, pz, 0, Math.atan2(-uz, ux), 0);
+        }
         for (const sd of [-1, 1]) {
           const ox = nx * (d.w / 2 + 0.1) * sd, oz = nz * (d.w / 2 + 0.1) * sd;
-          for (const e of [0, 1]) { const ex = (e ? bx : ax) + ox, ez = (e ? bz : az) + oz; beam(body, [ex, heightAt(ex, ez) - 0.5, ez], [ex, (e ? yb : ya) + 5.5, ez], 0.18, darkMetal); }
+          for (const e of [0, 1]) { const ex = (e ? bx : ax) + ox, ez = (e ? bz : az) + oz; beam(body, [ex, heightAt(ex, ez) - 0.5, ez], [ex, (e ? yb : ya) + 5.5, ez], 0.3, mixHex(theme.metal, theme.white, 0.3)); body.add(box(0.9, 0.6, 0.9), theme.concrete, ex, heightAt(ex, ez) + 0.1, ez); }
           for (let k = 0; k < 24; k++) {        // main cable (catenary) and hangers
             const t0 = k / 24, t1 = (k + 1) / 24, cy = t => ya + (yb - ya) * t + 5.4 - Math.sin(t * Math.PI) * 4.6;
             beam(body, [ax + ux * L * t0 + ox, cy(t0), az + uz * L * t0 + oz], [ax + ux * L * t1 + ox, cy(t1), az + uz * L * t1 + oz], 0.05, darkMetal);
@@ -472,15 +504,18 @@ export function createScenery(game, theme, mat, plan) {
         const [ax, az] = d.a, [bx, bz] = d.b, N = 30;
         const P = t => [ax + (bx - ax) * t, d.ya + (d.yb - d.ya) * t - Math.sin(t * Math.PI) * d.sag, az + (bz - az) * t];
         for (let k = 0; k < N; k++) { beam(body, P(k / N), P((k + 1) / N), 0.06, darkMetal); }
-        for (let k = 1; k < 12; k++) { const p = P(k / 12); lightGlow.add(new THREE.IcosahedronGeometry(0.32, 0), '#ffffff', p[0], p[1] - 0.6, p[2]); beam(body, p, [p[0], p[1] - 0.5, p[2]], 0.02, darkMetal); if (k % 2) { const tri = new THREE.ConeGeometry(0.5, 1.4, 3); tri.rotateX(Math.PI); body.add(tri, k % 4 === 1 ? theme.accent : theme.white, p[0], p[1] - 1.4, p[2], 0, 0, 0); } }
+        for (let k = 1; k < 12; k++) { const p = P(k / 12); if (k % 2) lightGlow.add(new THREE.IcosahedronGeometry(0.32, 0), '#ffffff', p[0], p[1] - 0.9, p[2]); else body.add(new THREE.IcosahedronGeometry(0.6, 1), markerOrange, p[0], p[1], p[2]); }
+        // day strobes on both mast tops
+        for (const [x, y, z] of [[ax, d.ya + 1.9, az], [bx, d.yb + 1.9, bz]]) strobe.add(new THREE.IcosahedronGeometry(0.55, 1), '#ffffff', x, y, z);
       }
     }
     if (!lightGlow.empty) { const lm = new THREE.Mesh(lightGlow.build(false), passLampMat); lm.name = 'pass-lamps'; group.add(lm); }
+    if (!strobe.empty) { const sm = new THREE.Mesh(strobe.build(false), strobeMat); sm.name = 'pass-strobes'; sm.userData.noShadow = true; group.add(sm); }
     for (const d of plan.decor) {
       const fn = kinds[d.kind]; if (!fn) continue;
       const s = new Builder(), g = new Builder(), r2 = mulberry32(Math.floor(Math.abs(d.x * 13 + d.z * 7)) + 1);
       fn(d, s, g, r2);
-      body.place(s, d.x, d.y - 0.15, d.z, d.rotY); glass.place(g, d.x, d.y - 0.15, d.z, d.rotY);
+      body.place(s, d.x, d.y - 0.15, d.z, d.rotY); (hash2(Math.round(d.x * 3), Math.round(d.z * 3)) < 0.12 ? candle : glass).place(g, d.x, d.y - 0.15, d.z, d.rotY);
     }
     // vehicles
     const paintCols = ['#8a8f94', '#b9b6ae', '#3c4650', '#6e2f2a', '#2f4a3a', '#c4c0b2'].map(c => mixHex(c, theme.metal, theme.toon ? 0 : 0.25));
@@ -548,6 +583,7 @@ export function createScenery(game, theme, mat, plan) {
     }
     const bm = new THREE.Mesh(body.build(flat), vcMat); bm.name = 'structures'; group.add(bm);
     if (!glass.empty) { const gm = new THREE.Mesh(glass.build(false), winLit); gm.name = 'decor-windows'; group.add(gm); }
+    if (!candle.empty) { const gm = new THREE.Mesh(candle.build(false), winCandle); gm.name = 'decor-windows-candle'; group.add(gm); }
     if (!heads.empty) { const hm = new THREE.Mesh(heads.build(false), lampMat); hm.name = 'lamp-heads'; group.add(hm); }
     if (!headsP.empty) { const hm = new THREE.Mesh(headsP.build(false), plantLampMat); hm.name = 'lamp-heads-plant'; group.add(hm); }
     // light pools under the lamps (additive, only visible towards night)
@@ -594,19 +630,23 @@ export function createScenery(game, theme, mat, plan) {
       // a 1.5 m step: crest above the raised upstream pool, a sloped glacis into white water below,
       // wing walls standing clear of the banks, a crest walkway with railings and a gauge hut
       const fr = new Builder(), c = Math.cos(w.rotY), sn = Math.sin(w.rotY), W = (lx, lz) => [w.x + lx * c + lz * sn, w.z - lx * sn + lz * c];
-      const crest = 1.5, light = mixHex(theme.concrete, theme.white, 0.25), stain = mixHex(concrete, '#0c0f0c', 0.45);
+      const crest = (w.crestY ?? WL + 2.2) - WL, light = mixHex(theme.concrete, theme.white, 0.25), stain = mixHex(concrete, '#0c0f0c', 0.45);
       fr.add(box(w.half * 2, 6.5, 3), concrete, 0, crest - 3.25, 0, 0, 0, 0, aoY(6.5, 0.55));
       fr.add(box(w.half * 2, 0.25, 3.2), light, 0, crest + 0.12, 0);
       const gl = Math.hypot(6, crest + 0.7); fr.add(box(w.half * 2, 0.6, gl), stain, 0, (crest - 0.7) / 2 - 0.3, 1.5 + 3, Math.atan2(crest + 0.7, 6), 0, 0);
-      for (let k = -6; k <= 6; k++) fr.add(box(0.9, 0.5, 0.9), mixHex(concrete, '#000', 0.3), k * w.half / 7, -0.55, 9, 0, k * 0.7, 0);   // energy dissipators
+      fr.add(box(w.half * 2 - 4, 1.0, 14), mixHex(concrete, '#1a1c1a', 0.25), 0, -0.45, 11, 0, 0, 0, aoY(1, 0.7));                      // apron, just awash
+      for (let k = -6; k <= 6; k++) fr.add(box(0.9, 0.7, 0.9), mixHex(concrete, '#000', 0.3), k * w.half / 7, 0.3, 9, 0, k * 0.7, 0);   // energy dissipators
       for (const sd of [-1, 1]) {
         const lx = sd * (w.half - 7), [wx, wz] = W(lx, 0), top = Math.max(heightAt(wx, wz), heightAt(...W(lx, 10))) - WL + 1.6, h = top + 4;
         fr.add(box(1.6, h, 16), concrete, lx, top - h / 2, 2, 0, 0, 0, aoY(h, 0.6));
         fr.add(box(1.9, 0.3, 16.3), light, lx, top + 0.15, 2);
+        for (let z = -5.5; z <= 9.6; z += 2.5) fr.add(box(0.08, 1.1, 0.08), darkMetal, lx - sd * 0.6, top + 0.85, z);                   // wing-wall railings
+        for (const hy of [1.35, 0.85]) fr.add(box(0.07, 0.07, 16), darkMetal, lx - sd * 0.6, top + hy, 2);
       }
       for (let k = -10; k <= 10; k++) fr.add(box(0.1, 1.05, 0.1), darkMetal, k * (w.half - 7) / 10, crest + 0.75, -1.2);
       fr.add(box(w.half * 2 - 14, 0.08, 0.08), darkMetal, 0, crest + 1.25, -1.2); fr.add(box(w.half * 2 - 14, 0.06, 0.06), darkMetal, 0, crest + 0.75, -1.2);
-      for (let k = 0; k < 8; k++) fr.add(box(0.25, 0.5, 0.08), k % 2 ? theme.white : theme.accent, -w.half * 0.35, -1.6 + k * 0.5, -6);   // gauge board in the pool
+      for (let k = 0; k < 12; k++) fr.add(box(0.45, 0.5, 0.1), k % 2 ? theme.white : theme.accent, -w.half * 0.35, -1.0 + k * 0.5, -6);   // gauge board in the pool
+      fr.add(box(0.2, 7, 0.2), darkMetal, -w.half * 0.35, 1.5, -6.2);
       wb.place(fr, w.x, WL, w.z, w.rotY);
       { const [hx, hz] = W(w.half + 3, -4), hy = heightAt(hx, hz), hut = new Builder();
         hut.add(box(3.2, 2.6, 2.6), mixHex(theme.concrete, theme.walls[0], 0.3), 0, 1.3, 0, 0, 0, 0, aoY(2.6, 0.7));
@@ -627,12 +667,32 @@ export function createScenery(game, theme, mat, plan) {
     if (!ba.empty) { const m = new THREE.Mesh(ba.build(false), beaconAmber); m.name = 'beacons-amber'; group.add(m); }
   }
 
+  // ---------- village kerbs: granite kerbstones along the main street, broken at junctions ----------
+  if (!flat && plan.village) {
+    const kb = new Builder(), V = plan.village, kc = mixHex(theme.concrete, theme.rock, 0.45);
+    for (const r of plan.roads) {
+      if (r.kind !== 'main') continue;
+      for (let i = 1; i < r.pts.length; i++) {
+        const a = r.pts[i - 1], b = r.pts[i], mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+        if (Math.hypot(mx - V.x, mz - V.z) > V.radius + 15) continue;
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, ry = Math.atan2(-dz, dx);
+        for (const sd of [-1, 1]) {
+          const o = r.width / 2 + 0.14, x = mx + nx * o * sd, z = mz + nz * o * sd;
+          if (plan.roadDist(x, z) < 0.05) continue;                                   // another road joins here
+          const y0 = heightAt(a[0] + nx * o * sd, a[1] + nz * o * sd), y1 = heightAt(b[0] + nx * o * sd, b[1] + nz * o * sd);
+          kb.add(box(l + 0.02, 0.32, 0.26), kc, x, (y0 + y1) / 2 + 0.02, z, 0, ry, Math.atan2(y1 - y0, l), () => 0.82 + hash2(i * 2 + sd, 5) * 0.25);
+        }
+      }
+    }
+    if (!kb.empty) { const km = new THREE.Mesh(kb.build(flat), vcMat); km.name = 'kerbs'; km.userData.noShadow = true; group.add(km); }
+  }
+
   // ---------- pylons and power lines ----------
   {
     const b = new Builder(), linePts = [];
     for (const run of plan.power) {
       const ry = run.ry, tops = [], n = run.towers.length - 1;
-      for (const [x, y, z] of run.towers) {
+      for (const [x, y, z] of run.shared ? run.towers.slice(1) : run.towers) {
         for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {     // four splayed legs
           const g = cyl(0.16, 0.22, 33, 4); b.add(g, theme.metal, x + sx * 1.6, y + 16.2, z + sz * 1.6, sz * 0.085, 0, -sx * 0.085);
         }
@@ -642,10 +702,12 @@ export function createScenery(game, theme, mat, plan) {
         b.add(box(4.4, 0.8, 4.4), theme.concrete, x, y + 0.1, z, 0, ry, 0);
         tops.push([x, y + 30, z]);
       }
+      if (run.shared) { const [x, y, z] = run.towers[0]; tops.unshift([x, y + 30, z]); }
       const ox = Math.cos(ry) * 8, oz = -Math.sin(ry) * 8;
       for (let k = 0; k < n; k++) for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
         const p = t => { const a = tops[k], c = tops[k + 1]; return [a[0] + (c[0] - a[0]) * t + ox * s, a[1] + (c[1] - a[1]) * t - Math.sin(t * Math.PI) * 6, a[2] + (c[2] - a[2]) * t + oz * s]; };
         linePts.push(...p(i / 8), ...p((i + 1) / 8));
+        if (i === 2 && s === 1 || i === 5 && s === -1) { const q = p(i / 8 + 0.0625); b.add(new THREE.IcosahedronGeometry(0.6, 1), markerOrange, q[0], q[1] - 0.2, q[2]); }   // aviation marker balls
       }
     }
     const pm = new THREE.Mesh(b.build(flat), plainMat); pm.name = 'pylons'; group.add(pm);
@@ -676,33 +738,41 @@ export function createScenery(game, theme, mat, plan) {
 
   // ---------- ambient life ----------
   const life = createLife(game, theme, plan, mat); group.add(life.group);
+  // ---------- near-field ground clutter (follows the camera) ----------
+  const clutter = game.scene ? createClutter(game, theme, plan, game.world?.groundMap) : null;
+  if (clutter) group.add(clutter.group);
 
   // ---------- per-frame ----------
-  const sphere = new THREE.Sphere();
+  const sphere = new THREE.Sphere(), _warm = new THREE.Color();
   function update(dt, mood, time) {
     const night = mood ? mood.night : 0, wind = mood ? mood.wind : 3;
-    winLit.color.copy(winDay).lerp(winNight, night);
-    lampMat.color.copy(lampDay).lerp(lampNight, Math.min(1, night * 1.6));
-    if (group.userData.poolMat) { group.userData.poolMat.opacity = Math.min(1, night * 1.4) * 0.11; group.userData.poolMat.visible = night > 0.02; }
-    power.update(dt); { const pw = power.state.level;
+    power.update(dt);
+    const valley = power.state.valley ?? 1;
+    winLit.color.copy(winDay).lerp(winNight, night * valley);
+    winCandle.color.copy(winDay).lerp(winNight, night * Math.max(valley, 0.5)).multiply(valley < 0.99 ? _warm.setRGB(1, 0.8, 0.55) : _warm.setRGB(1, 1, 1));
+    lampMat.color.copy(lampDay).lerp(lampNight, Math.min(1, night * 1.6) * valley);
+    if (group.userData.poolMat) { group.userData.poolMat.opacity = Math.min(1, night * 1.4) * 0.11 * valley; group.userData.poolMat.visible = night > 0.02 && valley > 0.05; }
+    { const pw = power.state.level;
       plantLampMat.color.copy(lampMat.color).lerp(lampDay, 1 - pw).multiplyScalar(0.55 + 0.45 * pw);
       const pp = group.userData.poolMatP; if (pp) { pp.opacity = Math.min(1, night * 1.4) * 0.11 * pw; pp.visible = night > 0.02 && pw > 0.01; } }
     if (mood) waterMat.color.copy(mood.fog).multiplyScalar(0.3).lerp(waterDeep, 0.6);
     for (const r of rotors) r.rotation.z += dt * (0.25 + wind * 0.09);
     water.update(dt, mood, time); life.update(dt, mood, time);
-    { const t = time || 0, on = (t % 1.6) < 0.45, k = 0.35 + 0.65 * Math.max(night, 0.25); beaconRed.color.setRGB(on ? 1.6 * k : 0.12, on ? 0.18 * k : 0.02, on ? 0.1 * k : 0.01); const on2 = ((t + 0.8) % 1.2) < 0.5; beaconAmber.color.setRGB(on2 ? 1.5 * k : 0.15, on2 ? 0.75 * k : 0.08, on2 ? 0.2 * k : 0.02); passLampMat.color.setRGB(1.0 + night, 0.6 + night * 0.6, 0.2 + night * 0.2); }
+    { const t = time || 0, on = (t % 1.6) < 0.45, k = 0.35 + 0.65 * Math.max(night, 0.25); beaconRed.color.setRGB(on ? 1.6 * k : 0.12, on ? 0.18 * k : 0.02, on ? 0.1 * k : 0.01); const on2 = ((t + 0.8) % 1.2) < 0.5; beaconAmber.color.setRGB(on2 ? 1.5 * k : 0.15, on2 ? 0.75 * k : 0.08, on2 ? 0.2 * k : 0.02); passLampMat.color.setRGB(1.0 + night, 0.6 + night * 0.6, 0.2 + night * 0.2);
+      const ph = t % 1.5, fl = ph < 0.07 || (ph > 0.2 && ph < 0.27); strobeMat.color.setScalar(fl ? 4 : 0.18); }
     // hide instanced chunks that are entirely inside the fog
     const cam = game.camera, far = game.scene && game.scene.fog ? game.scene.fog.far * 1.02 : 1e9;
-    if (cam) for (const im of culled) { const d = cam.position.distanceTo(im.boundingSphere.center) - im.boundingSphere.radius; im.visible = d < far; if (im.userData.lo) im.geometry = d > 380 ? im.userData.lo : im.userData.hi; }
+    { const nk = game.world?.terrain?.material?.userData?.nearK; if (nk) nk.value = game.settings?.quality === 'low' ? 0.6 : 1; }
+    if (cam) for (const im of culled) { const d = cam.position.distanceTo(im.boundingSphere.center) - im.boundingSphere.radius; const lowQ = game.settings?.quality === 'low', md = im.userData.maxDist ? im.userData.maxDist * (lowQ ? 0.45 : 1) : 0; im.visible = d < (lowQ ? far * 0.5 + 300 : far) && (!md || d < md); if (im.userData.lo) im.geometry = d > (lowQ ? 150 : 380) ? im.userData.lo : im.userData.hi; }
     foliageU.uTime.value = time || 0;
-    trees?.update(dt);
+    trees?.update(dt); clutter?.update(dt, mood, time);
     { const cl = game.world?.terrain?.material?.userData?.cloud; if (cl) { const wx = foliageU.uWind.value.x, wz = foliageU.uWind.value.y; cl.value.x -= wx * dt * 1.6; cl.value.y -= wz * dt * 1.6; cl.value.z = theme.detail ? 0.2 * (1 - (mood ? mood.night : 0)) : 0; } }
     { const wv = mood && mood.windVec, gw = game.world && game.world.wind; const wx = gw && gw.lengthSq() > 0 ? gw.x : wv ? wv.x : 2, wz = gw && gw.lengthSq() > 0 ? gw.z : wv ? wv.z : 0.6; foliageU.uWind.value.set(wx, wz); }
   }
 
   function dispose() {
     power.dispose();
-    water.dispose(); life.dispose(); trees?.dispose();
+    water.dispose(); life.dispose(); trees?.dispose(); clutter?.dispose();
     for (const im of lods) { im.userData.lo.dispose(); im.userData.hi.dispose(); }
     group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     owned.forEach(m => m.dispose());

@@ -222,6 +222,19 @@ export function createAutopilot(game) {
       c.vertical = clamp(dy * 0.15, -1, 1);
       if (dy < 0 && wantPitchMin > -0.2) c.vertical = Math.max(c.vertical, 0);   // never descend into terrain
     }
+    // terminal: inside 60 m null the miss with strafe and climb (angle mode moves the path sideways at once)
+    if (attacking && aimDist < 60 && f.speed > 8) {
+      _d.subVectors(_lead, pos);
+      const vx = f.vel.x / f.speed, vy = f.vel.y / f.speed, vz = f.vel.z / f.speed;
+      const along = _d.x * vx + _d.y * vy + _d.z * vz;
+      if (along > 0) {
+        const px = _d.x - vx * along, py = _d.y - vy * along, pz = _d.z - vz * along;   // miss vector if we flew straight
+        const rx = Math.cos(f.yaw), rz = -Math.sin(f.yaw);
+        const tgo = Math.max(0.25, along / Math.max(8, f.speed));
+        c.strafe = clamp((px * rx + pz * rz) / tgo / FLIGHT.strafeSpeed, -1, 1);
+        if (Math.abs(py) > 1) c.vertical = clamp(py / tgo / (py > 0 ? FLIGHT.climbSpeed : FLIGHT.descendSpeed), -1, 1);
+      }
+    }
     // boost when lined up on a target (not in the last few metres unless it is armoured)
     const armour = ap.target?.def?.armorSpeed;
     c.boost = attacking && err < 0.3 && aimDist < 400 && (f.boostCharge > 0.25 || f.boosting) && (aimDist > 25 || !!armour);

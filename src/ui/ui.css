@@ -317,3 +317,18 @@ kbd {
   .fm-ctlpage { grid-template-columns: 1fr; }
   .fm-ctl td { padding-right: 8px; }
 }
+
+/* round 4: locked Look row, reduced-threat toggle, gamepad / radio setup */
+.fm-set.fm-disabled { opacity: .5; cursor: not-allowed; }
+.fm-set.fm-disabled .fm-slabel small { display: block; font-size: .8rem; letter-spacing: .06em; text-transform: none; opacity: .9; }
+.fm-btn[data-act="assist"][data-on] { color: var(--warn); border-color: var(--warn); }
+.fm-assistnote { color: var(--warn); }
+.fm-padrow { display: grid; grid-template-columns: 7.5em 1fr 7em auto auto; align-items: center; gap: 12px; padding: 7px 10px; border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.fm-padbar { position: relative; height: 12px; border: 1.5px solid var(--col); }
+.fm-padbar i { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: var(--col); }
+.fm-padbar b { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1.5px; background: var(--col); opacity: .6; }
+.fm-padax { font-size: .85rem; opacity: .85; }
+.fm-padrow .fm-btn { font-size: .8rem; padding: 3px 10px; }
+.fm-padrow .fm-btn[disabled] { opacity: .35; }
+.fm-padraw { margin-top: 10px; font-size: .8rem; opacity: .75; word-break: break-word; }
+@media (max-width: 640px) { .fm-padrow { grid-template-columns: 1fr 1fr; } .fm-padbar { grid-column: 1 / -1; order: 5; } }

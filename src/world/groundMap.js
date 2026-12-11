@@ -387,6 +387,15 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
   // ---------- village road furniture: drain covers and worn patches at the kerbs ----------
   if (!theme.toon) {
     const V = plan.village;
+    // a worn dashed centre line down the main street through the village
+    ctx.strokeStyle = 'rgba(214,210,196,0.55)'; ctx.lineWidth = 0.14; ctx.setLineDash([3, 4.5]);
+    for (const r of plan.roads) {
+      if (r.kind !== 'main') continue;
+      ctx.beginPath(); let on = false;
+      for (const p of r.pts) { const inV = Math.hypot(p[0] - V.x, p[1] - V.z) < V.radius + 25; if (inV && !on) { ctx.moveTo(p[0], p[1]); on = true; } else if (inV) ctx.lineTo(p[0], p[1]); else on = false; }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
     for (const r of plan.roads) {
       if (r.kind !== 'main' && r.kind !== 'lane') continue;
       for (let i = 2; i < r.pts.length - 1; i += 3) {
