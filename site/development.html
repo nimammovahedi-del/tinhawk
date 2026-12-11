@@ -28,7 +28,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="site-header">
+<header class="site-header" id="top">
   <div class="wrap">
     <a class="brand" href="index.html"><img class="brand-mark" src="brand/tinhawk-mark.svg" width="28" height="28" alt="">Tinhawk</a>
     <nav class="site-nav" aria-label="Main">
@@ -51,22 +51,29 @@
       <p class="label">Under the hood</p>
       <h1>Development</h1>
       <p class="lead">How the game is put together and how it is checked, for the curious player or the developer who wants to know what is going on behind the goggles.</p>
-      <nav class="toc" aria-labelledby="toc-title">
-        <h2 id="toc-title">On this page</h2>
-        <ol>
-          <li><a href="#plan">How it was planned</a></li>
-          <li><a href="#architecture">Architecture</a></li>
-          <li><a href="#flight">The flight model</a></li>
-          <li><a href="#enemies">Enemy behaviours</a></li>
-          <li><a href="#director">The mission director</a></li>
-          <li><a href="#world">The procedural valley</a></li>
-          <li><a href="#sound">Sound synthesis</a></li>
-          <li><a href="#rendering">Rendering and the analog feed</a></li>
-          <li><a href="#testing">Testing method</a></li>
-        </ol>
-      </nav>
+      <div class="btn-row head-actions">
+        <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+        <a class="btn" href="roadmap.html">Next: Roadmap</a>
+      </div>
     </div>
   </div>
+
+  <nav class="pagemenu" aria-label="On this page">
+    <div class="wrap">
+      <span class="pagemenu-label" aria-hidden="true">On this page</span>
+      <ul>
+        <li><a href="#plan">Planning</a></li>
+        <li><a href="#architecture">Architecture</a></li>
+        <li><a href="#flight">Flight model</a></li>
+        <li><a href="#enemies">Enemies</a></li>
+        <li><a href="#director">Mission director</a></li>
+        <li><a href="#world">The valley</a></li>
+        <li><a href="#sound">Sound</a></li>
+        <li><a href="#rendering">Rendering</a></li>
+        <li><a href="#testing">Testing</a></li>
+      </ul>
+    </div>
+  </nav>
 
   <section id="plan" aria-labelledby="plan-title">
     <div class="wrap prose">
@@ -130,6 +137,9 @@
         <li><strong>The carrier</strong> moves through phases (approach, siege, assault, exposed), launching drones and hunters, and cannot be hurt while its engine pods are on.</li>
       </ul>
       <p>Collision tests are swept, so a fast drone cannot pass through a small target between two steps.</p>
+      <div class="btn-row section-end">
+        <a class="btn" href="assets.html#enemies">Field guide: the enemy types</a>
+      </div>
     </div>
   </section>
 
@@ -186,8 +196,20 @@
       <div class="callout">
         <p><strong>Honest limits.</strong> The scripted pilots are not people, so balance numbers are estimates. Current known weak spots include the difficulty of the final mission for weaker pilots and a few pairs of running-light colours that are hard to tell apart at long range by day.</p>
       </div>
+      <div class="btn-row section-end">
+        <a class="btn" href="roadmap.html#groundwork">Roadmap: the groundwork</a>
+      </div>
     </div>
   </section>
+
+  <nav class="pager" aria-label="Pages">
+    <div class="wrap">
+      <a class="btn pager-prev" href="assets.html" rel="prev"><span class="pager-dir">Previous</span>Field guide</a>
+      <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+      <a class="btn pager-next" href="roadmap.html" rel="next"><span class="pager-dir">Next</span>Roadmap</a>
+    </div>
+    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
+  </nav>
 
 </main>
 
@@ -209,5 +231,15 @@
     </nav>
   </div>
 </footer>
+<a class="to-top" href="#top">Top</a>
+<script>
+/* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */
+(function () {
+  var b = document.querySelector('.to-top'); if (!b) return;
+  document.documentElement.classList.add('js-top');
+  function u() { b.classList.toggle('show', window.scrollY > 700); }
+  window.addEventListener('scroll', u, { passive: true }); u();
+})();
+</script>
 </body>
 </html>

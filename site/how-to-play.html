@@ -28,7 +28,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="site-header">
+<header class="site-header" id="top">
   <div class="wrap">
     <a class="brand" href="index.html"><img class="brand-mark" src="brand/tinhawk-mark.svg" width="28" height="28" alt="">Tinhawk</a>
     <nav class="site-nav" aria-label="Main">
@@ -51,25 +51,32 @@
       <p class="label">Pilot's notes</p>
       <h1>How to play</h1>
       <p class="lead">You fly an interceptor drone through its own camera. There are no guns: you bring raiders down by flying into them fast. Everything below is what the game teaches in its first missions, in one place.</p>
-      <nav class="toc" aria-labelledby="toc-title">
-        <h2 id="toc-title">On this page</h2>
-        <ol>
-          <li><a href="#arming">Arming and lift-off</a></li>
-          <li><a href="#ram">The ram rule</a></li>
-          <li><a href="#battery">Battery, airframes and pit stops</a></li>
-          <li><a href="#boost">Boost and piloting bonuses</a></li>
-          <li><a href="#signal">Signal and weather</a></li>
-          <li><a href="#threats">Threats and their running lights</a></li>
-          <li><a href="#medals">Ratings and medals</a></li>
-          <li><a href="#reduced">The Reduced threat option</a></li>
-          <li><a href="#hangar">The hangar: four airframes</a></li>
-          <li><a href="#challenges">Challenge cards</a></li>
-          <li><a href="#longwatch">Long Watch</a></li>
-          <li><a href="#controls">Controls and key rebinding</a></li>
-        </ol>
-      </nav>
+      <div class="btn-row head-actions">
+        <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+        <a class="btn" href="assets.html">Next: Field guide</a>
+      </div>
     </div>
   </div>
+
+  <nav class="pagemenu" aria-label="On this page">
+    <div class="wrap">
+      <span class="pagemenu-label" aria-hidden="true">On this page</span>
+      <ul>
+        <li><a href="#arming">Lift-off</a></li>
+        <li><a href="#ram">Ram rule</a></li>
+        <li><a href="#battery">Battery</a></li>
+        <li><a href="#boost">Boost</a></li>
+        <li><a href="#signal">Signal</a></li>
+        <li><a href="#threats">Threats</a></li>
+        <li><a href="#medals">Medals</a></li>
+        <li><a href="#reduced">Reduced threat</a></li>
+        <li><a href="#hangar">Hangar</a></li>
+        <li><a href="#challenges">Challenges</a></li>
+        <li><a href="#longwatch">Long Watch</a></li>
+        <li><a href="#controls">Controls</a></li>
+      </ul>
+    </div>
+  </nav>
 
   <section id="arming" aria-labelledby="arming-title">
     <div class="wrap prose">
@@ -113,6 +120,9 @@
         <li><strong>Landing.</strong> Come down slowly and level (<kbd>C</kbd> or <kbd>Q</kbd> descends). A hard landing damages the drone or tips it over; hold <kbd>E</kbd> to flip it back.</li>
         <li><strong>Airframes.</strong> A crash, an empty pack, water or a lost link costs an airframe, and most missions give you five or six. Hold <kbd>R</kbd> to self-destruct and take a spare from a pad.</li>
       </ul>
+      <div class="btn-row section-end">
+        <a class="btn" href="assets.html#pads">Field guide: launch pads</a>
+      </div>
     </div>
   </section>
 
@@ -129,6 +139,9 @@
       <h2 id="signal-title">Signal and weather</h2>
       <p>Your video and control link comes from the relay mast on Relay Hill and from repeaters at the forward pads. Fly far away, or low behind a hill, and the feed fills with static; lose it completely and you lose the airframe. Jammers shrink the link while they are on station. Flying low in the river trench or the gorge also hides you from hunters' radar.</p>
       <p>Wind pushes the drone and changes direction, rain and mist cut how far you can see, and in a thunderstorm lightning can strike a drone flying high in the open: the radio calls each bolt two seconds ahead, so get low. Night missions are flown by lamp light and running lights.</p>
+      <div class="btn-row section-end">
+        <a class="btn" href="assets.html#weather">Field guide: weather</a>
+      </div>
     </div>
   </section>
 
@@ -143,23 +156,26 @@
             <tr><th scope="col">Type</th><th scope="col">Light</th><th scope="col">What it does</th><th scope="col">How to beat it</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Scout</th><td data-h="Light"><span class="beacon" style="--c:#ffe000"></span>yellow, steady</td><td data-h="Does">Light and quick; weaves, and breaks away when you close fast.</td><td data-h="Beat it">Come in from behind.</td></tr>
-            <tr><th scope="row">Kamikaze</th><td data-h="Light"><span class="beacon" style="--c:#ff0000"></span>red, fast strobe</td><td data-h="Does">Cruises high, winds up with a strobe, then dives on a site.</td><td data-h="Beat it">Catch it before it commits to the dive.</td></tr>
-            <tr><th scope="row">Bomber</th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, slow blink</td><td data-h="Does">Slow bombing runs over a site, then it leaves.</td><td data-h="Beat it">Two rams or one boosted; watch its escorts.</td></tr>
-            <tr><th scope="row">Splitter</th><td data-h="Light"><span class="beacon" style="--c:#20ff40"></span>green, double blink</td><td data-h="Does">Bursts into four swarmlets near its target.</td><td data-h="Beat it">Kill it early: two rams or one boosted.</td></tr>
-            <tr><th scope="row">Swarmlet</th><td data-h="Light"><span class="beacon" style="--c:#60ff90"></span>mint, steady, small</td><td data-h="Does">Flocks; scatters when you charge, then regroups.</td><td data-h="Beat it">Wait for them to bunch up.</td></tr>
-            <tr><th scope="row">Jammer</th><td data-h="Light"><span class="beacon" style="--c:#a020ff"></span>violet, pulsing</td><td data-h="Does">Loiters far out and jams your link; runs when you come.</td><td data-h="Beat it">Chase it: it jams less while moving.</td></tr>
-            <tr><th scope="row">Hunter</th><td data-h="Light"><span class="beacon" style="--c:#ff10d0"></span>magenta, fast double</td><td data-h="Does">Hunts you, not the sites; locks on and makes ram runs.</td><td data-h="Beat it">Break hard when its tone goes solid, then ram it from behind.</td></tr>
-            <tr><th scope="row">Courier</th><td data-h="Light"><span class="beacon" style="--c:#1a6bff"></span>blue, steady</td><td data-h="Does">Runs a route low and fast and tries to get away.</td><td data-h="Beat it">Boost to catch it, or cut the corner and wait.</td></tr>
-            <tr><th scope="row">Armoured raider</th><td data-h="Light"><span class="beacon" style="--c:#ff4000"></span>red-orange, slow pulse</td><td data-h="Does">Slow, steady, hits sites hard; turns its armoured nose to you.</td><td data-h="Beat it">Dive or boost above armour speed; swing round it.</td></tr>
-            <tr><th scope="row">Decoy</th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, quick short blink</td><td data-h="Does">Dressed as a bomber and shown as one; flies a bomb run and drops nothing. Rammed, it bursts into harmless chaff.</td><td data-h="Beat it">Read the blink: faster and shorter than a bomber&rsquo;s, and it is slower. Leave it for the real attack.</td></tr>
-            <tr><th scope="row">Tether pair</th><td data-h="Light"><span class="beacon" style="--c:#00e8ff"></span>cyan and white, alternating</td><td data-h="Does">Two drones shielded by the link between them; a ram on a linked drone bounces and costs hull. The survivor of a pair bolts for its target.</td><td data-h="Beat it">Fly through the link, or wait for them to stretch it, then ram one while the light flickers.</td></tr>
-            <tr><th scope="row">Runner</th><td data-h="Light"><span class="beacon" style="--c:#b4ff00"></span>lime triple blink, under the belly</td><td data-h="Does">Skims the valley floor six to ten metres up, as fast as your cruise on straights; ducks a steep dive.</td><td data-h="Beat it">Meet it head-on, or catch it where it brakes: hard bends and the bridge.</td></tr>
-            <tr><th scope="row">Carrier</th><td data-h="Light"><span class="beacon" style="--c:#ffffff"></span>white, slow blink</td><td data-h="Does">Large and shielded; launches drones and escorts.</td><td data-h="Beat it">Ram the four engine pods, then the core.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#scout">Scout</a></th><td data-h="Light"><span class="beacon" style="--c:#ffe000"></span>yellow, steady</td><td data-h="Does">Light and quick; weaves, and breaks away when you close fast.</td><td data-h="Beat it">Come in from behind.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#kamikaze">Kamikaze</a></th><td data-h="Light"><span class="beacon" style="--c:#ff0000"></span>red, fast strobe</td><td data-h="Does">Cruises high, winds up with a strobe, then dives on a site.</td><td data-h="Beat it">Catch it before it commits to the dive.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#bomber">Bomber</a></th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, slow blink</td><td data-h="Does">Slow bombing runs over a site, then it leaves.</td><td data-h="Beat it">Two rams or one boosted; watch its escorts.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#splitter">Splitter</a></th><td data-h="Light"><span class="beacon" style="--c:#20ff40"></span>green, double blink</td><td data-h="Does">Bursts into four swarmlets near its target.</td><td data-h="Beat it">Kill it early: two rams or one boosted.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#swarmlet">Swarmlet</a></th><td data-h="Light"><span class="beacon" style="--c:#60ff90"></span>mint, steady, small</td><td data-h="Does">Flocks; scatters when you charge, then regroups.</td><td data-h="Beat it">Wait for them to bunch up.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#jammer">Jammer</a></th><td data-h="Light"><span class="beacon" style="--c:#a020ff"></span>violet, pulsing</td><td data-h="Does">Loiters far out and jams your link; runs when you come.</td><td data-h="Beat it">Chase it: it jams less while moving.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#hunter">Hunter</a></th><td data-h="Light"><span class="beacon" style="--c:#ff10d0"></span>magenta, fast double</td><td data-h="Does">Hunts you, not the sites; locks on and makes ram runs.</td><td data-h="Beat it">Break hard when its tone goes solid, then ram it from behind.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#courier">Courier</a></th><td data-h="Light"><span class="beacon" style="--c:#1a6bff"></span>blue, steady</td><td data-h="Does">Runs a route low and fast and tries to get away.</td><td data-h="Beat it">Boost to catch it, or cut the corner and wait.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#heavy">Armoured raider</a></th><td data-h="Light"><span class="beacon" style="--c:#ff4000"></span>red-orange, slow pulse</td><td data-h="Does">Slow, steady, hits sites hard; turns its armoured nose to you.</td><td data-h="Beat it">Dive or boost above armour speed; swing round it.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#decoy">Decoy</a></th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, quick short blink</td><td data-h="Does">Dressed as a bomber and shown as one; flies a bomb run and drops nothing. Rammed, it bursts into harmless chaff.</td><td data-h="Beat it">Read the blink: faster and shorter than a bomber&rsquo;s, and it is slower. Leave it for the real attack.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#tether">Tether pair</a></th><td data-h="Light"><span class="beacon" style="--c:#00e8ff"></span>cyan and white, alternating</td><td data-h="Does">Two drones shielded by the link between them; a ram on a linked drone bounces and costs hull. The survivor of a pair bolts for its target.</td><td data-h="Beat it">Fly through the link, or wait for them to stretch it, then ram one while the light flickers.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#runner">Runner</a></th><td data-h="Light"><span class="beacon" style="--c:#b4ff00"></span>lime triple blink, under the belly</td><td data-h="Does">Skims the valley floor six to ten metres up, as fast as your cruise on straights; ducks a steep dive.</td><td data-h="Beat it">Meet it head-on, or catch it where it brakes: hard bends and the bridge.</td></tr>
+            <tr><th scope="row"><a class="row-link" href="assets.html#carrier">Carrier</a></th><td data-h="Light"><span class="beacon" style="--c:#ffffff"></span>white, slow blink</td><td data-h="Does">Large and shielded; launches drones and escorts.</td><td data-h="Beat it">Ram the four engine pods, then the core.</td></tr>
           </tbody>
         </table>
       </div>
       <p class="prose">Hunters also announce themselves by sound: a lock tone that speeds up as a run comes in. The runner&rsquo;s light sits under its belly, so from above you may only see its shape.</p>
+      <div class="btn-row section-end">
+        <a class="btn" href="assets.html#enemies">Field guide: all fourteen enemies</a>
+      </div>
     </div>
   </section>
 
@@ -214,10 +230,10 @@
   <section id="challenges" aria-labelledby="challenges-title">
     <div class="wrap">
       <h2 id="challenges-title">Challenge cards</h2>
-      <p class="prose">Eight short runs, open once you have completed First Light. Each is two or three minutes on a single airframe, starts on the ground like a mission, and has one rule: break it and the card ends at once. Each card has its own bronze, silver and gold, and keeps the headline of your best run.</p>
+      <p class="prose">Eleven short runs, open once you have completed First Light. Each is two or three minutes on a single airframe, starts on the ground like a mission, and has one rule: break it and the card ends at once. Each card has its own bronze, silver and gold, and keeps the headline of your best run.</p>
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cards-cap">
         <table class="stack">
-          <caption id="cards-cap">The eight cards</caption>
+          <caption id="cards-cap">The eleven cards</caption>
           <thead><tr><th scope="col">Card</th><th scope="col">The rule</th><th scope="col">The job</th></tr></thead>
           <tbody>
             <tr><th scope="row">Clean Sweep</th><td data-h="Rule">Every ram must kill.</td><td data-h="Job">Six reinforced scouts, two hits each, come for the village in pairs. Only a boosted ram downs one in a single pass.</td></tr>
@@ -228,8 +244,14 @@
             <tr><th scope="row">Matador</th><td data-h="Rule">Make the hunter miss three times without a scratch.</td><td data-h="Job">A hunter over Lake Marrow that cannot be brought down. Break across its line each time it commits.</td></tr>
             <tr><th scope="row">Pack Hunter</th><td data-h="Rule">Down ten swarmlets from one pack of sixteen.</td><td data-h="Job">The pack crosses the west fields for Kessler; seven through and the card is lost.</td></tr>
             <tr><th scope="row">Dead Stick</th><td data-h="Rule">The battery fails high over the fields: land it on a pad.</td><td data-h="Job">Climb to 90 m at the marker, then glide back to FARM STRIP on a few percent of charge.</td></tr>
+            <tr><th scope="row">Cut the Link</th><td data-h="Rule">Fly through each pair&rsquo;s link before you down either drone.</td><td data-h="Job">Two tether pairs come for Brindle Hollow, one after the other. Cut the beam, then ram both before it returns.</td></tr>
+            <tr><th scope="row">Spot the Decoy</th><td data-h="Rule">Down each bomber before you touch any of its decoys.</td><td data-h="Job">Three bombers for Brindle Hollow, one at a time, each with decoys from another side of the sky. Read the blink before you commit.</td></tr>
+            <tr><th scope="row">Roadblock</th><td data-h="Rule">A runner across Brindle Bridge ends the card.</td><td data-h="Job">Two runners race the valley road for the bridge, one after the other. Get ahead and meet them head-on, or catch them where they brake.</td></tr>
           </tbody>
         </table>
+      </div>
+      <div class="btn-row section-end">
+        <a class="btn btn-play btn-play-sm" href="./play/">Play the cards</a>
       </div>
     </div>
   </section>
@@ -237,12 +259,15 @@
   <section id="longwatch" aria-labelledby="longwatch-title">
     <div class="wrap prose">
       <h2 id="longwatch-title">Long Watch</h2>
-      <p>The endless mode, open from the start: hold Brindle Hollow, Kessler and Relay Hill against wave after wave, with unlimited airframes. Each raid stays over the valley for about a minute, so every raider you down is damage the sites never take, and the crews repair more after a wave you fought hard. The run ends when the village or the power station falls below 35%.</p>
+      <p>The endless mode, open from the start: hold Brindle Hollow, Kessler and Relay Hill against wave after wave, with unlimited airframes. From wave two the raiders arrive in streams a few seconds apart, so each one is its own interception. Each raid stays over the valley for about a minute, so every raider you down is damage the sites never take; the crews repair more after a wave you fought hard, and downing a carrier repairs every standing building by about a third. The run ends when the village or the power station falls below 35%.</p>
       <ul>
-        <li><strong>The first ten waves</strong> are set pieces that bring in one enemy type after another, with a carrier at waves five and ten.</li>
+        <li><strong>The first ten waves</strong> are set pieces that bring in one enemy type after another, with a carrier at waves five and ten. The newest types join here too: tether pairs from wave four, runners in waves six and nine, and decoys alongside the bombers from wave seven.</li>
         <li><strong>The loops.</strong> After wave ten the waves come round again with more drones, sharper skill, a pair of hunters and an armoured raider on top, and new conditions: night for waves 11 to 20, a gale with a jammer riding in every wave for 21 to 30, and from wave 31 a storm at night with elite hunters.</li>
         <li><strong>Your best runs.</strong> The game keeps your five best Long Watch runs in a table, ranked by the wave you reached and then by score, with the time, the kills and the date.</li>
       </ul>
+      <div class="btn-row section-end">
+        <a class="btn" href="assets.html#longwatch">Field guide: Long Watch</a>
+      </div>
     </div>
   </section>
 
@@ -281,6 +306,15 @@
     </div>
   </section>
 
+  <nav class="pager" aria-label="Pages">
+    <div class="wrap">
+      <a class="btn pager-prev" href="index.html" rel="prev"><span class="pager-dir">Previous</span>Home</a>
+      <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+      <a class="btn pager-next" href="assets.html" rel="next"><span class="pager-dir">Next</span>Field guide</a>
+    </div>
+    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
+  </nav>
+
 </main>
 
 <footer class="site-footer">
@@ -301,5 +335,15 @@
     </nav>
   </div>
 </footer>
+<a class="to-top" href="#top">Top</a>
+<script>
+/* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */
+(function () {
+  var b = document.querySelector('.to-top'); if (!b) return;
+  document.documentElement.classList.add('js-top');
+  function u() { b.classList.toggle('show', window.scrollY > 700); }
+  window.addEventListener('scroll', u, { passive: true }); u();
+})();
+</script>
 </body>
 </html>
