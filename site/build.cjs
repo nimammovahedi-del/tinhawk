@@ -3,7 +3,7 @@
 //
 //   node site/build.cjs [outDir]        (default: dist/ in the project root)
 //
-//   dist/                 the site pages: index.html, how-to-play.html, ... , style.css, img/
+//   dist/                 the site pages: index.html, how-to-play.html, ... , 404.html, style.css, img/
 //   dist/play/            the game: index.html, src/, vendor/  (exactly what the game loads at runtime)
 //   dist/brand/           the logo files from brand/ (favicon and header mark), when that folder exists;
 //                         also copied to dist/play/brand/, which the game's index.html loads
@@ -71,5 +71,9 @@ for (const g of GAME) {
   if (!fs.existsSync(src)) { console.error(`build: missing game file ${g}`); process.exit(1); }
   copy(src, path.join(OUT, 'play', g));
 }
+
+// Cloudflare Pages serves 404.html (at the output root) for any unknown path; without it the host answers
+// unknown paths with the home page. It is copied with the rest of site/; make sure it is there.
+if (!fs.existsSync(path.join(OUT, '404.html'))) { console.error('build: site/404.html is missing'); process.exit(1); }
 
 console.log(`build: ${files} files, ${(bytes / 1048576).toFixed(1)} MB -> ${path.relative(ROOT, OUT) || '.'}`);

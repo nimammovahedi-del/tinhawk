@@ -13,7 +13,8 @@ pages also open straight from disk (`file://`), except the game itself, which ne
 | `development.html` | How the game is built and tested |
 | `assets.html` | Field guide: the fourteen enemy types, sites and regions, pads, weather, missions of both packs, Long Watch |
 | `roadmap.html` | In the game now, next on the valley, groundwork, new maps, reaching more players (no dates) |
-| `style.css` | The one shared stylesheet |
+| `404.html` | Not-found page ("signal lost"), served by the host for any unknown path; all its links are root-absolute |
+| `style.css` | The one shared stylesheet: the game's ground-station / goggle OSD look |
 | `img/` | Screenshots from the real game, JPEG (see below) |
 | `build.cjs` | Assembles the deploy folder |
 
@@ -33,6 +34,17 @@ portraits), in a `<figure class="slot">` with `width` and `height` set to the re
 - `img/mission-1.jpg` to `img/mission-14.jpg` 640x360
 
 Keep each file under about 180 KB. A missing file shows as an empty dark box: there is no placeholder.
+
+## Look
+
+`style.css` follows the game's menus and OSD (`src/ui/ui.css`, theme B): near-black panels with off-white
+keylines, mono caps for labels and headings, inverse video with a double-line frame for the primary action,
+an amber double-line focus frame, a "GROUND STATION // PAGE" strip and the drawn wordmark in the header, numbered
+briefing headers, target-card brackets on the enemy pictures and a checklist on the roadmap. Paragraphs stay
+in the system sans at 18 px. Scanlines and grain are drawn over pictures only, never over text; the REC dot,
+title cursor and scanline drift stop under 'prefers-reduced-motion', and 'prefers-contrast: more' turns
+the effects off. The strip and the OSD readouts around the hero are decoration ('aria-hidden'); the
+readouts repeat what the hero screenshot shows (M3 Iron Road, LQ 100, 3.94V, delivery 07:21).
 
 ## Brand and social tags
 
