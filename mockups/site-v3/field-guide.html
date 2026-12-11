@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field guide — Tinhawk (site v3 mockup)</title>
+<link rel="icon" href="../../brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="v3.css">
+<script>if (/accent=amber/.test(location.search)) document.documentElement.classList.add('accent-amber');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="sheet">
+<div class="ruler" aria-hidden="true"><span>SHT 02 / 04</span><span>FIELD GUIDE</span><span>GRID 12</span><span>A — L</span><span>MAP 01 · THE VALLEY</span><span>FPV INTERCEPTOR</span></div>
+<header class="grid top">
+  <a class="brand" href="index.html"><img src="../../brand/tinhawk-wordmark.svg" alt="Tinhawk home" width="188" height="40"></a>
+  <a class="nav-a" href="field-guide.html" aria-current="page">Field guide<span class="n" aria-hidden="true">01</span></a>
+  <a class="nav-a" href="hangar.html">Hangar<span class="n" aria-hidden="true">02</span></a>
+  <a class="nav-a" href="roadmap.html">Roadmap<span class="n" aria-hidden="true">03</span></a>
+  <div class="status"><span class="label">Desktop browser</span><span class="label"><b>First-person</b> · ram, no guns</span></div>
+  <a class="play-cell" href="../../index.html">Play <svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
+</header>
+<main id="main">
+
+<section class="grid" aria-labelledby="fg-h">
+  <div class="page-h s-8">
+    <p class="label"><span class="idx">01</span> &nbsp;Know the raid</p>
+    <h1 id="fg-h" class="h1">Field guide</h1>
+    <div class="filters" role="group" aria-label="Filter enemies">
+      <button class="chip" type="button" data-f="all" aria-pressed="true">All <span class="c">14</span></button>
+      <button class="chip" type="button" data-f="raid" aria-pressed="false">Raiders <span class="c">4</span></button>
+      <button class="chip" type="button" data-f="swarm" aria-pressed="false">Swarms <span class="c">3</span></button>
+      <button class="chip" type="button" data-f="fast" aria-pressed="false">Hunters & runners <span class="c">3</span></button>
+      <button class="chip" type="button" data-f="special" aria-pressed="false">Special <span class="c">2</span></button>
+      <button class="chip" type="button" data-f="boss" aria-pressed="false">Boss <span class="c">2</span></button>
+    </div>
+  </div>
+  <div class="cell dark s-4 big-count" style="flex-direction:column;align-items:stretch">
+    <div class="cell-head"><span class="label">Hostile types</span><span class="tag cut-br">Ram all</span></div>
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px"><span class="num">14</span><span class="label" style="text-align:right">Each has<br><b>its own light</b></span></div>
+  </div>
+</section>
+<ul class="enemies" aria-label="Enemy types">
+    <li data-g="raid"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">SCT</span><img src="../../site/img/enemy-scout.jpg" alt="Scout in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Scout</h3><span class="role">Raider</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i></span><b>108<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i></i><i></i></span><b>1/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ffe000" aria-hidden="true"></span><span>Beacon <b>Yellow · steady</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="raid"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">KMK</span><img src="../../site/img/enemy-kamikaze.jpg" alt="Kamikaze in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Kamikaze</h3><span class="role">Raider</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i></span><b>94<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs hot" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span><b>3/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ff0000" aria-hidden="true"></span><span>Beacon <b>Red · fast strobe</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="raid"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">BMB</span><img src="../../site/img/enemy-bomber.jpg" alt="Bomber in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Bomber</h3><span class="role">Bomber</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>50<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span><b>2</b></div>
+          <div class="meter"><span>Threat</span><span class="segs hot" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span><b>3/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ff9000" aria-hidden="true"></span><span>Beacon <b>Orange pair · slow</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="raid"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">ARM</span><img src="../../site/img/enemy-heavy.jpg" alt="Armoured raider in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Armoured raider</h3><span class="role">Armour</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>58<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span><b>3</b></div>
+          <div class="meter"><span>Threat</span><span class="segs hot" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span><b>3/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ff4000" aria-hidden="true"></span><span>Beacon <b>Red-orange · slow pulse</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="swarm"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">SPL</span><img src="../../site/img/enemy-splitter.jpg" alt="Splitter in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Splitter</h3><span class="role">Swarm</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>72<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span><b>2</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><b>2/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#20ff40" aria-hidden="true"></span><span>Beacon <b>Green · double</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="swarm"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">SWM</span><img src="../../site/img/enemy-swarmlet.jpg" alt="Swarmlet in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Swarmlet</h3><span class="role">Swarm</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></span><b>86<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i></i><i></i></span><b>1/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#60ff90" aria-hidden="true"></span><span>Beacon <b>Mint · steady</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="swarm"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">TTH</span><img src="../../site/img/enemy-tether.jpg" alt="Tether pair in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Tether pair</h3><span class="role">Shield</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></span><b>79<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><b>2/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot alt" style="--b:#00e8ff" aria-hidden="true"></span><span>Beacon <b>Cyan / white · alternating</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="fast"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">HNT</span><img src="../../site/img/enemy-hunter.jpg" alt="Hunter in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Hunter</h3><span class="role">Hunter</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><b>166<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs hot" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span><b>3/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ff10d0" aria-hidden="true"></span><span>Beacon <b>Magenta · double</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="fast"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">CUR</span><img src="../../site/img/enemy-courier.jpg" alt="Courier in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Courier</h3><span class="role">Runner</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><b>137<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs hot" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span><b>3/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#1a6bff" aria-hidden="true"></span><span>Beacon <b>Blue · steady</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="fast"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">RUN</span><img src="../../site/img/enemy-runner.jpg" alt="Runner in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Runner</h3><span class="role">Runner</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span><b>137<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><b>2/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#b4ff00" aria-hidden="true"></span><span>Beacon <b>Lime · triple, belly</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="special"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">JAM</span><img src="../../site/img/enemy-jammer.jpg" alt="Jammer in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Jammer</h3><span class="role">Support</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>65<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span><b>2</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><b>2/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#a020ff" aria-hidden="true"></span><span>Beacon <b>Violet · pulse</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="special"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">DCY</span><img src="../../site/img/enemy-decoy.jpg" alt="Decoy in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Decoy</h3><span class="role">Decoy</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>41<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span><b>1</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i></i><i></i></span><b>1/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ff9000" aria-hidden="true"></span><span>Beacon <b>Orange pair · quick blink</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="boss"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">BOSS</span><img src="../../site/img/enemy-carrier.jpg" alt="Carrier in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Carrier</h3><span class="role">Boss</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>29<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span><b>4</b></div>
+          <div class="meter"><span>Threat</span><span class="segs hot" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i></span><b>3/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ffffff" aria-hidden="true"></span><span>Beacon <b>White · slow</b></span></p>
+      </div>
+    </article></li>
+    <li data-g="boss"><article class="foe cut-br">
+      <div class="photo"><span class="tab cut-br">POD</span><img src="../../site/img/enemy-carrierpod.jpg" alt="Engine pod in flight" width="640" height="360" loading="lazy"></div>
+      <div class="in">
+        <div class="nm"><h3 class="h3">Engine pod</h3><span class="role">Boss</span></div>
+        <div class="meters">
+          <div class="meter"><span>Speed</span><span class="segs" style="--n:10" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>29<span class="sr"> km/h</span></b></div>
+          <div class="meter"><span>Hits</span><span class="segs" style="--n:4" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span><b>2</b></div>
+          <div class="meter"><span>Threat</span><span class="segs" style="--n:3" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><b>2/3</b></div>
+        </div>
+        <p class="beacon"><span class="dot" style="--b:#ff9000" aria-hidden="true"></span><span>Beacon <b>Orange · steady</b></span></p>
+      </div>
+    </article></li>
+</ul>
+<script>
+document.querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+  const f = b.dataset.f;
+  document.querySelectorAll('.enemies > li').forEach(li => { li.hidden = f !== 'all' && li.dataset.g !== f; });
+}));
+</script>
+</main>
+<footer class="foot on-accent">
+  <div class="fg">
+    <div class="giant s-6"><svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+  <g fill="currentColor" style="stroke:var(--accent)" stroke-width="1.1" stroke-linejoin="miter">
+  <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
+  <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
+  <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
+  <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/></g>
+  <g style="fill:var(--accent)"><polygon points="38,16 42,12 46,16 42,19"/>
+  <polygon points="35,21 40,21 35,37 30,34"/>
+  <circle cx="17" cy="48" r="2.8"/></g></svg></div>
+    <div class="cell cta s-6">
+      <div class="stack">
+        <p class="label">Ready on the pad</p>
+        <h2 class="h2">Launch.<br>Hunt.<br>Ram.</h2>
+        <a class="btn cut-br" href="../../index.html"><span>Play in browser</span><span class="sq"><svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></span></a>
+      </div>
+      <nav aria-label="Footer">
+        <a href="index.html">Home <span class="n">00</span></a>
+        <a href="field-guide.html">Field guide <span class="n">01</span></a>
+        <a href="hangar.html">Hangar <span class="n">02</span></a>
+        <a href="roadmap.html">Roadmap <span class="n">03</span></a>
+      </nav>
+    </div>
+  </div>
+  <div class="legal"><span>An original browser game. The valley and its raiders are fictional.</span><span>3D by Three.js (MIT)</span></div>
+</footer>
+</div>
+</body>
+</html>

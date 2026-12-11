@@ -97,6 +97,9 @@ export function createObstacles(game, plan) {
         case 'freighter': footprint('ship', d.x, d.z, d.rotY, d.len, d.beam, y - d.draft, y + d.free + 1); { const c = Math.cos(d.rotY), s = Math.sin(d.rotY), lx = -d.len * 0.36; footprint('ship', d.x + lx * c, d.z - lx * s, d.rotY, 14, d.beam * 0.8, y, y + d.free + 15); add('mast', d.x + (-d.len * 0.4) * c, d.z - (-d.len * 0.4) * s, 1.6, y, y + d.free + 22); } break;
         case 'trawler': footprint('boat', d.x, d.z, d.rotY, d.len, d.len * 0.34, y - 1.5, y + 3.2); add('mast', d.x, d.z, 0.6, y, y + d.len * 0.62); break;
         case 'quayWall': { const [ax, az] = d.a, [bx, bz] = d.b; run('wall', ax, az, bx, bz, 1.0, d.bottom - 1, d.top + 0.9, false, null, 1.2); break; }
+        case 'ruin': add('ruin', d.x, d.z, d.r + (d.intact ? 0.9 : 0.4), y - 1, y + d.h * (d.intact ? 1.3 : 0.85)); break;
+        case 'pierLight': add('mast', d.x, d.z, d.r + 0.3, y - 1, y + d.h + 4.4); break;
+        case 'buoy': add('buoy', d.x, d.z, 1.4, y - 1.5, y + 3.6); break;
         case 'seaArch': {       // the rock bridge over the gap; the passage under it stays open
           const [ax, az] = d.a, [bx, bz] = d.b;
           run('rock', ax, az, bx, bz, d.w / 2, t => [d.under * Math.pow(Math.sin(Math.PI * t), 0.35), d.top + 2], false, null, 3);

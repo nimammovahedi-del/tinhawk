@@ -104,8 +104,12 @@ Extra named routes go in `routeData.extra` (`{ name: [[x, z] | [x, z, y], ...] }
 Everything in `plan.decor` is merged into a handful of meshes by `scenery.js` (one draw call for all of them)
 and gets collision in `obstacles.js`. Kinds added for the coast: `crane` (`span, h, boom, back, rail`),
 `freighter` (`len, beam, draft, free`), `trawler` (`len, tint`), `quayWall` (`a, b, top, bottom`, world
-coordinates), `seaArch` (`a, b, w, under, top`, world coordinates). `container` takes `tier` (stack level)
-for its collision height. Targets: `lighthouse` (`dims: { r, h }`) in `props.js`, with a lamp that flashes
+coordinates), `seaArch` (`a, b, w, under, top`, world coordinates), `ruin` (`r, h, intact`: a broken stone tower, or with `intact` a town clock tower), `sheep`,
+`buoy` (`tint` 0 red can / 1 green cone, floats at the water level), `pierLight` (`r, h`). `container` takes
+`tier` (stack level) for its collision height and `plain` (door end only, no ribs) for big cheap yards.
+`plan.boatLoops` (closed `[[x, z], ...]` loops on open water) gets small boats under way (life.js). The sea
+plane marks open water with `aFlow.z = -1` (basin `-0.6`): the water shader adds a swell and breaking crest
+lines only there, and `aEdge.y` carries the surf band along the shore and round the breakwater. Targets: `lighthouse` (`dims: { r, h }`) in `props.js`, with a lamp that flashes
 every 6 s and a rotating beam pair at night or in fog.
 
 ## Adding a map

@@ -320,7 +320,8 @@ export function createScenery(game, theme, mat, plan) {
       container(d, s) {
         const col = tints[d.tint % tints.length], y = 1.3 + (d.lift || 0);
         s.add(box(6.06, 2.59, 2.44), col, 0, y, 0, 0, 0, 0, aoY(2.59, 0.8));
-        for (let k = 0; k < 9; k++) s.add(box(0.1, 2.4, 2.5), mixHex(col, '#000000', 0.22), -2.7 + k * 0.675, y, 0);
+        if (d.plain) s.add(box(0.12, 2.5, 2.5), mixHex(col, '#000000', 0.3), 3.0, y, 0);       // yard boxes: just the door end (cheap)
+        else for (let k = 0; k < 9; k++) s.add(box(0.1, 2.4, 2.5), mixHex(col, '#000000', 0.22), -2.7 + k * 0.675, y, 0);
       },
       baleStack(d, s) {
         const col = mixHex(theme.fields[0], theme.fields[2], 0.4);
@@ -513,6 +514,40 @@ export function createScenery(game, theme, mat, plan) {
         beam(s, [-L * 0.38, fy + 1.5, -B * 0.35], [-L * 0.34, fy + 6, 0], 0.1, darkMetal); beam(s, [-L * 0.38, fy + 1.5, B * 0.35], [-L * 0.34, fy + 6, 0], 0.1, darkMetal);
         s.add(cyl(0.6, 0.6, B * 0.6, 8).rotateX(HALF_PI), mixHex('#2a6a5a', theme.metal, 0.3), -L * 0.3, fy + 2.2, 0);   // net drum
         g.add(new THREE.PlaneGeometry(0.5, 0.5), '#ffffff', L * 0.12, fy + 3.3, B * 0.36, 0, 0, 0);
+      },
+      ruin(d, s) {          // a round stone tower on a knoll: broken-topped ruin, or (intact) a town clock tower with a slate cap
+        const stone = mixHex(theme.rock, theme.walls[0], 0.35), n = flat ? 8 : 12, H = d.h, r = d.r;
+        s.add(cyl(r * 0.92, r, H * 0.6, n), stone, 0, H * 0.3, 0, 0, 0, 0, aoY(H, 0.7));
+        if (d.intact) {
+          s.add(box(r * 1.7, H * 0.45, r * 1.7), stone, 0, H * 0.6 + H * 0.2, 0);
+          s.add(box(r * 1.9, 0.5, r * 1.9), mixHex(stone, theme.white, 0.3), 0, H * 1.02, 0);
+          for (const [x, z, ry] of [[0, r * 0.86, 0], [r * 0.86, 0, HALF_PI]]) s.add(new THREE.CircleGeometry(1.1, 12), theme.white, x, H * 0.88, z, 0, ry, 0);
+          s.add(new THREE.ConeGeometry(r * 1.45, H * 0.28, 4).rotateY(Math.PI / 4), mixHex(theme.roofs[1 % theme.roofs.length], '#202428', 0.4), 0, H * 1.02 + H * 0.14, 0);
+          s.add(box(1.3, 2.4, 0.2), '#1a1a1a', 0, 1.2, r * 0.95);
+        } else {
+          for (let k = 0; k < 7; k++) { const a = k / 7 * 6.2832, hh = H * (0.12 + 0.3 * hash2(k, 7)); s.add(box(r * 0.8, hh, 0.9), stone, Math.cos(a) * r * 0.82, H * 0.6 + hh / 2, Math.sin(a) * r * 0.82, 0, -a + HALF_PI, 0); }
+          for (const y of [H * 0.25, H * 0.48]) s.add(box(0.9, 1.4, 0.3), '#151515', 0, y, r * 0.95);
+          s.add(new THREE.IcosahedronGeometry(1.4, 0), stone, r + 1.2, 0.5, 1.4);
+        }
+      },
+      sheep(d, s, g, r2) {
+        const wool = mixHex(theme.white, theme.rock, 0.25 + r2() * 0.15);
+        s.add(box(1.2, 0.62, 0.7), wool, 0, 0.72, 0); s.add(box(0.36, 0.34, 0.3), '#2a2624', 0.72, 0.86, 0);
+        for (const [x, z] of [[-0.4, -0.22], [-0.4, 0.22], [0.4, -0.22], [0.4, 0.22]]) s.add(box(0.12, 0.42, 0.12), '#2a2624', x, 0.21, z);
+      },
+      buoy(d, s, g) {       // channel buoy: a can (port) or cone (starboard) on a float, a light on top
+        const col = d.tint ? mixHex('#2f7a3a', theme.metal, 0.2) : mixHex('#b8302a', theme.metal, 0.2), fy = WATER - d.y - 0.15;
+        s.add(cyl(1.2, 1.4, 1.2, 8), col, 0, fy + 0.4, 0);
+        s.add(box(0.2, 2.2, 0.2), darkMetal, 0, fy + 2.0, 0);
+        if (d.tint) s.add(new THREE.ConeGeometry(0.7, 1.2, 8), col, 0, fy + 2.9, 0); else s.add(cyl(0.55, 0.55, 1.1, 8), col, 0, fy + 2.9, 0);
+      },
+      pierLight(d, s) {     // the light tower on the breakwater head: white, a red gallery and lantern
+        const n = flat ? 8 : 12;
+        s.add(cyl(d.r + 1.2, d.r + 1.4, 1.2, n), theme.concrete, 0, 0.6, 0);
+        s.add(cyl(d.r * 0.75, d.r, d.h, n), theme.white, 0, d.h / 2 + 1.2, 0, 0, 0, 0, aoY(d.h, 0.8));
+        s.add(cyl(d.r + 0.4, d.r + 0.2, 0.4, n), mixHex('#b8302a', theme.metal, 0.15), 0, d.h + 1.4, 0);
+        s.add(cyl(0.9, 0.9, 1.6, n), '#1b2228', 0, d.h + 2.4, 0);
+        s.add(new THREE.ConeGeometry(1.2, 1.0, n), mixHex('#b8302a', theme.metal, 0.15), 0, d.h + 3.7, 0);
       },
       lightTower(d, s) {
         s.add(cyl(0.22, 0.35, d.h, 6), darkMetal, 0, d.h / 2, 0); s.add(box(2.4, 0.2, 2.4), darkMetal, 0, d.h, 0);

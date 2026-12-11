@@ -1022,7 +1022,7 @@ export function createProps(game, theme, mat) {
       windowAt(b, G, 0.6, { ry: 0, cx: 0, cz: r + 5.4 }, -1.8, 2.6, 1.0, 1.0, darkMetal);
       G.beacon.add(new THREE.IcosahedronGeometry(0.3, 0), '#ffffff', 0, top + 8.1, 0);
       register(t, b, G.parts(), { squash: 0.15 });
-      const v = visuals.get(t.id), lamp = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), lighthouseLampMat);
+      const v = visuals.get(t.id), lamp = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5, 1), lighthouseLampMat);
       lamp.position.set(0, top + 2.4, 0); lamp.userData.noShadow = true; v.group.add(lamp);
       const beams = new THREE.Group(); beams.position.set(0, top + 2.4, 0);
       for (const s of [0, Math.PI]) { const m = new THREE.Mesh(lighthouseBeamGeo, lighthouseBeamMat); m.rotation.y = s; m.userData.noShadow = true; m.renderOrder = 3; beams.add(m); }
@@ -1161,13 +1161,13 @@ export function createProps(game, theme, mat) {
     padMat.color.copy(padBase).multiplyScalar(theme.detail ? 0.55 - 0.3 * night : 0.85 - 0.35 * night);
     const blink = (Math.sin(time * 3.2) > 0.2) ? 1 : 0.25;
     if (lighthouses.length) {      // one white flash every 6 s; the beams sweep at night and in fog
-      const fog = 1 - (game.world?.weather?.vis ?? 1), on = night > 0.25 || fog > 0.25;
+      const fog = 1 - (game.world?.weather?.vis ?? 1), on = night > 0.25 || fog > 0.05;
       for (const L of lighthouses) {
         const alive = L.v.state !== 'destroyed', ph = ((time + L.ph) % 6) / 6, flash = Math.exp(-Math.pow((ph - 0.5) * 9, 2));
         L.lamp.visible = alive; L.lamp.scale.setScalar(0.6 + flash * 0.9);
         L.beams.visible = alive && on; L.beams.rotation.y = -(time + L.ph) / 6 * TAU;
       }
-      lighthouseLampMat.color.setRGB(1, 0.96, 0.85).multiplyScalar(0.35 + 0.65 * Math.max(night, 0.4));
+      lighthouseLampMat.color.setRGB(1, 0.96, 0.85).multiplyScalar(0.6 + 0.6 * Math.max(night, 0.6));
     }
     beaconMat.color.setRGB(1 * blink, 0.19 * blink, 0.19 * blink);
     for (const v of visuals.values()) {

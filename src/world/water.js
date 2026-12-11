@@ -80,6 +80,15 @@ void main() {
   float amp = (0.55 + 0.45 * sp) * (1.0 - glass * 0.9);
   vec2 slope = vec2(dx, dz) * amp + (g1 * 0.6 + g2 * 0.4) * chop * (1.0 - glass * 0.9);
   if (uRain > 0.01) slope += rainRings(p, uTime) * 0.9 * uRain * fine;
+  // open sea (flow.z < 0): long swell rolling in from the south-west, brighter crests, breaking lines near the shore
+  float swellCrest = 0.0;
+  if (vFlow.z < -0.8) {
+    vec2 sd = normalize(vec2(-0.45, -0.89));
+    float ph = dot(p, sd) * 0.055 + uTime * 0.75 + vn(p * 0.0035) * 7.0;
+    float damp = 0.35 + 0.65 * smoothstep(0.0, 80.0, shore);
+    slope += sd * cos(ph) * 0.09 * damp;
+    swellCrest = smoothstep(0.94, 1.0, sin(ph)) * (0.12 + 0.5 * (1.0 - smoothstep(10.0, 90.0, shore)));
+  }
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec3 V = normalize(cameraPosition - vW);
   float ndv = max(dot(n, V), 0.0);
@@ -122,6 +131,7 @@ void main() {
   foam += (1.0 - smoothstep(0.0, 0.45, abs(shore - 0.35))) * (0.35 + 0.4 * vn(p * 2.0 + uTime * 0.3));
   foam += streak * sp * 0.08 * vFlow.z * smoothstep(3.0, 10.0, shore);
   foam += vEdge.y * smoothstep(0.3, 0.75, vn(p * 0.7 - fd * uTime * 2.2));
+  foam += swellCrest * smoothstep(0.4, 0.75, vn(p * 0.3 + uTime * 0.1)) * 0.6;
   for (int k = 0; k < 2; k++) {
     vec2 pd = p - (k == 0 ? uPiers.xy : uPiers.zw);
     float al = dot(pd, fd), ac = abs(dot(pd, vec2(-fd.y, fd.x)));
@@ -221,12 +231,16 @@ export function createWater(game, theme, plan) {
 
   // ---------- open sea (coast map): one big plane, finest near the coast, out to the horizon ----------
   if (MAP.water?.sea) {
+    const F = MAP.features;
     const E = MAP.water.sea.extent || 9000, N = 150, pos = [], flow = [], edge = [], idx = [], ys = WATER_LEVEL - 0.02;
     const at = u => E * u * (0.12 + 0.88 * u * u);
     const land = new Uint8Array((N + 1) * (N + 1));
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = at(i / N * 2 - 1), z = at(j / N * 2 - 1), e = seaIn ? Math.max(-600, seaIn(x, z)) : -600;
-      pos.push(x, ys, z); flow.push(0, 0, 0); edge.push(e, 0);
+      // surf: a foam band along the shore and round the breakwater (aEdge.y), fading out over ~25 m
+      const md = F?.moleDist ? Math.min(F.moleDist(x, z) - F.MOLE_HALF - 3, Math.hypot(x - F.MOLE[3][0], z - F.MOLE[3][1]) - F.MOLE_HEAD - 3) : 1e9;
+      const dShore = Math.min(-e, Math.max(0, md)), inBasin = F?.basinSd && F.basinSd(x, z) < 0;
+      pos.push(x, ys, z); flow.push(0, 0, inBasin ? -0.6 : -1); edge.push(e, inBasin ? 0 : 0.5 * Math.exp(-Math.max(0, dShore) / 8));
       land[j * (N + 1) + i] = Math.abs(x) < 2150 && Math.abs(z) < 2150 && heightAt(x, z) > WATER_LEVEL + 3 ? 1 : 0;
     }
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {

@@ -49,6 +49,8 @@ const LAKE = { x: 9000, z: 9000, rx: 10, rz: 10 };
 const GORGE = catmull([[-330, -130], [-400, -260], [-470, -400], [-560, -540], [-680, -690], [-820, -850], [-980, -1010], [-1150, -1180], [-1350, -1380], [-1550, -1570]]);
 const GORGE_HALF = 24;
 const POST = { x: -420, z: -520, y: 96, r: 28 };
+/** A stone quarry: a stepped bowl in the moor north-east of the town (a landmark from the harbour). */
+const QUARRY = { x: 260, z: -330, r: 60, floor: 30 };
 /** Harbour basin (rounded box), quays at +4.2 m, floor at -9 m. */
 const BASIN = { x0: -65, x1: 265, z0: 115, z1: 330, r: 26 };
 /** Breakwater crest line, root to head. */
@@ -123,16 +125,20 @@ function naturalHeight(x, z) {
   // the Wyke: a ravine cut through a ridge of moor
   const g = polyDist(GORGE, x, z, _r), gd = g.d, gs = g.s;
   if (gd < 380) {
-    const along = smoothstep(0, 220, gs) * smoothstep(-60, 180, d - 200);
-    const lump = 0.7 + 0.6 * fbm(x * 0.006 + 13, z * 0.006 + 2);
-    h += 110 * along * lump * smoothstep(360, 90, gd);
+    // a long ridge rising gently from the town end (no cones), with a broken, craggy crest line
+    const along = smoothstep(-200, 420, gs) * smoothstep(-120, 260, d - 150);
+    const lump = 0.75 + 0.5 * fbm(x * 0.004 + 13, z * 0.004 + 2) + 0.12 * fbm(x * 0.03 + 3, z * 0.03 + 9, 2);
+    h += 58 * along * lump * smoothstep(400, 120, gd);
     if (gd < 120) {
-      const floor = gorgeFloorAt(gs), w = Math.max(0, gd - GORGE_HALF) / 55;
-      const wall = floor + 160 * Math.pow(w, 1.55) + (gd > GORGE_HALF ? 3 * fbm(x * 0.03, z * 0.03 + 8, 2) : 0);
+      const floor = gorgeFloorAt(gs), w = Math.max(0, gd - GORGE_HALF) / 95;
+      const wall = floor + 95 * Math.pow(w, 1.4) + (gd > GORGE_HALF ? 3 * fbm(x * 0.03, z * 0.03 + 8, 2) : 0);
       const fade = 1 - smoothstep(1900, 2150, r);
       h = h + (Math.min(h, wall) - h) * fade * smoothstep(-40, 60, gs);
     }
   }
+  // the quarry: a stepped bowl cut into the moor east of the Wyke road
+  const dq = Math.hypot((x - QUARRY.x) / 1.3, z - QUARRY.z);
+  if (dq < QUARRY.r + 30) { const qy = QUARRY.floor + Math.max(0, Math.floor((dq - QUARRY.r * 0.55) / 9)) * 4.5; h = h + (Math.min(h, qy) - h) * smoothstep(QUARRY.r + 30, QUARRY.r, dq); }
   // flat top for the moor post
   const dPost = Math.hypot(x - POST.x, z - POST.z);
   if (dPost < 120) { const k2 = smoothstep(105, POST.r, dPost); h = h * (1 - k2) + POST.y * k2; }
@@ -209,7 +215,7 @@ function targets(make, rng, heightAt) {
   T('plant-stack-1', 'stack', 'Boiler stack', 466, 108, 4, 46, 130, 1.2, {});
   // ---- Corran Head: the lighthouse, the relay mast and the keeper's cottage
   out.push(make('relay-mast', 'relay', 'mast', 'Relay mast', R.x - 18, R.z - 40, 6, 52, 180, 2.5, {}));
-  out.push(make('relay-light', 'relay', 'lighthouse', 'Corran Light', R.x + 2, R.z + 92, 6, 31, 200, 2.2, { r: 4.2, h: 27 }));
+  out.push(make('relay-light', 'relay', 'lighthouse', 'Corran Light', R.x + 2, R.z + 92, 6, 31, 200, 2.2, { r: 4.6, h: 34 }));
   out.push(make('relay-hut', 'relay', 'hut', "Keeper's cottage", R.x + 20, R.z + 12, 6, 5, 60, 0.6, { w: 9, h: 5, d: 6, rotY: 0.1 }));
   return out;
 }
@@ -235,7 +241,7 @@ export default {
   layout: LAYOUT,
   terrain: { waterLevel: WATER_LEVEL, river: RIVER, riverHalf: RIVER_HALF, riverHalfAt, lake: LAKE, lakeField, gorge: GORGE, gorgeHalf: GORGE_HALF, gorgeFloorAt, post: POST, rawHeight },
   // feature data the coast builder and the tests read
-  features: { STREETS, shoreZ, inlandAt, basinSd, moleDist, BASIN, MOLE, MOLE_HALF, MOLE_HEAD, MOLE_Y, APRONS, STACK, ARCH, HEAD, lowBand },
+  features: { QUARRY, STREETS, shoreZ, inlandAt, basinSd, moleDist, BASIN, MOLE, MOLE_HALF, MOLE_HEAD, MOLE_Y, APRONS, STACK, ARCH, HEAD, lowBand },
   water: { river: true, lake: false, sea: { level: WATER_LEVEL, extent: 9000 } },
   roles: { village: 'harbour town', plant: 'freight terminal and tank farm', relay: 'lighthouse headland' },
   routes: {
@@ -253,7 +259,7 @@ export default {
   // ground texture overlays: shore/beach band and the Wyke's scree floor ([x0, z0, x1, z1, metres per pixel]); paved aprons
   groundMap: { waterBox: [-1500, -420, 1500, 1300, 2], gorgeBox: [-1620, -1620, -300, -100], aprons: [APRONS[0].slice(0, 4)] },
   // bird flocks [x, z, height above ground, radius]: gulls over the harbour, the cliffs and the headland
-  flocks: [[100, 210, 22, 80], [-380, 330, 45, 110], [-620, 640, 40, 70], [320, -520, 60, 120]],
+  flocks: [[100, 210, 22, 80], [-380, 330, 45, 110], [-620, 640, 40, 70], [320, -520, 60, 120], [80, 430, 18, 60], [520, 380, 25, 90]],
   dressing: { trees: { conifer: 0.15, broadleaf: 0.85, windBent: true }, fields: 'moor pasture', forest: false, clutter: 'coastal scrub' },
   createPlan: buildCoastPlan,
   targets, extraTargets,

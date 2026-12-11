@@ -88,14 +88,19 @@ export function createLife(game, theme, plan, mat) {
     const path = polyPath(pts);
     movers.push({ kind: 'tractor', path, s: rng() * path.len, dir: 1, speed: 2.6, off: 0, hint: { i: 0 }, tint: 0, x: 0, y: 0, z: 0, yaw: 0, wait: 0, loop: true });
   }
-  const kinds = { car: carGeo, lorry: lorryGeo, tractor: tractorGeo }, inst = {};
+  // boats under way on slow loops (maps with open water: plan.boatLoops); white hull, wheelhouse, a wake streak
+  const boatGeo = painted([[box(9, 1.3, 3), '#ffffff', 0, 0.4, 0], [new THREE.ConeGeometry(1.5, 2.6, 6).rotateZ(-HALF_PI), '#ffffff', 5.8, 0.45, 0],
+    [box(3, 2, 2.2), mixHex(theme.white, theme.metal, 0.3), 0.8, 2, 0], [box(3.1, 0.6, 2.3), glass, 0.8, 2.5, 0], [box(0.15, 3, 0.15), '#202020', -0.5, 3.8, 0],
+    [box(7, 0.05, 2.4), mixHex(theme.white, '#a8c0c8', 0.3), -7.5, -0.05, 0], [box(5, 0.05, 4.6), mixHex(theme.white, '#a8c0c8', 0.5), -13, -0.08, 0]]);
+  for (const pts of plan.boatLoops || []) { const path = polyPath(pts); for (let k = 0; k < (path.len > 1500 ? 2 : 1); k++) movers.push({ kind: 'boat', path, s: rng() * path.len, dir: 1, speed: 3.5 + rng() * 2, off: 0, hint: { i: 0 }, tint: Math.floor(rng() * 6), x: 0, y: 0, z: 0, yaw: 0, wait: 0, loop: true, boat: true }); }
+  const kinds = { car: carGeo, lorry: lorryGeo, tractor: tractorGeo, boat: boatGeo }, inst = {};
   for (const k of Object.keys(kinds)) {
     const list = movers.filter(m => m.kind === k); if (!list.length) continue;
     const im = new THREE.InstancedMesh(kinds[k], vcMat, list.length); im.frustumCulled = false; im.name = 'traffic-' + k;
     list.forEach((m, i) => { m.inst = im; m.idx = i; im.setColorAt(i, k === 'tractor' ? _c.setRGB(1, 1, 1) : _c.copy(paints[m.tint]).multiplyScalar(k === 'lorry' ? 1.4 : 1)); });
     im.castShadow = true; im.receiveShadow = true; group.add(im); inst[k] = im;
   }
-  const road = movers.filter(m => m.kind !== 'tractor');
+  const road = movers.filter(m => m.kind !== 'tractor' && !m.boat);
   const lamps = new THREE.InstancedMesh(lampGeo, lightsMat, Math.max(1, road.length)); lamps.frustumCulled = false; lamps.name = 'traffic-lights'; group.add(lamps);
   const pools = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, road.length)); pools.frustumCulled = false; pools.name = 'traffic-pools'; pools.userData.noShadow = true; group.add(pools);
 
@@ -151,7 +156,7 @@ export function createLife(game, theme, plan, mat) {
       sample(m.path, m.s, out, m.hint);
       const dx = out[2] * (m.loop ? 1 : m.dir), dz = out[3] * (m.loop ? 1 : m.dir);
       const x = out[0] - dz * m.off, z = out[1] + dx * m.off;
-      let y = plan.roadY(x, z);
+      let y = m.boat ? (plan.water?.level ?? 0) + Math.sin(time * 1.1 + m.idx) * 0.12 : plan.roadY(x, z);
       // a destroyed bridge span: turn back before the gap
       if (y > heightAt(x, z) + 0.5 && W?.extraTargets) {
         for (const t of W.extraTargets) if (t.kind === 'bridge' && !t.alive && Math.hypot(t.pos.x - x - dx * 10, t.pos.z - z - dz * 10) < 26) { m.dir = -m.dir; break; }
@@ -159,7 +164,7 @@ export function createLife(game, theme, plan, mat) {
       m.x = x; m.y = y; m.z = z; m.yaw = Math.atan2(-dz, dx);
       _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(0, m.yaw, 0, 'YXZ')), _s.set(1, 1, 1));
       m.inst.setMatrixAt(m.idx, _m);
-      if (m.kind !== 'tractor') {
+      if (m.kind !== 'tractor' && !m.boat) {
         const k = m.kind === 'lorry' ? 1.8 : 1;
         _m.compose(_p.set(x, y + (k > 1 ? 0.4 : 0), z), _q, _s.set(k, k > 1 ? 1.3 : 1, k > 1 ? 1.3 : 1)); lamps.setMatrixAt(li, _m);
         // headlight pools fade out (shrink) with distance from the camera: gone by 160 m

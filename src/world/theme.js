@@ -53,7 +53,7 @@ export const CONDITIONS = {
   night:    { moods: ['night'], rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
   stormnight: { moods: ['night'], rain: 0.9, lightning: 1, gust: 0.9, wind: 12, vis: 0.8 },
   // sea fog rolling in off the water (the coast map's default): a short grey horizon, a steady onshore breeze
-  seafog:   { moods: ['haze', 'overcast', 'day'], rain: 0, lightning: 0, gust: 0.25, wind: 6, vis: 0.62 },
+  seafog:   { moods: ['overcast', 'day'], rain: 0, lightning: 0, gust: 0.25, wind: 6, vis: 1 },
 };
 const MOODS_TOON = [
   { id: 'day', name: 'Sunny', sky: ['#2386e8', '#62b6f6', '#c4ecff', '#a4dcff'], sun: '#ffffff', sunDir: [-0.45, 0.75, 0.2], sunDisc: 0,
