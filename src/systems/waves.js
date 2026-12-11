@@ -21,7 +21,9 @@ const T = registerTuning('waves', {
                           // scaled by the share of that wave's enemies the pilot destroyed
   kamikazeSite: 0.8,      // dive-drone damage to sites in Long Watch (defense.sourceScale)
   milestoneEvery: 3,      // a wave:milestone (and a radio call) every this many waves held
-  carrierSlow: 2.5,       // carrier launch intervals x this in the first loop (0.5 less each loop, at least 1)
+  raidTime: 55,           // s a site raider stays over the valley before it turns for home (heavies and bombers 1.6x)
+  siteScale: 1.7,         // Long Watch damage scale on the sites (defense.damageScale from wave 1): few raiders, each worth stopping
+  carrierSlow: 4,         // carrier launch intervals x this in the first loop (0.5 less each loop, at least 1)
 }, {
   firstCountdown: { min: 0, max: 30, step: 0.5 },
   breather: { min: 1, max: 60, step: 0.5 },
@@ -33,11 +35,16 @@ const T = registerTuning('waves', {
   clearRepair: { min: 0, max: 0.5, step: 0.01 },
   kamikazeSite: { min: 0, max: 1, step: 0.05 },
   milestoneEvery: { min: 1, max: 10, step: 1 },
+  raidTime: { min: 10, max: 300, step: 5 },
+  siteScale: { min: 0.1, max: 3, step: 0.05 },
   carrierSlow: { min: 1, max: 5, step: 0.1 },
 });
 
 // Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees), interval? (s between members),
 //          skill? (0..1, passed to the enemy) }
+// Raiders go for the sites, each on its own approach sector (an interceptable corridor); hunters go for the
+// pilot. Raids are timed (raidTime): a raider that is not stopped does its damage for about a minute and
+// leaves, so damage is exactly what the pilot fails to stop. Few raiders per wave, each worth stopping.
 export const WAVES = [
   { name: 'First Contact', groups: [
     { type: 'scout', count: 3, delay: 0, spread: 40, sector: 'N' },
@@ -48,52 +55,51 @@ export const WAVES = [
   ] },
   { name: 'Heavy Lift', groups: [
     { type: 'bomber', count: 1, delay: 0, spread: 0, sector: 'W' },
-    { type: 'scout', count: 3, delay: 3, spread: 40, sector: 'W' },
+    { type: 'scout', count: 2, delay: 3, spread: 40, sector: 'W' },
   ] },
   { name: 'Split Decision', groups: [
-    { type: 'splitter', count: 2, delay: 0, spread: 60, sector: 'S' },
-    { type: 'swarmlet', count: 6, delay: 6, spread: 50, sector: 'SE' },
-    { type: 'swarmlet', count: 5, delay: 16, spread: 50, sector: 'SW' },
+    { type: 'splitter', count: 2, delay: 0, spread: 60, sector: 'S', interval: 6 },
+    { type: 'swarmlet', count: 4, delay: 8, spread: 50, sector: 'SE' },
   ] },
   { name: 'Carrier Inbound', groups: [
     { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'N' },
-    { type: 'scout', count: 4, delay: 5, spread: 50, sector: 'NW' },
-    { type: 'kamikaze', count: 2, delay: 20, spread: 60, sector: 'NE' },
+    { type: 'scout', count: 2, delay: 5, spread: 50, sector: 'NW' },
+    { type: 'kamikaze', count: 2, delay: 20, spread: 60, sector: 'NE', interval: 4 },
   ] },
   { name: 'Pincer', groups: [
-    { type: 'scout', count: 4, delay: 0, spread: 50, sector: 'N' },
-    { type: 'kamikaze', count: 3, delay: 5, spread: 60, sector: 'S' },
-    { type: 'splitter', count: 1, delay: 10, spread: 0, sector: 'E' },
+    { type: 'scout', count: 3, delay: 0, spread: 50, sector: 'N' },
+    { type: 'kamikaze', count: 2, delay: 5, spread: 60, sector: 'S', interval: 4 },
+    { type: 'hunter', count: 2, delay: 10, spread: 40, sector: 'E', interval: 3, skill: 0.4 },
     { type: 'heavy', count: 1, delay: 18, spread: 0, sector: 'NW', skill: 0.4 },
   ] },
   { name: 'Bomb Run', groups: [
-    { type: 'bomber', count: 2, delay: 0, spread: 80, sector: 'E', interval: 4 },
-    { type: 'scout', count: 4, delay: 4, spread: 50, sector: 'W' },
-    { type: 'hunter', count: 1, delay: 9, spread: 0, sector: 'SE', skill: 0.45 },
-    { type: 'swarmlet', count: 8, delay: 12, spread: 60, sector: 'NW' },
+    { type: 'bomber', count: 2, delay: 0, spread: 80, sector: 'E', interval: 5 },
+    { type: 'scout', count: 2, delay: 4, spread: 50, sector: 'W' },
+    { type: 'hunter', count: 2, delay: 9, spread: 40, sector: 'SE', interval: 3, skill: 0.45 },
+    { type: 'swarmlet', count: 4, delay: 12, spread: 60, sector: 'NW' },
   ] },
   { name: 'Dive Bombers', groups: [
-    { type: 'kamikaze', count: 5, delay: 0, spread: 80, sector: 'N' },
+    { type: 'kamikaze', count: 3, delay: 0, spread: 80, sector: 'N', interval: 4 },
     { type: 'jammer', count: 1, delay: 2, spread: 0, sector: 'E', skill: 0.5 },
-    { type: 'splitter', count: 2, delay: 6, spread: 60, sector: 'S' },
-    { type: 'bomber', count: 1, delay: 12, spread: 0, sector: 'SW' },
+    { type: 'hunter', count: 2, delay: 6, spread: 40, sector: 'SW', interval: 3, skill: 0.5 },
+    { type: 'splitter', count: 1, delay: 8, spread: 0, sector: 'S' },
+    { type: 'bomber', count: 1, delay: 14, spread: 0, sector: 'SW' },
   ] },
   { name: 'Full Spectrum', groups: [
-    { type: 'scout', count: 5, delay: 0, spread: 60, sector: 'NE' },
-    { type: 'kamikaze', count: 4, delay: 6, spread: 70, sector: 'SW' },
-    { type: 'bomber', count: 2, delay: 10, spread: 80, sector: 'E', interval: 3 },
-    { type: 'splitter', count: 2, delay: 16, spread: 60, sector: 'W' },
-    { type: 'heavy', count: 2, delay: 20, spread: 70, sector: 'N', interval: 5, skill: 0.5 },
-    { type: 'hunter', count: 2, delay: 26, spread: 40, sector: 'SE', skill: 0.55 },
-    { type: 'swarmlet', count: 8, delay: 22, spread: 60, sector: 'S' },
+    { type: 'scout', count: 3, delay: 0, spread: 60, sector: 'NE' },
+    { type: 'kamikaze', count: 2, delay: 8, spread: 70, sector: 'SW', interval: 4 },
+    { type: 'bomber', count: 1, delay: 12, spread: 0, sector: 'E' },
+    { type: 'heavy', count: 1, delay: 20, spread: 0, sector: 'N', skill: 0.5 },
+    { type: 'hunter', count: 3, delay: 14, spread: 40, sector: 'SE', interval: 3, skill: 0.55 },
+    { type: 'swarmlet', count: 4, delay: 26, spread: 60, sector: 'S' },
   ] },
   { name: 'Carrier Prime', groups: [
     { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'W' },
-    { type: 'scout', count: 6, delay: 4, spread: 60, sector: 'NW' },
-    { type: 'bomber', count: 2, delay: 12, spread: 80, sector: 'E', interval: 3 },
-    { type: 'kamikaze', count: 4, delay: 24, spread: 80, sector: 'N' },
+    { type: 'scout', count: 3, delay: 4, spread: 60, sector: 'NW' },
+    { type: 'bomber', count: 1, delay: 12, spread: 0, sector: 'E' },
     { type: 'jammer', count: 1, delay: 8, spread: 0, sector: 'SW', skill: 0.6 },
-    { type: 'swarmlet', count: 8, delay: 34, spread: 60, sector: 'S' },
+    { type: 'hunter', count: 2, delay: 14, spread: 40, sector: 'S', interval: 3, skill: 0.6 },
+    { type: 'kamikaze', count: 2, delay: 24, spread: 80, sector: 'N', interval: 4 },
   ] },
 ];
 
@@ -101,6 +107,17 @@ export const WAVES = [
 const LOOP_EXTRAS = [
   { type: 'hunter', count: 2, delay: 10, spread: 40, sector: 'any', interval: 3 },
   { type: 'heavy', count: 1, delay: 16, spread: 0, sector: 'any' },
+];
+
+/**
+ * Each loop past the first ten waves changes the conditions instead of only adding drones: night, then wind
+ * and a jammer, then a storm at night with elite hunters. The last entry repeats.
+ */
+export const LOOP_MODS = [
+  { name: null },
+  { name: 'Night', conditions: 'night' },
+  { name: 'Gale', conditions: 'windy', jam: 1 },
+  { name: 'Black Storm', conditions: 'stormnight', jam: 1, elite: true },
 ];
 
 const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
@@ -115,12 +132,14 @@ export function waveDef(n, scaleBy = T.loopScale) {
     let count = g.type === 'carrier' ? 1 + Math.floor(loop / 2) : Math.ceil(g.count * scale);
     return { ...g, count, delay: loop > 0 ? g.delay * Math.max(0.5, 1 - 0.08 * loop) : g.delay, skill: g.skill != null ? Math.min(1, g.skill + 0.1 * loop) : undefined };
   });
-  if (loop > 0) for (const g of LOOP_EXTRAS) groups.push({ ...g, count: g.count + Math.floor((loop - 1) / 2), skill: Math.min(1, 0.45 + 0.1 * loop) });
+  const mods = LOOP_MODS[Math.min(loop, LOOP_MODS.length - 1)];
+  if (loop > 0) for (const g of LOOP_EXTRAS) groups.push({ ...g, count: g.count + Math.floor((loop - 1) / 2), skill: Math.min(1, 0.45 + 0.1 * loop + (mods.elite && g.type === 'hunter' ? 0.2 : 0)) });
+  if (mods.jam) groups.push({ type: 'jammer', count: mods.jam, delay: 6, spread: 0, sector: 'any', skill: Math.min(1, 0.5 + 0.1 * loop) });
   return {
     index: n,
     name: loop > 0 ? `${base.name} +${loop}` : base.name,
     boss: groups.some(g => g.type === 'carrier'),
-    groups,
+    groups, loop, mods,
   };
 }
 
@@ -136,10 +155,30 @@ export function createWaves(game) {
   const waves = {
     index: 0, state: 'idle', countdown: 0, remaining: 0, current: null, next: null,
     kills: 0, killsThis: 0, spawnedThis: 0, lastShare: 0,     // pilot kills (run, this wave), enemies met this wave
+    egressed: 0, loop: 0, mods: LOOP_MODS[0],                  // raiders that finished their raid and left; current loop
     start, update, reset, skip,
   };
+  let clock = 0, scanIn = 0;
+  // raids are timed: a raider that is not stopped does its damage for raidTime seconds, then turns for home.
+  // Damage is what the pilot fails to stop, and every kill takes a raider's remaining passes off the sites.
+  const STAYS = new Set(['hunter', 'jammer', 'carrierPod']);
+  // the carrier too: it launches for about two and a half minutes, then pulls out (kill it to stop it sooner)
+  function raidTimeOf(e) { return T.raidTime * (e.type === 'carrier' ? 2.7 : e.type === 'heavy' || e.type === 'bomber' ? 1.6 : 1); }
+  function egress() {
+    const list = game.enemies && game.enemies.list;
+    if (!list) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const e = list[i];
+      if (!e || !e.alive || e.__born == null || (e.isBoss && e.type !== 'carrier') || STAYS.has(e.type) || (e.def && e.def.attached)) continue;
+      if (clock - e.__born > raidTimeOf(e)) { waves.egressed++; game.enemies.kill(e, 'despawn'); }
+    }
+  }
   // the share of a wave's enemies the pilot destroyed drives the repair at its clear (Long Watch only runs waves)
-  game.events.on('enemy:spawn', p => { if (waves.state === 'active' && p?.enemy && !p.enemy.def?.attached) waves.spawnedThis++; });
+  game.events.on('enemy:spawn', p => {
+    if (waves.state === 'idle' || !p?.enemy) return;
+    p.enemy.__born = clock;
+    if (waves.state === 'active' && !p.enemy.def?.attached) waves.spawnedThis++;
+  });
   game.events.on('enemy:killed', p => { if (waves.state !== 'idle' && p?.byPlayer) { waves.killsThis++; waves.kills++; } });
 
   function aliveCount() { return game.enemies ? game.enemies.aliveCount || 0 : 0; }
@@ -187,7 +226,12 @@ export function createWaves(game) {
     pending = buildPending(def);
     waveTime = 0; lastSpawnAt = 0;
     waves.killsThis = 0; waves.spawnedThis = 0;
-    if (n === 1 && game.systems?.defense) game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite };
+    if (n === 1 && game.systems?.defense) { game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite }; game.systems.defense.damageScale = T.siteScale; }
+    // a new loop brings its conditions (night, gale, storm) with the first wave of the loop
+    if (def.loop !== waves.loop || n === 1) {
+      waves.loop = def.loop || 0; waves.mods = def.mods || LOOP_MODS[0];
+      if (waves.loop > 0 && waves.mods.conditions) { game.world?.setConditions?.(waves.mods.conditions, 10); game.events.emit('wave:loop', { loop: waves.loop, name: waves.mods.name, conditions: waves.mods.conditions }); }
+    }
     waves.remaining = pending.length + aliveCount();
     game.events.emit('wave:start', { index: n, name: def.name, boss: def.boss, count: waveEnemyCount(def) });
     spawnDue();
@@ -254,6 +298,10 @@ export function createWaves(game) {
 
   function update(dt) {
     if (game.state && game.state !== 'playing') return;
+    if (waves.state !== 'idle') {
+      clock += dt;
+      if ((scanIn -= dt) <= 0) { scanIn = 1; egress(); }
+    }
     if (waves.state === 'countdown' || waves.state === 'clear') {
       waves.countdown -= dt;
       if (waves.state === 'clear') {
@@ -290,6 +338,7 @@ export function createWaves(game) {
     waves.index = 0; waves.state = 'idle'; waves.countdown = 0; waves.remaining = 0;
     waves.current = null; waves.next = null;
     waves.kills = 0; waves.killsThis = 0; waves.spawnedThis = 0; waves.lastShare = 0;
+    waves.egressed = 0; waves.loop = 0; waves.mods = LOOP_MODS[0]; clock = 0; scanIn = 0;
     if (game.systems?.defense) game.systems.defense.sourceScale = {};
   }
 

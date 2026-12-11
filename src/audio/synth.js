@@ -1,4 +1,4 @@
-// One-shot synthesis for FPV Interceptor. Every sound is a function (ctx, dest, t, opts) -> duration
+// One-shot synthesis for Tinhawk. Every sound is a function (ctx, dest, t, opts) -> duration
 // in seconds. They only touch the context passed in, so they run on a live AudioContext and on an
 // OfflineAudioContext (dev/audio.html renders each one to check level and NaN). No audio files.
 

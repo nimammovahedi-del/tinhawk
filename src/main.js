@@ -1,4 +1,4 @@
-// FPV Interceptor: boot, game state machine and the main loop.
+// Tinhawk: boot, game state machine and the main loop.
 import * as THREE from 'three';
 import { TUNING, registerTuning } from './config.js';
 import { createEvents } from './core/events.js';
@@ -17,6 +17,7 @@ import { createBattery } from './systems/battery.js';
 import { createSignal } from './systems/signal.js';
 import { createScore } from './systems/score.js';
 import { createSkill } from './systems/skill.js';
+import { createHangar } from './systems/hangar.js';
 import { createMissionDirector } from './missions/director.js';
 import { missionById } from './missions/missions.js';
 import { createCampaign } from './missions/campaign.js';
@@ -41,7 +42,7 @@ try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 catch (err) {
   window.__noWebgl = true;
   const b = document.getElementById('boot');
-  if (b) b.innerHTML = '<b>FPV INTERCEPTOR</b><span style="letter-spacing:.05em;max-width:520px;text-align:center;line-height:1.6">This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or try a current version of Edge, Chrome or Firefox.</span>';
+  if (b) b.innerHTML = '<b>TINHAWK</b><span style="letter-spacing:.05em;max-width:520px;text-align:center;line-height:1.6">This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or try a current version of Edge, Chrome or Firefox.</span>';
   throw new Error('WebGL is not available');
 }
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -63,7 +64,8 @@ const game = {
   mode: 'endless',          // 'campaign' | 'endless'
   // player options (persisted). Read them live: game.settings.flightMode etc.
   settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false,
-    shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1 },   // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
+    shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1,     // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
+    airframe: 'standard' },   // hangar selection (validated by systems/hangar.js; ?airframe=<id> picks one for this page only)
 };
 // every setting is checked against its default's type and a range or list, so a bad saved or URL value cannot break a frame
 const SETTING_DEFAULTS = { ...game.settings };
@@ -101,6 +103,7 @@ game.systems.signal = createSignal(game);
 game.systems.score = createScore(game);
 game.systems.skill = createSkill(game);
 game.campaign = createCampaign();
+game.hangar = createHangar(game);                // airframes: apply() at mission start, reset() back in the menus
 game.mission = createMissionDirector(game);      // not in game.systems: it is started and reset explicitly below
 game.fx = createFx(game);
 game.post = createPost(game);
@@ -118,15 +121,28 @@ game.debugPanel = createDebugPanel(game);
 // The interceptor's own rotors peek into the top corners of the frame, like a real FPV camera.
 const rotorMat = new THREE.MeshBasicMaterial({ color: '#101216', transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
 const rotors = new THREE.Group();
+// Each airframe tints its discs and, apart from the standard one, shows a coloured prop-guard ring (hangar look).
+const guardMat = new THREE.MeshBasicMaterial({ color: '#888888', transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
+const ROTOR_COLOR = '#101216';
+let rotorSize = 1;
 for (const s of [-1, 1]) {
   const d = new THREE.Mesh(new THREE.CircleGeometry(1, 24), rotorMat);
   d.userData.side = s; d.renderOrder = 999; rotors.add(d);
+  const g = new THREE.Mesh(new THREE.RingGeometry(0.97, 1.2, 32), guardMat);
+  g.renderOrder = 1000; g.visible = false; d.add(g);
+}
+function applyAirframeLook() {
+  const look = game.hangar.current()?.look || {};
+  rotorMat.color.set(look.rotor || ROTOR_COLOR);
+  rotorSize = look.size || 1;
+  if (look.guard) guardMat.color.set(look.guard);
+  for (const d of rotors.children) d.children[0].visible = !!look.guard;
 }
 function placeRotors() {
   // keep the discs glued to the top corners whatever the FOV; they dip into view as speed builds
   const dist = 0.5, halfH = Math.tan(camera.fov * Math.PI / 360) * dist, k = Math.min(1, game.player.speed / 62);
   for (const d of rotors.children) {
-    const s = d.userData.side, r = halfH * 0.42;
+    const s = d.userData.side, r = halfH * 0.42 * rotorSize;
     d.position.set(s * halfH * camera.aspect * 0.86, halfH * (1.1 - 0.1 * k), -dist);
     d.rotation.set(-1.25, 0, s * 0.3); d.scale.setScalar(r);
   }
@@ -154,6 +170,8 @@ function startMission(id = lastMissionId) {
   lastMissionId = id === 'endless' || missionById(id) ? id : 'endless';      // an unknown id plays the endless mode, as endless
   if (pendingRebuild) { pendingRebuild = false; world.rebuild(); applyComfort(); }
   game.mode = lastMissionId === 'endless' ? 'endless' : 'campaign';
+  game.hangar.apply(game);                                 // the selected airframe's multipliers, before the pack and hull are filled
+  applyAirframeLook();
   world.reset();
   game.enemies.clear(); game.combat.reset?.();
   for (const s of Object.values(game.systems)) s.reset?.();
@@ -181,6 +199,7 @@ function resume() {
 let pendingRebuild = false;
 function toMenu(which = 'title', data) {
   game.state = 'menu'; game.player.idle();
+  game.hangar.reset(game);                                 // the base numbers are back whenever no mission runs
   // leave nothing of the last mission behind the menu
   game.enemies.clear(); game.combat.reset?.(); game.mission.reset(); game.fx.reset(); world.reset();
   if (pendingRebuild) { pendingRebuild = false; world.rebuild(); applyComfort(); }

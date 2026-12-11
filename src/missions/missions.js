@@ -22,9 +22,9 @@ export const PILOT = 'NEEDLE';        // the player's callsign
 export const RATING = { primary: 1000, bonus: 800, sites: 1500, time: 1000, airframes: 1200, skill: 1200 };
 
 const DIRS = { N: 'the north', NE: 'the north-east', E: 'the east', SE: 'the south-east', S: 'the south', SW: 'the south-west', W: 'the west', NW: 'the north-west' };
-const dirName = d => DIRS[d] || 'the hills';
-const v = (x, y, z) => new THREE.Vector3(x, y, z);
-const above = (x, z, h) => v(x, heightAt(x, z) + h, z);
+export const dirName = d => DIRS[d] || 'the hills';
+export const v = (x, y, z) => new THREE.Vector3(x, y, z);
+export const above = (x, z, h) => v(x, heightAt(x, z) + h, z);
 /**
  * Armour lesson before Storm Front: one slow heavy crosses south of Relay Hill and leaves again. It attacks
  * nothing; it is optional (a bonus) and marked DIVE ON IT. It only drops to a ram above about 150 km/h, so
@@ -51,19 +51,19 @@ function teachHeavyUpdate(M) {
     if (M.isOpen('dive')) M.failObjective('dive');
   }
 }
-const aliveOf = (M, site) => M.targets(site).filter(t => t.alive);
-const pickAlive = site => M => { const l = aliveOf(M, site); return l.length ? M.pick(l) : null; };
+export const aliveOf = (M, site) => M.targets(site).filter(t => t.alive);
+export const pickAlive = site => M => { const l = aliveOf(M, site); return l.length ? M.pick(l) : null; };
 /** How many of a tag are out of the fight (killed, crashed, impacted, escaped or despawned). */
-const removed = (M, tag) => M.spawned(tag) - M.alive(tag);
+export const removed = (M, tag) => M.spawned(tag) - M.alive(tag);
 /** enemy:killed payloads that are not kills: it reached its target (impact) or left the valley (escape). */
-const notKill = p => p.cause === 'impact' || p.cause === 'escape' || p.cause === 'despawn';
+export const notKill = p => p.cause === 'impact' || p.cause === 'escape' || p.cause === 'despawn';
 const lightningNear = (M, r = 260) => { const p = M.player.pos; const a = M.rng() * Math.PI * 2, d = 30 + M.rng() * r; return above(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 0); };
 /**
  * Storm lightning, telegraphed: a STRIKE marker and a priority radio call 2 s ahead of every bolt. A drone
  * flying high in the open (45 m+ over the ground, 70 m+ over the lake, nothing taller within 60 m) near the bolt takes 20 damage
  * and a second of static on the feed; low over the ground, in a trench or beside a mast it is safe.
  */
-function strike(M, r) {
+export function strike(M, r) {
   const at = lightningNear(M, r);
   const id = `bolt${M.vars.bolts = (M.vars.bolts || 0) + 1}`;
   M.marker(id, 'threat', v(at.x, at.y + 60, at.z), 'STRIKE', { radius: 80 });
@@ -99,9 +99,9 @@ function tallNear(M, pos, r) {
   }
   return false;
 }
-function polyLen(pts) { let s = 0; for (let i = 1; i < pts.length; i++) s += pts[i].distanceTo(pts[i - 1]); return s; }
+export function polyLen(pts) { let s = 0; for (let i = 1; i < pts.length; i++) s += pts[i].distanceTo(pts[i - 1]); return s; }
 /** First part of a route up to `len` metres. */
-function truncate(pts, len) {
+export function truncate(pts, len) {
   const out = [pts[0].clone()]; let s = 0;
   for (let i = 1; i < pts.length; i++) {
     const d = pts[i].distanceTo(pts[i - 1]);
@@ -111,9 +111,9 @@ function truncate(pts, len) {
   return out;
 }
 /** Route restricted to the play area (stops before it leaves). */
-function inside(pts, margin = 80) { const out = []; for (const p of pts) { if (Math.hypot(p.x, p.z) > LAYOUT.playRadius - margin) { if (out.length > 1) break; continue; } out.push(p.clone()); } return out; }
+export function inside(pts, margin = 80) { const out = []; for (const p of pts) { if (Math.hypot(p.x, p.z) > LAYOUT.playRadius - margin) { if (out.length > 1) break; continue; } out.push(p.clone()); } return out; }
 /** Ground-hugging route through 2D control points (resampled, height above ground). */
-function hugRoute(ctrl, h, step = 40) {
+export function hugRoute(ctrl, h, step = 40) {
   const out = [];
   for (let i = 0; i < ctrl.length - 1; i++) {
     const [ax, az] = ctrl[i], [bx, bz] = ctrl[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
@@ -176,7 +176,7 @@ const M1_SAY = {
 };
 /** First-mission scouts: slower and far less jumpy than the type default (a per-scout copy of its type data). */
 // tutorial scouts: slow and rarely jink (a tail catch at cruise is a ram by the scout type's own rule)
-function gentleScout(M, e) { if (e.def) e.def = { ...e.def, speed: 20, evadeSpeed: 25, evadeChance: 0.15, evadeCooldown: 8, weaveAmp: 0.2 }; }
+export function gentleScout(M, e) { if (e.def) e.def = { ...e.def, speed: 20, evadeSpeed: 25, evadeChance: 0.15, evadeCooldown: 8, weaveAmp: 0.2 }; }
 const m1 = {
   id: 'm1', index: 1, name: 'First Light', tagline: 'Pre-flight, a gate run, first contact',
   conditions: 'dawn', pads: ['pad-a'], sites: ['village'], siteFail: { village: 0.2 }, airframes: 6, grace: 2,
@@ -592,13 +592,13 @@ const m3 = {
     if (M.isOpen('halts')) M.done('halts');
   },
 };
-const HARMLESS = new Set(['loiter', 'egress', 'leave']);
-const HALT_LINES = ['Convoy holding, hostiles near the trucks.', 'Trucks are stopping. Drones over the road.', 'Column halted. Clear them off the road.'];
-const GO_LINES = ['Road is clear, convoy moving.', 'Trucks rolling again.', 'Clear. Column is moving.'];
-const PUSH_LINES = ['With you overhead the convoy pushes on.', 'Lead driver says go. Cover them through.', 'Convoy pushing through under your cover.'];
-const escortNear = (M, r) => { const p = M.player, lead = M.vars.trucks.find(t => t.alive && t.progress < 0.999); return !!(p && lead && p.alive !== false && (p.state === 'flying' || p.state === 'launching') && p.pos.distanceTo(lead.pos) < r); };
-const convoyAt = M => Math.max(0, ...M.vars.trucks.filter(t => t.alive).map(t => (t.progress || 0) * M.vars.path.length));
-const convoyTail = M => { const a = M.vars.trucks.filter(t => t.alive); return a.length ? Math.min(...a.map(t => (t.progress || 0) * M.vars.path.length)) : 0; };
+export const HARMLESS = new Set(['loiter', 'egress', 'leave']);
+export const HALT_LINES = ['Convoy holding, hostiles near the trucks.', 'Trucks are stopping. Drones over the road.', 'Column halted. Clear them off the road.'];
+export const GO_LINES = ['Road is clear, convoy moving.', 'Trucks rolling again.', 'Clear. Column is moving.'];
+export const PUSH_LINES = ['With you overhead the convoy pushes on.', 'Lead driver says go. Cover them through.', 'Convoy pushing through under your cover.'];
+export const escortNear = (M, r) => { const p = M.player, lead = M.vars.trucks.find(t => t.alive && t.progress < 0.999); return !!(p && lead && p.alive !== false && (p.state === 'flying' || p.state === 'launching') && p.pos.distanceTo(lead.pos) < r); };
+export const convoyAt = M => Math.max(0, ...M.vars.trucks.filter(t => t.alive).map(t => (t.progress || 0) * M.vars.path.length));
+export const convoyTail = M => { const a = M.vars.trucks.filter(t => t.alive); return a.length ? Math.min(...a.map(t => (t.progress || 0) * M.vars.path.length)) : 0; };
 
 // ===================================================================== 4. Static
 // emitter spots: all within 900 m of the relay mast and inside the play area, so every one can be reached
@@ -1497,37 +1497,57 @@ export const MISSIONS = [m1, m2, m3, m4, m5, m6, m7, m8];
 const MEDAL_POINTS = { m1: [7250, 7500], m2: [6200, 6550], m3: [7100, 7400], m4: [6550, 7700], m5: [6050, 7400], m6: [5100, 5200], m7: [4900, 5250], m8: [6250, 7550] };
 
 // medals come from the mission rating (objectives, sites, time, airframes, skill), as fractions of its maximum
-for (const m of MISSIONS) {
+for (const m of MISSIONS) prepareMission(m);
+/** Rating maximum, medal lines and the rules line of a mission definition (campaign, pack 2 and challenges). */
+export function prepareMission(m) {
+  if (m.__prepared) return m;
+  m.__prepared = true;
+  m.par = m.par || {};
   // hidden primaries (M5's restart) only exist when things go wrong: they are not part of the maximum
   const prim = m.objectives.filter(o => o.kind === 'primary' && !o.hidden).length, bonus = m.objectives.filter(o => o.kind === 'bonus').length;
-  const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
+  const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time * (m.timeWeight || 1) + RATING.airframes + RATING.skill;
   const r = x => Math.round(max * x / 50) * 50;
   const mf = m.medalFrac || {};       // a mission with very hard bonuses may lower its bars (M7)
   m.medals = { bronze: r(mf.bronze ?? 0.5), silver: r(mf.silver ?? 0.66), gold: r(mf.gold ?? 0.78) };   // round 2: gold within reach of a strong honest run
   // round 3: lines read off the 6-seed honest-pilot matrix. Bronze is finishing (the director gives any win at
   // least bronze); silver sits above the best weak-pilot win; gold is the strong pilot's good runs only
-  const mp = MEDAL_POINTS[m.id];
+  const mp = m.medalPoints || MEDAL_POINTS[m.id];
   if (mp) m.medals = { bronze: Math.min(r(0.45), mp[0] - 500), silver: mp[0], gold: mp[1] };
   m.par.score = m.medals.silver;
   m.ratingMax = max;
   // every mission has a hard limit (escalation makes it rare): it is part of the stated rules
   if (m.rules && m.limit) { const mm = Math.floor(m.limit / 60), ss = m.limit % 60; m.rules.lose = [...m.rules.lose, `the job is not done after ${mm}:${String(ss).padStart(2, '0')} of flying`]; }
   if (m.rules) m.briefing = [...m.briefing, `Win: ${m.rules.win}. Lose: ${m.rules.lose.join('; ')}. Length: ${m.rules.length}.`];
+  return m;
 }
+
+// ---- more content: mission pack 2 (m9..m14) and the challenge cards register here (pack2.js, challenges.js;
+// the director imports both). MISSIONS stays the eight-mission campaign.
+export const PACK2 = [];
+export const CHALLENGES = [];
+/** Add definitions to a list (PACK2 or CHALLENGES); each is prepared (rating max, medal lines) once. */
+export function registerMissions(list, defs) { for (const d of defs) if (!list.includes(d)) list.push(prepareMission(d)); return list; }
 
 export const ENDLESS = {
   id: 'endless', index: 0, name: 'Long Watch', tagline: 'Endless waves over the whole valley',
   conditions: 'day', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: Infinity, grace: 0,
   rules: { win: 'none: survive as long as you can', lose: ['Brindle Hollow or Kessler below 35%'], length: 'endless' },
-  briefing: ['Hold the valley for as long as you can. Waves grow and loop; from wave six the armoured raiders, hunters and jammers join in. The run ends when the village or the power station falls.'],
+  briefing: [
+    'Hold the valley for as long as you can. Each raid stays over the valley for about a minute: every raider you down is damage the sites never take, and crews repair more after a wave you fought hard.',
+    'From wave six hunters come for you, not the sites, with armoured raiders and jammers. Every ten waves the loop turns harder: night, then a gale, then a storm. The run ends when the village or the power station falls.',
+  ],
   objectives: [{ id: 'watch', text: 'Hold the valley', kind: 'primary' }],
   siteFail: { village: null, plant: null, relay: null },
   phases: [{ id: 'watch', name: 'Long Watch' }],
   on: {
-    'wave:start': (M, p) => M.say(p?.boss ? `Wave ${p.index}: ${p.name}. Carrier inbound.` : `Wave ${p.index}: ${p.name}.`, p?.boss ? 'warn' : 'info'),
+    'wave:start': (M, p) => {
+      const w = M.game.systems?.waves, mods = w?.mods;
+      if (p.index > 1 && (p.index - 1) % 10 === 0 && mods?.name) M.say(`Loop ${w.loop}: ${mods.name}.${mods.jam ? ' A jammer rides with every wave.' : ''}${mods.elite ? ' Elite hunters.' : ''}`, 'warn');
+      M.say(p?.boss ? `Wave ${p.index}: ${p.name}. Carrier inbound.` : `Wave ${p.index}: ${p.name}. Stop the raiders before they reach the sites.`, p?.boss ? 'warn' : 'info');
+    },
     'wave:clear': (M, p) => M.say(`Wave ${p.index} clear. Breathe.`, 'good'),
     'wave:milestone': (M, p) => M.say(`${p.index} waves held, ${p.kills} down. Crews patch what you protect: kills mean repairs.`, 'good'),
   },
 };
 
-export function missionById(id) { return id === 'endless' ? ENDLESS : MISSIONS.find(m => m.id === id) || null; }
+export function missionById(id) { return id === 'endless' ? ENDLESS : MISSIONS.find(m => m.id === id) || PACK2.find(m => m.id === id) || CHALLENGES.find(m => m.id === id) || null; }

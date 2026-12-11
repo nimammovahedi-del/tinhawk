@@ -144,3 +144,19 @@ test('skipPhase walks every mission to a flagged win that the campaign ignores',
     mission.reset(); mission.reset();               // safe twice
   }
 });
+
+// Mission pack 2, sampled: one seed each for the average and strong pilots keeps the suite under two minutes
+// (the six-seed table: node tests/pilots.mjs m9,m10,m11,m12,m13,m14 weak,average,strong 6).
+test('pack 2 with honest pilots (1 seed): results inside the limit, short radio, the strong pilot wins most', async () => {
+  const { PACK2 } = await import('../../src/missions/missions.js');
+  const rows2 = matrix(PACK2.map(m => m.id), ['average', 'strong'], seeds.slice(0, 1), { timeline: true });
+  const runs2 = rows2.flatMap(r => r.runs), t = rows2.map(r => `${r.id} ${r.pilot} ${r.wins}/${r.n} ${JSON.stringify(r.reasons)}`).join('\n');
+  for (const r of runs2) {
+    const def = PACK2.find(m => m.id === r.id);
+    assert.ok(r.state === 'complete' || r.state === 'failed', `${r.id} ${r.pilot} ended ${r.state}`);
+    assert.ok(r.time <= def.limit + 80, `${r.id} ${r.pilot} took ${r.time}s`);
+    for (const l of r.timeline) { const k = l.match(/ RADIO\[\w+\] (.*)$/); if (k) assert.ok(k[1].length <= 90, `${r.id} radio ${k[1].length}: ${k[1]}`); }
+    if (r.state === 'failed') assert.ok(r.result.tip && r.result.tip.length > 25, `${r.id} ${r.reason} tip`);
+  }
+  assert.ok(rows2.filter(r => r.pilot === 'strong').reduce((a, r) => a + r.wins, 0) >= 4, `strong pack 2\n${t}`);
+});

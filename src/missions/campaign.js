@@ -6,11 +6,12 @@
 // retry can be flown with "Reduced threat": set campaign.assist = true before starting it (the director
 // reads it at mission start: enemy counts x0.75, site damage x0.75, medal capped at silver, stated in the
 // result as result.assist / result.assistText). record() clears assist after each run.
-import { MISSIONS } from './missions.js';
+import { MISSIONS, PACK2, CHALLENGES } from './missions.js';
 import { betterMedal } from '../systems/score.js';
 
 const KEY = 'fpv-interceptor-campaign';
 const NET = 3;          // failed attempts before the next mission opens and reduced threat is offered
+const PACK2_AFTER = 'm4', CHALLENGES_AFTER = 'm1';   // pack 2 opens after Static, the challenge cards after First Light
 
 function defaultStorage() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
@@ -26,8 +27,16 @@ export function createCampaign(opts = {}) {
   // a damaged save (an entry that is not an object) reads as no entry
   const entry = id => (data[id] && typeof data[id] === 'object' ? data[id] : null);
   const indexOf = id => MISSIONS.findIndex(m => m.id === id);
+  const inPack2 = id => PACK2.some(m => m.id === id), isChallenge = id => CHALLENGES.some(m => m.id === id);
+  const known = id => indexOf(id) >= 0 || inPack2(id) || isChallenge(id);
+  const doneOf = id => !!entry(id)?.done;
+  // pack 2 opens once Static (M4) is completed, every mission of it at once; challenges once First Light (M1) is
+  const pack2Open = () => !!data.__all || doneOf(PACK2_AFTER);
+  const challengesOpen = () => !!data.__all || doneOf(CHALLENGES_AFTER);
 
   function isUnlocked(id) {
+    if (inPack2(id)) return pack2Open();
+    if (isChallenge(id)) return challengesOpen();
     if (data.__all) return indexOf(id) >= 0;
     const i = indexOf(id);
     if (i < 0) return false;
@@ -35,13 +44,31 @@ export function createCampaign(opts = {}) {
     const prev = entry(MISSIONS[i - 1].id);
     return !!prev?.done || (prev?.fails || 0) >= NET;
   }
+  function row(m, pack) {
+    const d = entry(m.id) || {};
+    return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: isUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
+      bestRating: d.bestRating || 0, done: !!d.done, attempts: d.attempts || 0, fails: d.fails || 0, assistOffered: offerAssist(m.id), bestTime: d.bestTime ?? null, medals: m.medals, conditions: m.conditions, pack };
+  }
   const offerAssist = id => { const d = entry(id); return !!d && !d.done && (d.fails || 0) >= NET; };
 
   const c = {
-    list: () => MISSIONS.map(m => {
+    /** The campaign (pack 1, M1 to M8); `list(2)` is mission pack 2 (M9 to M14), same row shape plus `pack`. */
+    list: (pack = 1) => (pack === 2 ? PACK2 : MISSIONS).map(m => row(m, pack)),
+    /** Mission packs for the menu tabs: [{ id, name, unlocked, lockText, total, done }]. */
+    packs: () => [
+      { id: 1, name: 'Campaign', unlocked: true, lockText: null, total: MISSIONS.length, done: MISSIONS.filter(m => doneOf(m.id)).length },
+      { id: 2, name: 'Pack 2', unlocked: pack2Open(), lockText: pack2Open() ? null : 'Complete Static (M4) to open', total: PACK2.length, done: PACK2.filter(m => doneOf(m.id)).length },
+    ],
+    /**
+     * Challenge cards: [{ id, name, rule, tagline, length, unlocked, lockText, medal, medals, best, bestRating, bestTime,
+     * bestStat, attempts, done }]. `rule` is the card's one rule; `bestStat` the headline of the best run ("9 kills").
+     * Start one like a mission: startMission(id).
+     */
+    challenges: () => CHALLENGES.map(m => {
       const d = entry(m.id) || {};
-      return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: isUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
-        bestRating: d.bestRating || 0, done: !!d.done, attempts: d.attempts || 0, fails: d.fails || 0, assistOffered: offerAssist(m.id), bestTime: d.bestTime ?? null, medals: m.medals, conditions: m.conditions };
+      return { id: m.id, name: m.name, rule: m.rule, tagline: m.tagline, length: m.rules?.length || null, unlocked: challengesOpen(),
+        lockText: challengesOpen() ? null : 'Complete First Light (M1) to open', medal: d.medal || null, medals: m.medals,
+        best: d.best || 0, bestRating: d.bestRating || 0, bestTime: d.bestTime ?? null, bestStat: d.bestStat ?? null, attempts: d.attempts || 0, done: !!d.done };
     }),
     isUnlocked,
     get: id => ({ ...(entry(id) || {}) }),
@@ -55,7 +82,7 @@ export function createCampaign(opts = {}) {
     assist: false,
     /** Store a mission result ({ missionId, success, score, rating, medal, time }). Returns the updated entry. */
     record(r) {
-      if (!r || !r.missionId || indexOf(r.missionId) < 0) return null;
+      if (!r || !r.missionId || !known(r.missionId)) return null;
       if (r.skipped) { c.assist = false; return null; }      // a debug walk (skipPhase) never counts
       if (typeof data[r.missionId] !== 'object' || !data[r.missionId]) data[r.missionId] = {};
       const d = data[r.missionId];
@@ -65,6 +92,7 @@ export function createCampaign(opts = {}) {
       if (r.success) {
         d.done = true;
         d.medal = betterMedal(d.medal || null, r.medal || null);
+        if ((r.rating || 0) >= (d.bestRating || 0) && r.stat != null) d.bestStat = r.stat;
         d.bestRating = Math.max(d.bestRating || 0, r.rating || 0);
         if (r.time != null) d.bestTime = d.bestTime == null ? r.time : Math.min(d.bestTime, r.time);
       }
@@ -73,7 +101,10 @@ export function createCampaign(opts = {}) {
       return { ...d };
     },
     /** Id of the mission after `id`, or null after the last one. */
-    next(id) { const i = indexOf(id); return i >= 0 && i + 1 < MISSIONS.length ? MISSIONS[i + 1].id : null; },
+    next(id) {
+      const i = indexOf(id); if (i >= 0) return i + 1 < MISSIONS.length ? MISSIONS[i + 1].id : null;
+      const k = PACK2.findIndex(m => m.id === id); return k >= 0 && k + 1 < PACK2.length ? PACK2[k + 1].id : null;
+    },
     /** Debug / demo: open every mission. */
     unlockAll() { data.__all = true; save(); },
     reset() { data = {}; save(); },

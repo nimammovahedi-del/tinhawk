@@ -220,7 +220,7 @@ export const ENEMY_TYPES = {
     // jinking costs jinkLoss m/s. speed / jinkSpeed are nominal values for HUD and docs only.
     // Base speed = the player's measured level top speed (cruiseOver 0); missions shift it per
     // runner (missions.js COURIER_OVER, e.g. -8 / -3 / 0 / +3 m/s).
-    radius: 1.7, hp: 1, speed: 38, jinkSpeed: 32, accel: 26, turnAccel: 46,
+    radius: 1.7, hp: 1, speed: 38, jinkSpeed: 32, accel: 26, turnAccel: 46, ownRoute: true,
     cruiseOver: 0, jinkLoss: 6,
     jinkCooldown: 1.5,             // s after each jink
     ramMinClosing: 2,              // a tail catch at a few m/s overtake counts (the chase is the challenge)
@@ -254,6 +254,81 @@ export const ENEMY_TYPES = {
     visual: { pitchFollow: 0.15, tilt: 0.01, bank: 0.03, maxBank: 0.35 },
     size: 3.8,
   },
+
+  // ---------------------------------------------------------------- content round 2
+  // Decoy: a cheap, loud drone dressed as a bomber (same orange wingtip beacons, but a quicker,
+  // shorter blink, no bomb bay, a thin body and slower). It flies an obvious bomb run at a site
+  // and does no damage; rammed, it bursts into harmless chaff (no hull cost, brief feed static:
+  // event decoy:chaff). mimic: the type it pretends to be (HUD / radar may show it as that).
+  decoy: {
+    id: 'decoy', name: 'Decoy', label: 'BMB', brain: 'decoy', role: 'decoy', mimic: 'bomber', decoy: true,
+    hint: 'Looks like a bomber, but blinks faster and shorter, has no bomb bay and is slower. Leave it: the real attack is somewhere else.',
+    radius: 2.8, hp: 1, speed: 11.5, speedLow: 9.5, speedHigh: 13, accel: 8, turnAccel: 7,   // speed at skill 0.5 / 0 / 1 (bomber 14)
+    pop: { range: 90, time: 1.3, cooldown: 6, climb: 12, slip: 12, accel: 14 },   // skill >= 0.5: copies the bomber's head-on dodge
+    chaff: { static: 0.55, time: 0.45, radius: 14 },   // feed static strength 0..1 and seconds; chaff cloud radius (fx)
+    damage: 0, score: 50, threat: 1,
+    alt: [108, 122], clearance: 45, lookTime: 4, lookMin: 60,
+    terminalRange: 0, separation: 14, mass: 0.6, ramHull: 0, bumpHull: 0,
+    run: { windup: 1.2, egress: 6, passes: 4, life: 150 },   // fake run-in telegraph, egress s, passes, then it leaves quietly
+    contactAsp: 1.6,
+    prefs: { village: 1.0, plant: 1.4, relay: 0.8 },
+    visual: { pitchFollow: 0.1, tilt: 0.02, bank: 0.06, maxBank: 0.45 },
+    size: 3.2,
+  },
+  // Tether pair: two drones joined by an energy link. While linked both are shielded (a ram bounces).
+  // The link drops for link.down s when they stretch past link.breakAt (they scissor apart now and
+  // then, telegraphed) or when the player flies THROUGH the link. Killing one makes the other
+  // frantic (fast, straight at its target). One spawn() makes both: the return value is the lead,
+  // lead.partner the wing.
+  tether: {
+    id: 'tether', name: 'Tether pair', label: 'TTH', brain: 'tether', role: 'shield',
+    hint: 'Shielded while the link is up. Fly through the link between them, or wait for them to stretch it, then ram one before it comes back. The survivor bolts for its target.',
+    radius: 1.9, hp: 1, speed: 22, accel: 16, turnAccel: 20,
+    damage: 22, score: 250, threat: 2,
+    alt: [34, 58], clearance: 14, lookTime: 2.4, lookMin: 34,
+    terminalRange: 90, separation: 6, mass: 1.2, ramHull: 2, bumpHull: 10,
+    link: {
+      span: 16, spanTight: 11, tightRange: 150, tightSkill: 0.4,   // spacing; closes up when the player is near (skill >= tightSkill)
+      breakAt: 34, relinkAt: 24,                                 // link drops past breakAt; re-forms under relinkAt once the timer is out
+      down: [6.5, 5],                                            // s the link stays down (skill 0 .. 1)
+      cutDownMul: 1.6, reelTime: 3, reelSpeed: 6,                // flown through: down 1.6x as long, both reel at 6 m/s for 3 s
+      warn: 1.2,                                                 // relink telegraph this long before it comes back
+      radius: 2.4,                                               // fly-through: the player's path within this of the link
+      cutEnds: 0.12,                                             // ...and not within this fraction of either end (that is a drone)
+      scissorEvery: [12, 20],                                    // s between stretch manoeuvres (skill 0 .. 1)
+      scissorSpan: 46, scissorTime: 3.2, scissorSpeed: 10,       // they fan out to this, for this long, this fast sideways
+      shieldHull: 3,                                             // hull cost to the player for ramming a linked drone
+    },
+    frantic: { speed: 34, accel: 28, turnAccel: 34, weave: 0.35 },   // the survivor (player cruise 37.7: a tail chase closes)
+    contactAsp: 1.8,
+    prefs: { village: 1.2, plant: 1.1, relay: 1.0 },
+    visual: { pitchFollow: 0.3, tilt: 0.014, bank: 0.035, maxBank: 0.8 },
+    size: 2.0,
+  },
+  // Runner: a very low, fast terrain-follower (6 to 10 m) that picks the low ground (valleys, the
+  // river trench) or follows opts.route (a road) to its target. Fast on straights (player cruise +
+  // straightOver), it slows for bends and the bridge (telegraphed: enemy:telegraph 'runner-slow'),
+  // which is where it can be caught. Ducks sideways from a steep dive. Moderate site damage.
+  runner: {
+    id: 'runner', name: 'Runner', label: 'RUN', brain: 'runner', role: 'runner', ownRoute: true,
+    hint: 'Hugs the valley floor too low to dive on. Meet it head-on, or catch it where it slows: bends and the bridge.',
+    radius: 1.8, hp: 1, speed: 38, accel: 20, turnAccel: 24, brake: 26,   // turnAccel: at full speed it cannot carve a bend, it has to brake
+    straightOver: 0,               // straight-line speed = player cruise + this (37.7): a cruise chase holds station, a boost (17 m/s for 4 s) or a corner closes
+    cornerSpeed: 20, bridgeSpeed: 18,   // through a hard bend / past the bridge
+    cornerHold: 2.2, bridgeHold: 3,     // s a slow section lasts once it starts
+    bend: [0.3, 0.9],              // rad of heading change within bendLook: 0 slow .. full cornerSpeed
+    bendLook: 70, slowWarn: 2.5,   // telegraph a slow section this many s before it starts
+    bridgeRange: 45,               // m from the bridge deck line where it slows
+    plan: { every: 0.4, fan: 4, step: 14 * Math.PI / 180, look: [45, 90, 140], climb: 2.6, offAxis: 40 },   // valley seeking
+    duck: { range: 75, angle: 35 * Math.PI / 180, time: 0.8, speed: 14, chance: [0.3, 0.9], cooldown: 3 },
+    damage: 30, score: 350, threat: 2,
+    alt: [6, 10], clearance: 4, lookTime: 1.2, lookMin: 30,
+    terminalRange: 110, separation: 8, mass: 1.1, ramHull: 3, bumpHull: 10,
+    contactAsp: 2.6,
+    prefs: { village: 1.3, plant: 1.1, relay: 0.6, bridge: 1.4 },
+    visual: { pitchFollow: 0.7, tilt: 0.004, bank: 0.03, maxBank: 0.9 },
+    size: 2.2,
+  },
 };
 
 // roles / hints for the original types (HUD, briefing)
@@ -269,7 +344,10 @@ Object.assign(ENEMY_TYPES.carrierPod, { role: 'boss', hint: 'Engine pod: two ram
 export const CARRIER_POD_OFFSETS = ENEMY_TYPES.carrier.podOffsets;
 
 /** Ids of the types waves may spawn directly. */
-export const SPAWNABLE_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'jammer', 'hunter', 'courier', 'heavy'];
+export const SPAWNABLE_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'jammer', 'hunter', 'courier', 'heavy', 'decoy', 'tether', 'runner'];
+
+/** Types added by the second content round (decoy, tether pair, runner). */
+export const CONTENT2_TYPES = ['decoy', 'tether', 'runner'];
 
 /** Types added by the campaign update (graphics, HUD and audio build extras for these). */
 export const NEW_TYPES = ['jammer', 'hunter', 'courier', 'heavy'];

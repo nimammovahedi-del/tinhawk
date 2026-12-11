@@ -1,4 +1,4 @@
-/* Menus for FPV Interceptor. Colours / fonts come from CSS variables set by menus.js from game.theme.hud.
+/* Menus for Tinhawk. Colours / fonts come from CSS variables set by menus.js from game.theme.hud.
    Legacy looks (A, C, D): framed panels with accent corners. OSD look (B): a ground-station / goggle menu
    drawn over the feed: monospace caps with a hard black edge, square boxes, one inverse-video cursor row. */
 .fm-root {
@@ -400,3 +400,46 @@ small, .fm-hint, .fm-tag, .fm-sub, .fm-sethelp, .fm-legend, .fm-controls td:firs
 .fm-bind > span:first-child { flex: 1 1 50%; min-width: 9em; }
 .fm-bind .fm-bkeys { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; }
 .fm-ctlpage { align-items: start; }
+
+/* hangar: airframe cards with stat bars against the standard (tick at 50% = the standard Warden) */
+.fm-hangar { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100vh - 92px); }
+.fm-hangar > .fm-sub { margin: 0 0 12px; flex: none; }
+.fm-frames { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; align-content: start; padding: 4px; }
+.fm-frame { min-height: 0; gap: 8px; }
+.fm-frame::after { content: none !important; }
+.fm-fhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fm-frame .fm-cname { font-size: 1.3rem; }
+.fm-frole { font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); white-space: nowrap; }
+.fm-frame .fm-tag { flex: none; min-height: 5.2em; font-size: .8rem; line-height: 1.3; }
+.fm-fbars { display: flex; flex-direction: column; gap: 3px; }
+.fm-fbar { display: grid; grid-template-columns: 7.2em minmax(30px, 1fr) 4.9em; align-items: center; column-gap: 8px; font-size: .75rem; line-height: 1.25; }
+.fm-fbar span { letter-spacing: .04em; text-transform: uppercase; opacity: .9; white-space: nowrap; overflow: hidden; }
+.fm-fbar i { position: relative; height: 9px; border: 1.5px solid currentColor; }
+.fm-fbar i b { position: absolute; left: 0; top: 0; bottom: 0; background: currentColor; opacity: .55; }
+.fm-fbar.fm-up i b { opacity: 1; background: var(--accent); }
+.fm-fbar.fm-down i b { opacity: .35; }
+.fm-fbar i u { position: absolute; left: 50%; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: currentColor; }
+.fm-fbar em { font-style: normal; text-align: right; white-space: nowrap; text-transform: none; }
+.fm-fbar.fm-down em { color: var(--warn); }
+.fm-fbar.fm-up em { color: var(--accent); }
+.fm-frame.fm-sel { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.fm-fsel { background: var(--accent); color: #101418; text-shadow: none; padding: 1px 10px; letter-spacing: .2em; font-weight: 800; }
+.fm-funlock { font-size: .8rem; letter-spacing: .02em; text-transform: none; }
+.fm-locked .fm-funlock { opacity: 1; }
+.fm-frameline { display: inline-flex; align-items: center; gap: 10px; font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; }
+.fm-frameline b { color: var(--accent); }
+.fm-frameline .fm-btn[data-small] { margin-top: 0; }
+.fm-osd .fm-frole, .fm-osd .fm-frameline b, .fm-osd .fm-fbar.fm-up em { color: var(--col); }
+.fm-osd .fm-fbar.fm-up i b { background: var(--col); }
+.fm-osd .fm-fsel { background: var(--col); color: #000; }
+.fm-osd .fm-frame.fm-sel { border: 2px solid var(--col); box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px var(--col); }
+.fm-osd .fm-frame:focus .fm-fsel, .fm-osd .fm-frame:hover .fm-fsel { background: #000; color: var(--col); }
+.fm-osd .fm-frame:focus .fm-fbar em, .fm-osd .fm-frame:hover .fm-fbar em { color: #000; }
+.fm-osd .fm-tag.fm-funlock, .fm-osd .fm-funlock { text-transform: none; }
+.fm-osd .fm-frame:focus .fm-fbar i b, .fm-osd .fm-frame:hover .fm-fbar i b { background: #000; }
+.fm-osd .fm-frame:focus .fm-fbar.fm-up i b, .fm-osd .fm-frame:hover .fm-fbar.fm-up i b { opacity: 1; }
+.fm-hangar { width: min(1480px, 96vw); }
+.fm-frames { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fm-frame .fm-cfoot { flex-wrap: wrap; row-gap: 4px; }
+.fm-frame .fm-funlock { flex: 1 1 100%; line-height: 1.3; }
+@media (max-width: 900px), (max-height: 600px) { .fm-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

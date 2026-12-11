@@ -124,6 +124,8 @@ export function createEnemyManager(game, opts = {}) {
       radius: def.radius, hp: def.hp, maxHp: def.hp, alive: true, age: 0,
       target: o.target || null, state: 'idle', isBoss: !!def.isBoss, mesh: null,
       parent: o.parent || null, children: null, podIndex: -1, podsAlive: 0,
+      // tether pair (content round 2): partner, link state; linkMesh only on the lead
+      partner: null, tetherLead: false, linked: false, linkDownUntil: 0, linkWarned: false, frantic: false, linkMesh: null, linkSpan: 0,
       siteBias: o.site || null, yaw: 0, pitch: 0, roll: 0,
       noTerrain: false, terminal: false, vyMin: -Infinity,
       lonMax: def.accel, latMax: def.turnAccel, speedCap: def.speed,
@@ -168,9 +170,31 @@ export function createEnemyManager(game, opts = {}) {
       }
       e.podsAlive = def.podOffsets.length;
     }
+    // tether pair: the first spawn is the lead and makes its wing beside it (opts.span overrides)
+    if (def.link && !o.partner) {
+      const span = o.span ?? def.link.span;
+      const hv = Math.hypot(e.vel.x, e.vel.z) || 1;
+      const px = e.pos.x - (e.vel.z / hv) * span, pz = e.pos.z + (e.vel.x / hv) * span;   // to its left
+      const w = spawn(typeId, _lp.set(px, e.pos.y, pz), { ...o, partner: e, vel: e.vel, target: e.target, squad: o.squad });
+      linkPair(e, w, span);
+    }
     // mesh now, not at the next update: enemies spawned while paused (or by tools) are drawn at once
     ensureModels(); attachMesh(e); e.mesh?.userData.tick?.(0, e);
     return e;
+  }
+
+  function linkPair(a, b, span) {
+    a.partner = b; b.partner = a;
+    a.tetherLead = true; b.tetherLead = false;
+    a.linked = b.linked = true;
+    a.linkSpan = b.linkSpan = span;
+    b.orbitDir = -a.orbitDir;
+    emit('tether:link', { enemy: a, partner: b, linked: true, initial: true });
+  }
+
+  /** True while a ram on e only bounces: carrier core with pods alive, tether drone with its link up. */
+  function isShielded(e) {
+    return !!((e.def.immuneWhilePods && e.podsAlive > 0) || (e.def.link && e.linked));
   }
 
   function placePod(pod) {
@@ -228,7 +252,7 @@ export function createEnemyManager(game, opts = {}) {
     stats.killed++;
     releaseMesh(e.type, e.mesh); e.mesh = null;
     if (!updating) removeFromList(e); else dirty = true;
-    if (cause === 'despawn') { killPods(e); return; }
+    if (cause === 'despawn') { killPods(e); unpair(e, cause); return; }
     const byPlayer = cause === 'ram' || !!info?.byPlayer;
     emit('enemy:killed', { enemy: e, cause, pos: e.pos, byPlayer });
     if (e.parent && e.def.attached) {
@@ -238,6 +262,21 @@ export function createEnemyManager(game, opts = {}) {
     }
     if (e.def.splitCount && cause === 'split') split(e);    // only its own trigger splits it: a ram kill spawns nothing
     killPods(e);
+    unpair(e, cause);
+  }
+  /** A tether drone is gone: drop the link mesh; the survivor goes frantic (not on a silent despawn). */
+  function unpair(e, cause) {
+    if (!e.def.link) return;
+    if (e.linkMesh) { releaseMesh('__link', e.linkMesh); e.linkMesh = null; }
+    const o = e.partner;
+    e.partner = null; e.linked = false;
+    if (!o) return;
+    o.partner = null; o.linked = false; o.tetherLead = false;
+    if (o.linkMesh) { releaseMesh('__link', o.linkMesh); o.linkMesh = null; }
+    if (o.alive && cause !== 'despawn') {
+      o.frantic = true; o.state = 'frantic';
+      emit('tether:frantic', { enemy: o, lost: e, cause });
+    }
   }
   function killPods(e) {
     if (!e.children) return;
@@ -266,9 +305,9 @@ export function createEnemyManager(game, opts = {}) {
 
   function damage(e, amount, cause = 'ram', info = null) {
     if (!e || !e.alive || amount <= 0) return false;
-    if (e.def.immuneWhilePods && e.podsAlive > 0) {
+    if (isShielded(e)) {
       e.shieldFlash = 1;
-      emit('enemy:immune', { enemy: e, cause });
+      emit('enemy:immune', { enemy: e, cause, reason: e.def.link ? 'link' : 'pods' });
       return false;
     }
     e.hp -= amount;
@@ -366,7 +405,7 @@ export function createEnemyManager(game, opts = {}) {
     e.noTerrain = false; e.terminal = false; e.vyMin = -Infinity;
     e.lonMax = def.accel; e.latMax = def.turnAccel; e.speedCap = def.speed;
     e.crashable = false; e.clearNow = 0; e.lookNow = 0; e.climbMax = 0; e.minSpeed = 0; e.noContain = false; e.inFormation = false;
-    if (!(e.route && !e.routeDone && def.brain !== 'courier' && routeTransit(e, ctx, _desired))) BRAINS[def.brain](e, ctx, _desired);
+    if (!(e.route && !e.routeDone && !def.ownRoute && routeTransit(e, ctx, _desired))) BRAINS[def.brain](e, ctx, _desired);
     if (!e.alive) return;
     loiterIfIdle(e, ctx, _desired);
     if (!e.noTerrain) {
@@ -409,6 +448,11 @@ export function createEnemyManager(game, opts = {}) {
       m.position.copy(e.pos);
       m.quaternion.copy(e.quat);
       m.userData.tick?.(dt, e);
+      // tether link beam: one mesh per pair, owned by the lead
+      if (e.tetherLead && e.partner && models?.createTetherLink) {
+        if (!e.linkMesh) { e.linkMesh = takeMesh('__link', () => models.createTetherLink()); if (e.linkMesh) game.scene.add(e.linkMesh); }
+        e.linkMesh?.userData.tick?.(dt, e, e.partner, ctx.now);
+      }
     }
     for (const b of bombs) {
       if (!b.mesh) attachBombMesh(b);
@@ -426,6 +470,7 @@ export function createEnemyManager(game, opts = {}) {
     for (const e of list) {
       e.alive = false;
       releaseMesh(e.type, e.mesh); e.mesh = null;
+      if (e.linkMesh) { releaseMesh('__link', e.linkMesh); e.linkMesh = null; }
     }
     list.length = 0;
     for (const b of bombs) { b.alive = false; releaseMesh('__bomb', b.mesh); b.mesh = null; }
@@ -439,7 +484,7 @@ export function createEnemyManager(game, opts = {}) {
     get aliveCount() { return list.length; },
     /** The alive carrier (boss) or null. */
     get boss() { for (const e of list) if (e.isBoss) return e; return null; },
-    spawn, update, damage, kill, clear, dropBomb, launchFrom, emit,
+    spawn, update, damage, kill, clear, dropBomb, launchFrom, emit, isShielded,
     /** Squads by id: { id, members, leader, ... }. */
     squads,
     squad(id) { return squads.get(id) || null; },

@@ -47,6 +47,20 @@ function loadBest() {
     return Number.isFinite(v) && v > 0 ? v : 0;
   } catch { return 0; }
 }
+const BESTS_KEY = 'fpv-interceptor-longwatch';
+const BESTS_KEEP = 5;
+function loadBests() {
+  try {
+    const ls = typeof localStorage !== 'undefined' ? localStorage : null;
+    const a = ls ? JSON.parse(ls.getItem(BESTS_KEY) || '[]') : [];
+    return Array.isArray(a) ? a.filter(r => r && typeof r === 'object' && Number.isFinite(r.wave)) : [];
+  } catch { return []; }
+}
+function saveBests(list) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(BESTS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+/** Long Watch table order: furthest wave first, then score, then the longer watch. */
+const byBest = (a, b) => (b.wave - a.wave) || (b.score - a.score) || (b.time - a.time);
 function saveBest(v) {
   try { if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, String(v)); } catch { /* ignore */ }
 }
@@ -58,7 +72,21 @@ export function createScore(game) {
   const score = {
     score: 0, combo: 1, comboTimer: 0, kills: 0, best: loadBest(), stats: newStats(),
     update, reset, save, award, medalFor, extendCombo,
+    /** Long Watch personal bests, top 5: [{ wave, score, time (s), kills, date (ISO) }], best first. */
+    longWatchBests: () => bests.map(r => ({ ...r })),
+    /** Record a finished Long Watch run; returns its place in the table (1..5) or 0. Called on game:over in endless. */
+    recordLongWatch,
   };
+  let bests = loadBests().sort(byBest).slice(0, BESTS_KEEP);
+  function recordLongWatch(run) {
+    if (!run || !Number.isFinite(run.wave)) return 0;
+    const r = { wave: run.wave | 0, score: Math.round(run.score || 0), time: Math.round(run.time || 0), kills: run.kills | 0, date: run.date || new Date().toISOString() };
+    bests.push(r); bests.sort(byBest); bests = bests.slice(0, BESTS_KEEP);
+    saveBests(bests);
+    const place = bests.indexOf(r) + 1;
+    game.events.emit('longwatch:record', { ...r, place });
+    return place;
+  }
   /** Skill reward (diveram, headon, highg, boostram): more time to chain the next kill. Only a live combo is extended. */
   function extendCombo(seconds) {
     if (!(seconds > 0) || timeLeft <= 0) return false;
@@ -143,7 +171,13 @@ export function createScore(game) {
   game.events.on('ram:deflect', () => { score.stats.deflects++; });
 
   game.events.on('player:destroyed', () => { score.stats.lostDrones++; breakCombo(); });
-  game.events.on('game:over', () => save());
+  game.events.on('game:over', () => {
+    save();
+    if (endless()) {
+      const w = game.systems && game.systems.waves;
+      recordLongWatch({ wave: w ? w.index : 0, score: score.score, time: score.stats.time, kills: w ? w.kills : score.kills });
+    }
+  });
 
   function update(dt) {
     if (game.state && game.state !== 'playing') return;

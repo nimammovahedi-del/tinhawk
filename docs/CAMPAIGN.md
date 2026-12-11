@@ -318,6 +318,35 @@ is flyable), `signal.jammed` 0..1 from enemies whose `def.jam` is set (`{ radius
 **Score**: listen for `skill:bonus` and add the points (`score:add` with the label), medals from the mission
 thresholds, keep `score.stats`.
 
+**Content round: pack 2, challenge cards, Long Watch.**
+
+Mission pack 2 (`src/missions/pack2.js`):
+- Missions m9..m14, registered into `PACK2`. `MISSIONS` stays the eight-mission campaign; `missionById` finds all.
+- The pack opens once M4 is completed, all six at once.
+
+| Mission | Idea |
+|---|---|
+| m9 Lamplight | Night convoy, no convoy marker (`def.escortSite`); Hearth calls the lights' position. |
+| m10 Span | Four bomber runs at the bridge from new sides; three passes under the deck are a bonus. |
+| m11 Dark Relay | `mission.active.radarDown` until three repeater pads are held 4 s each, and no threat markers. |
+| m12 Two Fronts | Two driven carriers park over the village and the plant and bombard. |
+| m13 Gauntlet | Time trial; `def.timeTrial`, and `def.timeWeight: 4` makes the clock part 4000. |
+| m14 Duel | Three hunters of rising skill over the lake. |
+
+Challenge cards (`src/missions/challenges.js`):
+- c1..c8 with `kind: 'challenge'`, registered into `CHALLENGES`. They open after M1.
+- Results carry `kind` and `stat` (`def.stat(M, ok)`, a short headline).
+
+Campaign API:
+- `list(pack = 1)`: rows also carry `pack`.
+- `packs()` -> `[{ id, name, unlocked, lockText, total, done }]`.
+- `challenges()` -> `[{ id, name, rule, tagline, length, unlocked, lockText, medal, medals, best, bestRating, bestTime, bestStat, attempts, done }]`.
+- `next(id)` stays within a pack.
+- `def.medalPoints = [silver, gold]` sets a definition's medal lines.
+
+HUD contract:
+- While `game.mission.active.radarDown > 0`, hide the radar and the threat markers. `land` markers stay; they are the repeater beacons.
+
 ## Enemies and combat (enemy agent)
 
 Owns `src/enemies/types.js`, `ai.js`, `manager.js`, `src/combat/*`, `dev/enemies.html`, their unit tests.

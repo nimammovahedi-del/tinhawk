@@ -16,7 +16,7 @@ const FALLBACK = {
 };
 const BEST_KEY = 'fpv-interceptor-best';
 /** The game's display name, in one place so it can be swapped. The last word is drawn in the accent colour. */
-export const GAME_TITLE = 'FPV Interceptor';
+export const GAME_TITLE = 'Tinhawk';
 const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy' };
 const SKILL_NAMES = {
   lowpass: 'Low pass', threadgap: 'Threaded a gap', underbridge: 'Under the bridge', gorgerun: 'Gorge run', diveram: 'Dive ram',
@@ -187,6 +187,22 @@ export function createMenus(game) {
     cur[a] = [code];
     saveKeys(cur);
   }
+  // ---- hangar (game.hangar from systems/hangar.js)
+  const frameName = () => { try { return (game.hangar && game.hangar.current().name) || ''; } catch (e) { return ''; } };
+  function frameCard(a) {
+    const lock = !a.unlocked, sel = a.selected;
+    let bars = '';
+    for (const s of game.hangar.stats(a.id)) {
+      const w = Math.max(4, Math.min(100, s.rel / 2 * 100)), cls = s.rel > 1.005 ? ' fm-up' : s.rel < 0.995 ? ' fm-down' : '';
+      bars += `<div class="fm-fbar${cls}"><span>${esc(s.label)}</span><i><b style="width:${w.toFixed(1)}%"></b><u></u></i><em>${esc(s.text)}</em></div>`;
+    }
+    return `<button class="fm-card fm-frame fm-nav${lock ? ' fm-locked' : ''}${sel ? ' fm-sel' : ''}" data-act="${lock ? 'framelocked' : 'frame'}" data-id="${esc(a.id)}" ${lock ? 'aria-disabled="true"' : ''} aria-pressed="${sel}">
+      <span class="fm-fhead"><span class="fm-cname">${esc(a.name)}</span><span class="fm-frole">${esc(a.role)}</span></span>
+      <span class="fm-tag">${esc(a.description)}</span>
+      <span class="fm-fbars">${bars}</span>
+      <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span><span class="fm-funlock">${esc(game.hangar.unlockRule)}</span>` : sel ? '<span class="fm-fsel">SELECTED</span>' : '<span class="fm-cbest">SELECT</span>'}</span>
+    </button>`;
+  }
   const muteLabel = () => 'Sound: ' + (game.audio && game.audio.muted ? 'Muted' : 'On') + ' <small>N in flight</small>';
   const assistOffered = id => { try { return !!(game.campaign && game.campaign.offerAssist && game.campaign.offerAssist(id)); } catch (e) { return false; } };
   const assistLabel = () => 'Reduced threat: ' + (game.campaign && game.campaign.assist ? 'On' : 'Off');
@@ -232,6 +248,7 @@ export function createMenus(game) {
         <nav class="fm-menu">
           ${btn(`Campaign <small>${done}/${list.length} complete${next ? ' - next: ' + esc(next.name) : ''}</small>`, 'campaign', 'data-primary')}
           ${btn('Long Watch <small>endless waves, all three sites</small>', 'endless')}
+          ${game.hangar ? btn(`Hangar <small>airframe: ${esc(frameName())}</small>`, 'hangar') : ''}
           ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
           ${btn('Controls <small>keyboard and gamepad</small>', 'controls')}
         </nav>
@@ -312,7 +329,7 @@ export function createMenus(game) {
           <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
-        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
+        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : ''}${btn('Back', 'missions', 'data-back')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
       </div>${hints('back')}`;
     },
 
@@ -440,6 +457,18 @@ export function createMenus(game) {
         ${kills ? `<div class="fm-kills">${kills}</div>` : ''}
         <div class="fm-row">${btn('Restart', 'restart', 'data-primary')}${btn('Title', 'title', 'data-back')}</div>
       </div>${hints('title')}`;
+    },
+
+    hangar(data) {
+      const list = game.hangar ? game.hangar.list() : [];
+      const open = list.filter(a => a.unlocked).length, cur = list.find(a => a.selected) || list[0] || {};
+      const fromBrief = data && data.from === 'briefing';
+      return `${header('HANGAR // SELECT AIRFRAME', 'AIRFRAMES ' + open + '/' + list.length)}
+      <div class="fm-panel fm-wide fm-hangar">
+        <p class="fm-sub">Bars compare each airframe with the standard Warden (tick mark). Your choice flies every mission.</p>
+        <div class="fm-cards fm-frames">${list.map(frameCard).join('')}</div>
+        <div class="fm-row">${btn(fromBrief ? 'Back to briefing' : 'Done', 'hangarback', 'data-back data-primary')}<span class="fm-hint" data-msg>Flying: ${esc(cur.name || '')}${cur.role ? ' (' + esc(cur.role) + ')' : ''}</span></div>
+      </div>${hints('back')}`;
     },
 
     controls() {
@@ -905,6 +934,15 @@ export function createMenus(game) {
       case 'brief': show('briefing', { id: el.dataset.id }); break;
       case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
+      case 'hangar': {
+        if (!game.hangar) break;
+        show('hangar', el.dataset.from === 'briefing' ? { from: 'briefing', id: el.dataset.id } : { from: 'title' });
+        focusEl(root.querySelector('.fm-frame.fm-sel') || root.querySelector('.fm-frame'));
+        break;
+      }
+      case 'frame': if (game.hangar && game.hangar.select(el.dataset.id)) show('hangar', api.data); break;
+      case 'framelocked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = 'Locked: ' + (game.hangar ? game.hangar.unlockRule : ''); el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
+      case 'hangarback': { const d = api.data || {}; if (d.from === 'briefing') show('briefing', { id: d.id }); else show('title'); break; }
       case 'resume': emit('ui:resume'); break;
       case 'retry': emit('ui:retry'); break;
       case 'restart': emit('ui:restart'); break;

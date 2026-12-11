@@ -11,6 +11,8 @@
 // Interface: docs/CAMPAIGN.md ("Missions and systems"). Script API: the `M` object below.
 import * as THREE from 'three';
 import { missionById, ENDLESS, CONTROL, PILOT, RATING, MISSIONS } from './missions.js';
+import './pack2.js';            // registers mission pack 2 (m9..m14)
+import './challenges.js';       // registers the challenge cards
 import { mulberry32, clamp, clamp01, damp } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
@@ -1041,7 +1043,8 @@ export function createMissionDirector(game) {
     const result = {
       missionId: def.id, name: def.name, success, reason, reasonText: text || (success ? 'Mission complete.' : 'Mission failed.'),
       score: total, rating: rating.total, ratingParts: rating.parts, medal, medals: def.medals, par: def.par,
-      assist: R.assist, assistText: R.assist ? ASSIST.text : null, skipped: !!R.skipped,
+      assist: R.assist, assistText: R.assist ? ASSIST.text : null, skipped: !!R.skipped, kind: def.kind || 'mission',
+      stat: (() => { try { return def.stat ? def.stat(M, success) : null; } catch { return null; } })(),
       missed: missedFor(def, rating, medal, success), nextMedal: null,
       tip: success ? null : tipFor(def, reason),
       adapt: mission.adaptLog.slice(),
@@ -1080,7 +1083,8 @@ export function createMissionDirector(game) {
     if (ids.length) parts.push({ label: 'Sites', points: Math.round(RATING.sites * ids.reduce((a, s) => a + s.integrity, 0) / ids.length), max: RATING.sites });
     let tp = null;
     try { tp = def.rateTime?.(M) || null; } catch (err) { console.error('[mission] rateTime', err); }
-    if (tp) parts.push({ label: tp.label, points: success ? Math.round(RATING.time * clamp01(tp.frac)) : 0, max: RATING.time, key: 'Time', tip: tp.tip });
+    const tmax = RATING.time * (def.timeWeight || 1);       // a time trial weighs its clock part more (def.timeWeight)
+    if (tp) parts.push({ label: tp.label, points: success ? Math.round(tmax * clamp01(tp.frac)) : 0, max: tmax, key: 'Time', tip: tp.tip });
     else { const par = def.par?.time || 300; parts.push({ label: 'Time', points: success ? Math.round(RATING.time * clamp01((par * 1.5 - mission.flightTime) / (par * 0.7))) : 0, max: RATING.time }); }
     const af = def.airframes;
     parts.push({ label: 'Airframes', points: Number.isFinite(af) && af > 0 ? Math.round(RATING.airframes * clamp01((af - mission.losses) / af)) : (mission.losses === 0 ? RATING.airframes : 0), max: RATING.airframes });

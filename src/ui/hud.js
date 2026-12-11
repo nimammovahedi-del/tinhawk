@@ -1107,7 +1107,9 @@ export function createHud(game) {
       const bat = pl.battery == null ? 1 : clamp01(pl.battery), q = pl.signal == null ? 1 : clamp01(pl.signal);
       const mode = (fl.mode || (game.settings && game.settings.flightMode) || 'angle') === 'acro' ? 'ACRO' : 'ANGL';
       const ok = (v, lim) => (v >= lim ? 'OK' : 'LOW');
-      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode, cx, cy + 184 * u, H.dim, 'center', sm);
+      // the airframe flown this mission, on the first pad of the run only
+      const af = pl.deployed <= 1 && game.hangar && game.hangar.current ? game.hangar.current() : null;
+      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode + (af ? '   FRAME ' + String(af.name).toUpperCase() : ''), cx, cy + 184 * u, H.dim, 'center', sm);
     } else {
       const charging = clock - rechargeT < 0.7;
       const bat = pl.battery == null ? 1 : clamp01(pl.battery), hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;

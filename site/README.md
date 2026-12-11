@@ -35,7 +35,7 @@ Use other formats by changing the `src`; keep `width` / `height` at the image's 
 
 ## The name
 
-The working title is written literally as `FPV Interceptor` (always this exact spelling; headings show
+The working title is written literally as `Tinhawk` (always this exact spelling; headings show
 it in capitals through CSS only). To rename, replace that string in `site/*.html`; it is not used in
 any file name.
 

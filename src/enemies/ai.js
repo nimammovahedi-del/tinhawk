@@ -377,7 +377,7 @@ export function ensureTarget(e, ctx) {
   return e.target;
 }
 
-const IDLE_LOITER = { scout: 1, kamikaze: 1, bomber: 1, splitter: 1, heavy: 1, swarmlet: 1 };
+const IDLE_LOITER = { scout: 1, kamikaze: 1, bomber: 1, splitter: 1, heavy: 1, swarmlet: 1, decoy: 1, runner: 1 };
 /**
  * Nothing left to attack (no live target anywhere): circle the valley centre instead of parking on
  * the aim point. Called by the manager after the brain; no-op for brains with their own idle logic.
@@ -1606,15 +1606,375 @@ function countHunters(M, carrier) {
   return n;
 }
 
+// ------------------------------------------------------------------------- content round 2
+
+/** Decoy speed for its skill: speedLow (0) .. speed (0.5) .. speedHigh (1). */
+export function decoySpeed(e) {
+  const d = e.def, s = e.skill ?? 0.5;
+  return s <= 0.5 ? lerp(d.speedLow, d.speed, s * 2) : lerp(d.speed, d.speedHigh, (s - 0.5) * 2);
+}
+
+/**
+ * Decoy: a bomber's routine without bombs. Bomb run at a site (with the same 'bombrun' telegraph,
+ * flagged decoy: true, and bay lights), overfly, egress, turn, repeat; after run.passes passes or
+ * run.life s it climbs out of the valley and is removed quietly (cause 'despawn', no escape event).
+ */
+function decoyBrain(e, ctx, desired) {
+  const def = e.def, R = def.run, speed = decoySpeed(e);
+  e.speedCap = speed;
+  if (e.state !== 'leave' && (e.age > R.life || e.passes >= R.passes)) { e.state = 'leave'; e.bayOpen = 0; }
+  if (e.state === 'leave') {
+    const r = Math.hypot(e.pos.x, e.pos.z) || 1;
+    desired.set((e.pos.x / r) * speed * 1.2, 0, (e.pos.z / r) * speed * 1.2);
+    e.speedCap = speed * 1.2; e.noContain = true;
+    holdAltitude(e, groundAhead(e, ctx, 3) + e.altPref + 30, speed, desired, 0.5);
+    if (r > LAYOUT.playRadius - 80) ctx.manager.kill(e, 'despawn');
+    return;
+  }
+  if (e.state === 'egress') {
+    e.timer -= ctx.dt;
+    const h = Math.hypot(e.vel.x, e.vel.z) || 1;
+    desired.set((e.vel.x / h) * speed, 0, (e.vel.z / h) * speed);
+    wander(e, ctx, speed * 0.3, desired);
+    holdAltitude(e, groundAhead(e, ctx, 3) + e.altPref, speed, desired, 0.5);
+    bomberDodge(e, ctx, desired);
+    if (e.timer <= 0) {
+      e.passes++;
+      e.state = 'run'; e.runTime = 0; e.runInAt = -1; e.bayOpen = 0;
+      const old = e.target;
+      e.target = pickTarget(e, ctx, { exclude: old, site: old?.site });
+    }
+    return;
+  }
+  ensureTarget(e, ctx);
+  e.state = 'run';
+  e.runTime += ctx.dt;
+  const dx = e.aim.x - e.pos.x, dz = e.aim.z - e.pos.z, dh = Math.hypot(dx, dz);
+  if (dh > 1e-3) { desired.x = (dx / dh) * speed; desired.z = (dz / dh) * speed; }
+  holdAltitude(e, groundAhead(e, ctx, 3) + e.altPref, speed, desired, 0.5);
+  if (dh > 160) bomberDodge(e, ctx, desired);
+  // the same run-in telegraph as a bomber (flagged decoy: true for tools; the HUD may choose to show it)
+  if (e.runInAt < 0 && e.target) {
+    const fall = Math.sqrt(Math.max(0, 2 * (e.pos.y - e.aim.y) / ctx.T.gravity));
+    if (dh < speed * (fall + R.windup + 0.4)) {
+      e.runInAt = ctx.now; e.bayOpen = 1;
+      ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'bombrun', enemy: e, target: e.target, time: R.windup, decoy: true });
+    }
+  }
+  // over the target (or past it): a dry pass, then egress
+  if (e.runInAt >= 0 && (dh < 10 || (dh < 60 && dx * e.vel.x + dz * e.vel.z < 0))) {
+    e.state = 'egress'; e.timer = R.egress; e.bayOpen = 0;
+    ctx.manager.emit('decoy:pass', { enemy: e, target: e.target });
+  }
+  if (e.runTime > 60) { e.runTime = 0; e.target = pickTarget(e, ctx, { exclude: e.target }); }
+}
+
+// segment / segment closest distance (scratch results; no allocation)
+const _seg = { d: Infinity, s: 0, t: 0 };
+/** Closest distance between segments p0-p1 and q0-q1; _seg.s / _seg.t = params on each (0..1). */
+export function segSegDist(p0, p1, q0, q1) {
+  const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
+  const vx = q1.x - q0.x, vy = q1.y - q0.y, vz = q1.z - q0.z;
+  const wx = p0.x - q0.x, wy = p0.y - q0.y, wz = p0.z - q0.z;
+  const a = ux * ux + uy * uy + uz * uz, b = ux * vx + uy * vy + uz * vz, c = vx * vx + vy * vy + vz * vz;
+  const d = ux * wx + uy * wy + uz * wz, f = vx * wx + vy * wy + vz * wz;
+  const den = a * c - b * b;
+  let s = 0, t;
+  if (a < 1e-9) { s = 0; t = c > 1e-9 ? clamp(f / c, 0, 1) : 0; }
+  else {
+    s = den > 1e-9 ? clamp((b * f - c * d) / den, 0, 1) : 0;
+    t = c > 1e-9 ? (b * s + f) / c : 0;
+    if (t < 0) { t = 0; s = clamp(-d / a, 0, 1); } else if (t > 1) { t = 1; s = clamp((b - d) / a, 0, 1); }
+  }
+  const dx = wx + ux * s - vx * t, dy = wy + uy * s - vy * t, dz = wz + uz * s - vz * t;
+  _seg.d = Math.sqrt(dx * dx + dy * dy + dz * dz); _seg.s = s; _seg.t = t;
+  return _seg;
+}
+
+/** Drop a tether pair's link (cause 'stretch' | 'cut' | other) for its skill's link.down seconds. */
+export function dropLink(e, ctx, cause) {
+  const o = e.partner, L = e.def.link;
+  if (!o || !e.linked) return false;
+  // a cut overloads the link: longer down and both drones reel (slow) for reelTime: time to turn back
+  const down = lerp(L.down[0], L.down[1], e.skill ?? 0.5) * (cause === 'cut' ? L.cutDownMul : 1);
+  e.linked = o.linked = false;
+  e.linkDownUntil = o.linkDownUntil = ctx.now + down;
+  e.linkWarned = o.linkWarned = false;
+  e.reelUntil = o.reelUntil = cause === 'cut' ? ctx.now + L.reelTime : -1;
+  e.scissorUntil = -1; e.scissorAt = ctx.now + down + lerp(L.scissorEvery[0], L.scissorEvery[1], e.skill ?? 0.5);
+  ctx.manager.emit('tether:break', { enemy: e, partner: o, cause, time: down });
+  return true;
+}
+
+/** The lead runs the pair's link: stretch drop, fly-through cut, relink (with telegraphs), span. */
+function tetherLink(e, o, ctx) {
+  const L = e.def.link, now = ctx.now, p = ctx.player;
+  const dist = e.pos.distanceTo(o.pos);
+  e.linkDist = o.linkDist = dist;
+  if (e.linked) {
+    if (dist > L.breakAt) dropLink(e, ctx, 'stretch');
+    else if (ctx.airborne && p.prevPos) {
+      // flown through: his path this step crosses the beam away from both drones
+      const r = segSegDist(p.prevPos, p.pos, e.pos, o.pos);
+      if (r.d < L.radius && r.t > L.cutEnds && r.t < 1 - L.cutEnds) dropLink(e, ctx, 'cut');
+    }
+  } else {
+    if (!e.linkWarned && now >= e.linkDownUntil - L.warn) {
+      e.linkWarned = o.linkWarned = true;
+      ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'tether-relink', enemy: e, partner: o, time: Math.max(0, e.linkDownUntil - now) });
+    }
+    if (now >= e.linkDownUntil && dist < L.relinkAt) {
+      e.linked = o.linked = true;
+      ctx.manager.emit('tether:link', { enemy: e, partner: o, linked: true });
+    }
+  }
+  // spacing: normal, tight while he is near (skill), wide during a scissor
+  if (e.scissorAt < 0) e.scissorAt = now + lerp(L.scissorEvery[0], L.scissorEvery[1], e.skill ?? 0.5) * (0.6 + 0.4 * ctx.rng());
+  let goal = L.span;
+  if (e.linked && e.state !== 'attack' && now >= e.scissorAt && e.scissorUntil < now) {
+    e.scissorUntil = now + L.scissorTime;
+    e.scissorAt = now + L.scissorTime + lerp(L.scissorEvery[0], L.scissorEvery[1], e.skill ?? 0.5);
+    ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'tether-stretch', enemy: e, partner: o, time: Math.max(0.3, (L.breakAt - dist) / (L.scissorSpeed * 0.62)) });   // the pair lags the span goal: about 0.62 x scissorSpeed apart
+  }
+  if (now < e.scissorUntil) goal = L.scissorSpan;
+  else if (e.linked && (e.skill ?? 0.5) >= L.tightSkill && ctx.airborne && p.pos.distanceTo(e.pos) < L.tightRange) goal = L.spanTight;
+  const step = L.scissorSpeed * ctx.dt;
+  e.linkSpan += clamp(goal - e.linkSpan, -step, step);
+  o.linkSpan = e.linkSpan;
+}
+
+/** Tether pair. The lead flies the attack; the wing holds station beside it at linkSpan. */
+function tetherBrain(e, ctx, desired) {
+  const def = e.def, o = e.partner;
+  if (e.frantic || !o || !o.alive) return tetherFrantic(e, ctx, desired);
+  if (e.tetherLead) tetherLink(e, o, ctx);
+  if (ctx.now < e.reelUntil) {
+    // link cut: reeling, slow and wobbling, nose still along its track
+    const L = def.link, hs = Math.hypot(e.vel.x, e.vel.z) || 1, w = Math.sin(ctx.now * 9 + e.id) * 0.5;
+    desired.set((e.vel.x / hs) * L.reelSpeed - (e.vel.z / hs) * L.reelSpeed * w, 0, (e.vel.z / hs) * L.reelSpeed + (e.vel.x / hs) * L.reelSpeed * w);
+    holdAltitude(e, groundAhead(e, ctx, 1.5) + e.altPref, def.speed, desired, 0.6);
+    e.speedCap = def.speed; e.lonMax = def.accel * 1.5;
+    e.state = 'reel';
+    return;
+  }
+  // link down, skill >= 0.5: one break from a fast closing player per drone (like a scout)
+  if (e.jinkT > 0) {
+    e.jinkT -= ctx.dt;
+    e.speedCap = def.speed * 1.4;
+    desired.copy(e.jinkDir).multiplyScalar(def.speed * 1.4);
+    return;
+  }
+  if (!e.linked && ctx.airborne && e.skill >= 0.5 && ctx.now >= e.evadeCd && threatClosing(e, ctx, 60) > 22) {
+    e.evadeCd = ctx.now + 4;
+    if (ctx.rng() < lerp(0.3, 0.7, (e.skill - 0.5) * 2)) {
+      breakDir(e, ctx, e.jinkDir); e.jinkT = 0.8;
+      ctx.manager.emit('enemy:evade', { enemy: e });
+      return;
+    }
+  }
+  if (e.tetherLead) {
+    ensureTarget(e, ctx);
+    const dh = Math.hypot(e.aim.x - e.pos.x, e.aim.z - e.pos.z);
+    if (e.target && dh < def.terminalRange && losClear(e, ctx)) {
+      if (e.state !== 'attack') ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'tether-attack', enemy: e, partner: o, target: e.target, time: dh / (def.speed * 1.2) });
+      e.state = 'attack'; e.speedCap = def.speed * 1.2; attack(e, desired, def.speed * 1.2); return;
+    }
+    e.state = e.linked ? 'linked' : 'open';
+    cruise(e, ctx, desired, def.speed);
+    return;
+  }
+  // wing: station on the lead's left at linkSpan, matching its velocity
+  if (o.state === 'attack') {
+    e.target = o.target;
+    if (e.target) aimAt(e, ctx);
+    e.state = 'attack'; e.speedCap = def.speed * 1.2; attack(e, desired, def.speed * 1.2); return;
+  }
+  const hv = Math.hypot(o.vel.x, o.vel.z) || 1;
+  const sx = o.pos.x - (o.vel.z / hv) * e.linkSpan, sz = o.pos.z + (o.vel.x / hv) * e.linkSpan;
+  desired.set(o.vel.x + (sx - e.pos.x) * 0.9, 0, o.vel.z + (sz - e.pos.z) * 0.9);
+  const lim = def.speed * 1.6, l = Math.hypot(desired.x, desired.z);
+  if (l > lim) { desired.x *= lim / l; desired.z *= lim / l; }
+  const gy = groundAhead(e, ctx, 1.5) + def.clearance;
+  holdAltitude(e, Math.max(gy, o.pos.y), lim, desired, 1.2);
+  e.speedCap = lim; e.latMax = def.turnAccel * 1.5; e.lonMax = def.accel * 1.5;
+  e.state = o.state;
+}
+
+/** The survivor of a tether pair: fast, weaving, straight for its target. */
+function tetherFrantic(e, ctx, desired) {
+  const def = e.def, F = def.frantic;
+  e.state = 'frantic';
+  ensureTarget(e, ctx);
+  const sp = F.speed * sk(e, 0.06);
+  e.speedCap = sp; e.lonMax = F.accel; e.latMax = F.turnAccel; e.minSpeed = sp * 0.6;
+  const dx = e.aim.x - e.pos.x, dz = e.aim.z - e.pos.z, dh = Math.hypot(dx, dz);
+  if (e.target && dh < def.terminalRange * 1.3 && losClear(e, ctx)) { attack(e, desired, sp); return; }
+  cruise(e, ctx, desired, sp);
+  weave(e, dx, dz, sp * F.weave, 2.2, desired);
+}
+
+// --- runner
+const _bridgeQ = { d: Infinity, u: 0 };
+/** Horizontal distance from (x, z) to the bridge deck line (LAYOUT.bridge). */
+function bridgeDist(x, z) {
+  const B = LAYOUT.bridge;
+  if (!B) { _bridgeQ.d = Infinity; return _bridgeQ; }
+  const ax = B.axis[0], az = B.axis[1], h = B.length / 2;
+  const u = clamp((x - B.x) * ax + (z - B.z) * az, -h, h);
+  _bridgeQ.d = Math.hypot(x - (B.x + ax * u), z - (B.z + az * u)); _bridgeQ.u = u;
+  return _bridgeQ;
+}
+/** Is (x, z), flying along yaw, a bridge slow spot? Crossing the deck line (over / under it), or at
+ *  either end of the deck when it runs along the road over it (the abutments, not the whole span). */
+function atBridge(x, z, yaw, range) {
+  const B = LAYOUT.bridge;
+  if (!B) return false;
+  const q = bridgeDist(x, z);
+  if (q.d >= range) return false;
+  const along = Math.abs(Math.sin(yaw) * B.axis[0] + Math.cos(yaw) * B.axis[1]) > 0.7;
+  return !along || Math.abs(Math.abs(q.u) - B.length / 2) < 1 || q.d > B.width;
+}
+
+/** Valley seeking: the heading (yaw) from (x, z) toward e.aim that keeps lowest, with a pull to the target. */
+function planValley(e, ctx, x, z, prevYaw) {
+  const P = e.def.plan;
+  const ty = Math.atan2(e.aim.x - x, e.aim.z - z);
+  const dist = Math.hypot(e.aim.x - x, e.aim.z - z);
+  let best = ty, bestC = Infinity;
+  for (let k = -P.fan; k <= P.fan; k++) {
+    const yaw = ty + k * P.step, sx = Math.sin(yaw), sz = Math.cos(yaw);
+    let hi = -Infinity;
+    for (let j = 0; j < P.look.length; j++) {
+      const L = Math.min(P.look[j], dist);
+      const h = hAt(ctx, x + sx * L, z + sz * L);
+      if (h > hi) hi = h;
+    }
+    const off = k * P.step;
+    const c = hi * P.climb + P.offAxis * off * off + 8 * Math.abs(angleDelta(prevYaw, yaw));
+    if (c < bestC) { bestC = c; best = yaw; }
+  }
+  return best;
+}
+
+/**
+ * Runner: low (alt 6..10 m) fast run to its target along the low ground (or opts.route), slowing
+ * for bends and the bridge; ducks sideways from a steep dive; terminal run straight in.
+ */
+function runnerBrain(e, ctx, desired) {
+  const def = e.def, now = ctx.now, dt = ctx.dt, p = ctx.player;
+  ensureTarget(e, ctx);
+  const fast = playerRef().cruise + def.straightOver;
+  if (e.runSpeed <= 0) e.runSpeed = Math.hypot(e.vel.x, e.vel.z) || fast * 0.7;
+  const dx = e.aim.x - e.pos.x, dz = e.aim.z - e.pos.z, dh = Math.hypot(dx, dz);
+  // terminal: straight in at full speed
+  if (e.target && dh < def.terminalRange && losClear(e, ctx)) {
+    if (e.state !== 'attack') ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'runner-attack', enemy: e, target: e.target, time: dh / fast });
+    e.state = 'attack'; e.runSpeed = Math.min(fast, e.runSpeed + def.accel * dt); e.speedCap = e.runSpeed;
+    attack(e, desired, e.runSpeed);
+    return;
+  }
+  const velYaw = Math.atan2(e.vel.x, e.vel.z);
+  let yaw, bend = 0, aheadBend = 0, ax = 0, az = 0;
+  const useRoute = e.route && !e.routeDone && !routeAdvance(e, 26);
+  if (e.route && !useRoute) e.routeDone = true;
+  e.noContain = !!useRoute;
+  if (useRoute) {
+    const c = routeCarrot(e, Math.max(20, Math.hypot(e.vel.x, e.vel.z) * 0.75));
+    yaw = Math.atan2(c.x - e.pos.x, c.z - e.pos.z);
+    const n0 = routeCarrot(e, 8), t0x = n0.tx, t0z = n0.tz;
+    const n1 = routeCarrot(e, def.bendLook);
+    bend = Math.acos(clamp(t0x * n1.tx + t0z * n1.tz, -1, 1));
+    const look = fast * def.slowWarn;
+    const n2 = routeCarrot(e, look), t2x = n2.tx, t2z = n2.tz; ax = n2.x; az = n2.z;
+    const n3 = routeCarrot(e, look + def.bendLook);
+    aheadBend = Math.acos(clamp(t2x * n3.tx + t2z * n3.tz, -1, 1));
+  } else {
+    if (now >= e.planAt) {
+      e.planYaw = planValley(e, ctx, e.pos.x, e.pos.z, e.planAt > 0 ? e.planYaw : velYaw);
+      e.planAt = now + def.plan.every;
+      const look = fast * def.slowWarn;
+      ax = e.pos.x + Math.sin(e.planYaw) * look; az = e.pos.z + Math.cos(e.planYaw) * look;
+      e.planYaw2 = planValley(e, ctx, ax, az, e.planYaw);
+      e.aheadX = ax; e.aheadZ = az;
+    }
+    yaw = e.planYaw; ax = e.aheadX; az = e.aheadZ;
+    bend = Math.abs(angleDelta(velYaw, yaw));
+    aheadBend = Math.abs(angleDelta(e.planYaw, e.planYaw2));
+  }
+  // speed: full on straights, cornerSpeed through hard bends, bridgeSpeed near the bridge
+  // speed: full on straights; a slow section (cornerSpeed, bridgeSpeed) is announced slowWarn s ahead
+  // and then honoured for cornerHold s whether or not the bend turns out as sharp (the telegraph is
+  // reliable); a hard bend nobody saw coming slows it at once (telegraph time 0)
+  const bq = bridgeDist(e.pos.x, e.pos.z);
+  const kb = clamp((bend - def.bend[0]) / (def.bend[1] - def.bend[0]), 0, 1);
+  if (kb >= 1 && now >= e.slowUntil && e.age > 1.5) {
+    e.slowAt = now; e.slowUntil = now + def.cornerHold; e.slowWhy = 'corner';
+    e.slowPos.set(e.pos.x, 0, e.pos.z);
+    ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'runner-slow', enemy: e, reason: 'corner', time: 0, pos: e.slowPos });
+  }
+  if (atBridge(e.pos.x, e.pos.z, yaw, def.bridgeRange) && now >= e.slowUntil) { e.slowAt = now; e.slowUntil = now + 0.3; e.slowWhy = 'bridge'; }
+  if (now >= e.slowUntil && e.slowAt <= now && e.age > 1.5) {
+    // look ahead for the next one
+    const bAhead = atBridge(ax, az, yaw, def.bridgeRange);
+    const why = bAhead ? 'bridge' : aheadBend > def.bend[0] + 0.25 ? 'corner' : null;
+    if (why) {
+      e.slowAt = now + def.slowWarn; e.slowUntil = e.slowAt + (why === 'bridge' ? def.bridgeHold : def.cornerHold); e.slowWhy = why;
+      e.slowPos.set(ax, 0, az);
+      ctx.manager.emit('enemy:telegraph', { id: e.id, type: 'runner-slow', enemy: e, reason: why, time: def.slowWarn, pos: e.slowPos });
+    }
+  }
+  const slowing = now >= e.slowAt && now < e.slowUntil;
+  const reason = slowing ? e.slowWhy : null;
+  const goal = slowing ? (reason === 'bridge' ? def.bridgeSpeed : lerp(def.cornerSpeed, fast * 0.75, 1 - Math.max(kb, 0.6))) : lerp(fast, def.cornerSpeed, kb * 0.6);
+  e.slowReason = reason;
+  e.runSpeed = e.runSpeed > goal ? Math.max(goal, e.runSpeed - def.brake * dt) : Math.min(goal, e.runSpeed + def.accel * dt);
+  e.speedCap = e.runSpeed;
+  e.lonMax = Math.max(def.accel, def.brake);
+  let sp = e.runSpeed;
+  desired.x = Math.sin(yaw) * sp; desired.z = Math.cos(yaw) * sp;
+  // duck: a player diving on it steeply from above gets a sideways hop (skill: more often)
+  const D = def.duck;
+  if (now < e.duckUntil) {
+    e.state = 'duck';
+    const hs = Math.hypot(e.vel.x, e.vel.z) || 1;
+    desired.x += (-e.vel.z / hs) * D.speed * e.jinkSide; desired.z += (e.vel.x / hs) * D.speed * e.jinkSide;
+  } else if (ctx.airborne && now >= e.duckCd) {
+    _a.subVectors(e.pos, p.pos);
+    const d = _a.length(), ps = p.vel.length();
+    // steeply above it, and his line of flight (relative to it) passes within 8 m in the next 2.5 s
+    _b.subVectors(p.vel, e.vel);
+    const vr2 = _b.lengthSq(), tca = vr2 > 1 ? _a.dot(_b) / vr2 : -1;
+    const mx = -_a.x + _b.x * tca, my = -_a.y + _b.y * tca, mz = -_a.z + _b.z * tca;
+    if (d < D.range && d > 1 && ps > 15 && -_a.y / d > Math.sin(D.angle) && tca > 0 && tca < 2.5 && mx * mx + my * my + mz * mz < 64) {
+      e.duckCd = now + D.cooldown;
+      if (ctx.rng() < lerp(D.chance[0], D.chance[1], e.skill)) {
+        e.duckUntil = now + D.time; e.jinkSide = -e.jinkSide;
+        ctx.manager.emit('enemy:evade', { enemy: e, kind: 'duck' });
+      }
+    }
+  }
+  if (now >= e.duckUntil) e.state = reason ? 'slow' : 'run';
+  // height: alt above the ground ahead; under the bridge deck when the trench allows, else over it
+  let y = hugGround(e, ctx, e.pos.x + desired.x * 0.8, e.pos.z + desired.z * 0.8, 1.0) + e.altPref;
+  if (bq.d < 30 && LAYOUT.bridge) {
+    const B = LAYOUT.bridge, under = B.deckY - 2.4;
+    y = hAt(ctx, e.pos.x, e.pos.z) + 5 < under - 3 ? Math.min(y, under - 3.5) : Math.max(y, B.deckY + 6);
+  }
+  holdAltitude(e, y, sp, desired, 1.6);
+  e.latMax = def.turnAccel;
+}
+
 export const BRAINS = {
   scout: scoutBrain, kamikaze: kamikazeBrain, bomber: bomberBrain,
   splitter: splitterBrain, swarmlet: swarmletBrain, carrier: carrierBrain, attached: attachedBrain,
   jammer: jammerBrain, hunter: hunterBrain, courier: courierBrain, heavy: heavyBrain,
+  decoy: decoyBrain, tether: tetherBrain, runner: runnerBrain,
 };
 
 const INIT_STATE = {
   scout: 'approach', kamikaze: 'cruise', bomber: 'run', splitter: 'approach', swarmlet: 'flock', carrier: 'approach',
   attached: 'attached', jammer: 'transit', hunter: 'stalk', courier: 'run', heavy: 'approach',
+  decoy: 'run', tether: 'linked', runner: 'run',
 };
 
 /** Initial per-type state, called by the manager on spawn. */
@@ -1637,6 +1997,10 @@ export function initBrain(e, ctx) {
   e.scatterCd = ctx.rng(); e.lowUntil = 0; e.planned = false; e.diveBearing = 0;
   e.attackEta = -1; e.runArmed = false; e.runPsi = 0; e.aimFrozen = false; e.chasedT = 0; e.tiredUntil = -1e9; e.tired = 0; e.punishUntil = -1; e.punishPast = false; e.punishFrom = -1; e.evadesPass = 0; e.outruns = 0; e.raidUntil = -1; e.raidHit = false;
   if (def.brain === 'hunter') e.runAim = new THREE.Vector3();
+  // content round 2: tether link timers, runner planning / speed / duck
+  e.scissorAt = -1; e.scissorUntil = -1; e.linkDist = 0; e.reelUntil = -1;
+  e.runSpeed = 0; e.planAt = 0; e.planYaw = 0; e.planYaw2 = 0; e.aheadX = 0; e.aheadZ = 0; e.slowWarnAt = 0; e.slowAt = -1; e.slowUntil = -1; e.slowWhy = null; e.slowReason = null; e.duckUntil = -1; e.duckCd = 0;
+  e.slowPos = def.brain === 'runner' ? new THREE.Vector3() : null;
   e.initState = INIT_STATE[def.brain] || 'idle';
   e.state = e.initState;
 }

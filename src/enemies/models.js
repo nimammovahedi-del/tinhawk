@@ -237,7 +237,7 @@ function arm(b, x, z, y, rotorR, spin, w = 0.16, motorR = 0.17) {
 // Visual radii of the original models, matched to the collision radius each type had then.
 // A new collision radius in types.js scales the model with it.
 const FIT = { scout: [2.2, 1.6], kamikaze: [2.55, 2.0], bomber: [3.4, 3.2], splitter: [2.9, 2.8], swarmlet: [1.2, 1.0], carrierPod: [2.8, 2.6],
-  jammer: [3.2, 2.4], hunter: [2.5, 1.8], courier: [2.6, 1.8], heavy: [4.2, 3.0] };
+  jammer: [3.2, 2.4], hunter: [2.5, 1.8], courier: [2.6, 1.8], heavy: [4.2, 3.0], decoy: [3.3, 2.8], tether: [2.4, 1.9], runner: [2.5, 1.8] };
 function fitRadius(type) {
   const f = FIT[type]; if (!f) return null;
   const r = ENEMY_TYPES[type]?.radius;
@@ -523,6 +523,73 @@ const BUILDERS = {
     b.smokeAt(0, 0.6, -0.5).smokeAt(2.2, 0.3, -1.8).smokeAt(-2.2, 0.3, -1.8);
     return b.build(fitRadius('heavy'));
   },
+  // decoy: a bomber's hexacopter outline and wingtip beacons on a cheap thin frame. No bomb racks or
+  // belly box (the payload silhouette is missing), a loudspeaker horn on the back, bare tube arms.
+  decoy() {
+    const b = new Builder();
+    b.add(cbox(0.8, 0.5, 2.6), 'B', 0, 0, 0);                               // thin spine
+    b.add(cone(0.42, 0.8, 4), 'B', 0, 0, 1.65, HP, Math.PI / 4, 0, 1, 1, 0.55);
+    b.add(cyl(0.18, 0.62, 0.9, 8), 'P', 0, 0.55, -0.7, -HP + 0.35, 0, 0);    // horn
+    b.add(cyl(0.2, 0.2, 0.4, 6), 'DM', 0, 0.38, -0.25);
+    b.pair(box(0.06, 0.6, 0.06), 'D', 0.32, -0.45, 0.6, 0, 0, 0.2);          // spindly legs
+    b.pair(box(0.06, 0.6, 0.06), 'D', 0.32, -0.45, -0.6, 0, 0, 0.2);
+    for (let k = 0; k < 6; k++) {
+      const a = (k + 0.5) / 6 * Math.PI * 2, x = Math.sin(a) * 2.7, z = Math.cos(a) * 2.7;
+      const len = Math.hypot(x, z), ang = Math.atan2(x, z);
+      b.add(cyl(0.07, 0.07, len, 5), 'DM', x / 2, 0.1, z / 2, HP, ang, 0);  // tube arm
+      b.add(cyl(0.17, 0.19, 0.28, 6), 'M', x, 0.2, z);
+      b.rotor(1.05, x, 0.36, z, k % 2 ? 1 : -1, 'y', 14);
+    }
+    b.light(lamp(0.12), RED, 0, 0.5, 0, 0.05, 1.95, 0.5);                    // nose eye
+    b.light(lamp(0.1), RED, 1, 0, 2.34, 0.2, 1.35, 0.5);
+    b.light(lamp(0.1), GREEN, 1, 0, -2.34, 0.2, 1.35, 0.5);
+    b.light(cyl(0.3, 0.3, 0.04, 8), AMBER, 4, 0.3, 0, 0.82, -1.05, 0.4, -HP + 0.35, 0, 0);   // horn mouth
+    b.smokeAt(0, 0.3, 0).smokeAt(2.3, 0.2, 1.3);
+    return b.build(fitRadius('decoy'));
+  },
+  // tether drone: a ring-hull tricopter with a tall emitter mast (the link's anchor) and a cyan coil
+  tether() {
+    const b = new Builder();
+    b.add(torus(0.95, 0.2, 4, 12), 'P', 0, 0, 0, HP, 0, 0);                   // ring hull
+    b.add(cyl(0.45, 0.55, 0.6, 8), 'B', 0, 0, 0);                            // core pod
+    b.pair(box(0.08, 0.08, 0.9), 'D', 0.32, 0, 0.45, 0, 0.6, 0);              // spokes
+    b.add(box(0.08, 0.08, 0.9), 'D', 0, 0, -0.5);
+    b.add(cyl(0.07, 0.09, 1.3, 6), 'DM', 0, 0.95, 0);                         // mast
+    b.add(cyl(0.3, 0.3, 0.08, 8), 'DM', 0, 1.62, 0);                          // top plate
+    for (const [a, s] of [[0, 1], [2.094, -1], [4.189, 1]]) {
+      const x = Math.sin(a) * 1.75, z = Math.cos(a) * 1.75;
+      arm(b, x, z, 0.05, 0.62, s, 0.12, 0.15);
+    }
+    b.light(torus(0.22, 0.07, 3, 8), CYAN, 4, 0, 0, 1.3, 0, 0.7, HP, 0, 0);  // coil
+    b.light(torus(0.22, 0.07, 3, 8), CYAN, 4, 0.5, 0, 1.05, 0, 0, HP, 0, 0);
+    b.light(box(0.5, 0.06, 0.05), CYAN, 1, 0, 0, 0.05, 0.55, 0.3);            // sensor slit
+    b.smokeAt(0, 0.3, 0).smokeAt(1.2, 0.1, 0.8);
+    return b.build(fitRadius('tether'));
+  },
+  // runner: a flat wedge dart for skimming the ground. Dark camouflaged top (hard to see from above),
+  // twin ducted fans at the back, stub wings, chin skids; lights only on the belly and the fans.
+  runner() {
+    const b = new Builder();
+    b.add(cbox(1.0, 0.32, 3.2), 'B', 0, 0, -0.1);                            // flat body
+    b.add(cone(0.55, 1.3, 4), 'B', 0, -0.02, 2.1, HP, Math.PI / 4, 0, 1, 1, 0.32);   // wedge nose
+    b.add(cbox(0.55, 0.16, 1.5), 'D', 0, 0.22, -0.4);                         // spine
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0.6); sh.lineTo(1.6, -0.35); sh.lineTo(1.6, -0.7); sh.lineTo(0, -0.5); sh.lineTo(-1.6, -0.7); sh.lineTo(-1.6, -0.35); sh.closePath();
+    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false }); wing.translate(0, 0, -0.03);
+    b.add(wing, 'D', 0, -0.05, -0.2, HP, 0, 0);
+    b.pair(box(0.05, 0.3, 0.5), 'D', 1.58, 0.1, -0.75);                        // wing fences
+    for (const x of [0.62, -0.62]) {
+      b.add(torus(0.42, 0.08, 4, 12), 'B', x, 0.05, -1.75);                   // fan ducts
+      b.rotor(0.38, x, 0.05, -1.75, x > 0 ? 1 : -1, 'z', 12);
+      b.light(cyl(0.16, 0.16, 0.04, 8), AMBER, 3, x > 0 ? 0.2 : 0.7, x, 0.05, -1.7, 0.5, HP, 0, 0);
+    }
+    b.pair(box(0.05, 0.05, 1.6), 'DM', 0.35, -0.24, 0.3);                     // skids
+    b.light(box(0.7, 0.05, 0.08), RED, 0, 0, 0, -0.17, 1.6, 0.3);             // chin sensor (belly side)
+    b.light(lamp(0.07), RED, 1, 0, 1.6, -0.1, -0.5, 0.35);
+    b.light(lamp(0.07), GREEN, 1, 0, -1.6, -0.1, -0.5, 0.35);
+    b.smokeAt(0, 0.1, -1.0).smokeAt(0.6, 0.05, -1.7);
+    return b.build(fitRadius('runner'));
+  },
   bomb() {
     const b = new Builder();
     b.add(cyl(0.38, 0.38, 1.3, 8), 'B', 0, 0, 0, HP, 0, 0);
@@ -533,11 +600,12 @@ const BUILDERS = {
     return b.build(1.7);
   },
 };
-const ALIASES = { pod: 'carrierPod', carrier_pod: 'carrierPod', boss: 'carrier', mothership: 'carrier', swarm: 'swarmlet', raider: 'heavy', runner: 'courier' };
+const ALIASES = { pod: 'carrierPod', carrier_pod: 'carrierPod', boss: 'carrier', mothership: 'carrier', swarm: 'swarmlet', raider: 'heavy', lure: 'decoy', pair: 'tether' };
 const cache = new Map();
 // per-type hull colours (generic, fictional): mixed over the theme colour by uTintK
 const TINT = { scout: '#353b46', kamikaze: '#4b3a2e', bomber: '#454a2c', splitter: '#3a3446', swarmlet: '#2a2b2e', carrier: '#30363c', carrierPod: '#30363c',
-  jammer: '#5c6268', hunter: '#141417', courier: '#8a7a56', heavy: '#3b4247', bomb: '#454a2c' };
+  jammer: '#5c6268', hunter: '#141417', courier: '#8a7a56', heavy: '#3b4247', bomb: '#454a2c',
+  decoy: '#4d5230', tether: '#2c3a44', runner: '#3a3f2c' };
 function tint(m, key) {
   _c.set(TINT[key] || '#333333');
   const t = [_c.r, _c.g, _c.b];
@@ -579,6 +647,10 @@ export const BEACONS = {
   jammer:     { a: '#a020ff', b: null, pattern: 'pulse' },
   carrier:    { a: '#ffffff', b: null, pattern: 'slow', size: 0.4 },
   carrierPod: { a: '#ff9000', b: null, pattern: 'steady' },
+  // content round 2
+  decoy:      { a: '#ff9000', b: null, pattern: 'decoy', pair: 1.6, mimic: true },   // the bomber's colour and pair, quicker shorter blink, keeps it on the run-in
+  tether:     { a: '#00e8ff', b: '#ffffff', pattern: 'alt' },    // cyan / white alternating while linked; fast flicker with the link down
+  runner:     { a: '#b4ff00', b: null, pattern: 'triple', size: 0.85, under: true },   // lime triple blink on the belly: hidden from above
 };
 // brightness 0..1 of the core; the "off" level stays visible (a dark dot in its black ring by day)
 function wave(pattern, t) {
@@ -590,6 +662,8 @@ function wave(pattern, t) {
     case 'double2': { const p = (t * 1.4) % 1; return p < 0.08 || (p > 0.16 && p < 0.24) ? 1 : 0.3; }
     case 'slowpulse': return 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * Math.PI));   // 0.5 Hz
     case 'pulse': return 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 * Math.PI));     // 1 Hz
+    case 'decoy': return (t * 1.25) % 1 < 0.2 ? 1 : 0.35;                  // 1.25 Hz, 20% on (bomber: 0.8 Hz, 45% on)
+    case 'triple': { const p = (t * 0.7) % 1; return p < 0.06 || (p > 0.12 && p < 0.18) || (p > 0.24 && p < 0.3) ? 1 : 0.3; }
     default: return 1;
   }
 }
@@ -654,7 +728,9 @@ function addBeacons(g, typeId, model, body) {
     if (e) {
       if (e.strobe) { col = _red; lv = (t * 8) % 1 < 0.5 ? 1 : 0.3; size *= 1.6; }
       else if (e.splitOpen > 0) { col = _green; lv = (t * 10) % 1 < 0.5 ? 1 : 0.3; size *= 1 + e.splitOpen; }
-      else if (e.bayOpen) { col = _amber; lv = 1; size *= 1.3; }
+      else if (e.bayOpen) { if (!B.mimic) { col = _amber; lv = 1; } size *= 1.3; }   // a decoy keeps its own rhythm (the tell)
+      else if (e.frantic) { col = _red; lv = (t * 6) % 1 < 0.5 ? 1 : 0.3; size *= 1.25; }   // tether survivor
+      else if (e.def?.link && !e.linked) { col = (t * 5) % 1 < 0.5 ? ca : cb || ca; lv = 1; size *= 1.3; }   // link down: open
     }
     // sprite = 2 x core; core never below BEACON_CORE_PX (scaled with resolution); undo the group scale
     const core = Math.max(size, (BEACON_CORE_PX * res) / pxPerM);
@@ -664,7 +740,7 @@ function addBeacons(g, typeId, model, body) {
       const sp = sprites[i];
       if (sp.material.map !== map) sp.material.map = map;
       sp.scale.set(world, world, 1);
-      sp.position.y = top + world * 0.4;   // sit above the hull, do not cover it
+      sp.position.y = B.under ? -(top * 0.6 + world * 0.4) : top + world * 0.4;   // sit above the hull (runner: under the belly, hidden from above)
       sp.material.color.copy(col).multiplyScalar((B.hdr ?? CORE_HDR) * lv);
       sp.material.opacity = 1;
     }
@@ -721,6 +797,57 @@ export function createBombMesh() {
   return g;
 }
 
+// ---------------------------------------------------------------- tether link beam
+// Two crossed additive ribbons from z = 0 to z = 1 (scaled to the pair's distance): 4 triangles.
+// Bright cyan with a travelling pulse while linked; thins and goes amber as the pair stretches toward
+// link.breakAt; hidden while the link is down, flickering back in during the relink warning.
+let linkGeo = null;
+const LINK_VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const LINK_FS = `uniform float uTime, uOn, uStress; uniform vec3 uCol, uWarn; varying vec2 vUv;
+  void main() {
+    float across = 1.0 - abs(vUv.x - 0.5) * 2.0;
+    float core = pow(across, mix(3.0, 9.0, uStress));
+    float pulse = 0.65 + 0.35 * sin(vUv.y * 40.0 - uTime * 18.0);
+    vec3 c = mix(uCol, uWarn, uStress) * (core * 2.2 + pow(across, 1.5) * 0.4) * pulse;
+    gl_FragColor = vec4(c * uOn, 1.0);
+  }`;
+const _lz = new THREE.Vector3(0, 0, 1), _ld = new THREE.Vector3();
+export function createTetherLink() {
+  if (!linkGeo) {
+    const a = new THREE.PlaneGeometry(1, 1); a.translate(0, 0.5, 0); a.rotateX(HP);   // XZ ribbon, z 0..1
+    const b = a.clone(); b.rotateZ(HP);
+    linkGeo = mergeGeometries([a, b], false);
+  }
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uOn: { value: 1 }, uStress: { value: 0 }, uCol: { value: new THREE.Color('#00e8ff').multiplyScalar(1.4) }, uWarn: { value: new THREE.Color('#ffb000').multiplyScalar(1.4) } },
+    vertexShader: LINK_VS, fragmentShader: LINK_FS,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false, fog: false,
+  });
+  const m = new THREE.Mesh(linkGeo, mat);
+  m.name = 'tetherLink'; m.renderOrder = 2; m.frustumCulled = false;
+  /** tick(dt, lead, wing, now): place the beam between the pair and show its state. */
+  m.userData.tick = (dt, a, b, now) => {
+    const L = a.def.link;
+    _ld.subVectors(b.pos, a.pos);
+    const len = _ld.length();
+    let on = 0;
+    if (a.linked) on = 1;
+    else if (a.linkWarned) on = (now * 14) % 1 < 0.5 ? 0.45 : 0.08;   // coming back
+    m.visible = on > 0 && len > 0.5;
+    if (!m.visible) return;
+    m.position.copy(a.pos);
+    m.quaternion.setFromUnitVectors(_lz, _ld.multiplyScalar(1 / len));
+    const stress = clamp01((len - L.span) / Math.max(1, L.breakAt - L.span));
+    const w = 0.9 * (1 - 0.55 * stress) * Math.max(1, (a.mesh?.scale.x || 1));
+    m.scale.set(w, w, len);
+    mat.uniforms.uOn.value = a.linked && stress > 0.7 ? on * ((now * 9) % 1 < 0.5 ? 1 : 0.4) : on;
+    mat.uniforms.uStress.value = stress;
+  };
+  m.userData.reset = () => { m.visible = true; };
+  return m;
+}
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+
 /** Visual bounding radius of a type's model (for sanity checks against collision radii). */
 export function modelRadius(typeId) { return getModel(typeId).radius; }
 
@@ -728,4 +855,4 @@ export function modelRadius(typeId) { return getModel(typeId).radius; }
 export function modelLights(typeId) { return getModel(typeId).lights; }
 
 /** Every type the builder knows (for sandboxes and turntables). */
-export const MODEL_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'carrierPod', 'jammer', 'hunter', 'courier', 'heavy'];
+export const MODEL_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'carrierPod', 'jammer', 'hunter', 'courier', 'heavy', 'decoy', 'tether', 'runner'];

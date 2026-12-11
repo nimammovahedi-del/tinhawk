@@ -1,4 +1,4 @@
-# FPV Interceptor
+# Tinhawk
 
 An original browser 3D game. You fly a first-person interceptor drone and **ram** incoming hostile
 drones out of the sky before they reach a village, a power station and a radio relay in a fictional

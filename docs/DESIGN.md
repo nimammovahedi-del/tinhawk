@@ -1,4 +1,4 @@
-# FPV Interceptor: design doc
+# Tinhawk: design doc
 
 An original browser game. You fly a first-person interceptor drone and **ram** incoming hostile
 drones out of the sky before they reach a village, a power station and a radio relay in a

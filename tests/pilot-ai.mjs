@@ -43,6 +43,8 @@ export function createAutopilot(game) {
     let marked = false; const ms = game.mission?.markers;
     if (ms) for (let i = 0; i < ms.length; i++) if (ms[i] && ms[i].follow === e) { marked = true; break; }
     if (!marked && jammed && dp >= 250) { seenAt.delete(e); return false; }
+    // radar down (mission.active.radarDown): nothing is known beyond eyesight
+    if (!marked && game.mission?.active?.radarDown && dp >= range) { seenAt.delete(e); return false; }
     const now = game.time.now;
     if (!seenAt.has(e)) seenAt.set(e, now);
     return now - seenAt.get(e) >= (marked ? 0 : (dp < range ? 0.6 : 1.8) + P.react);
@@ -50,6 +52,7 @@ export function createAutopilot(game) {
   function pick() {
     const list = game.enemies?.list, p = game.player; let best = null, bestS = Infinity;
     if (!list || !P.attack) return null;
+    if (game.mission?.def?.timeTrial) return null;         // a time trial: the rings, not the chicanes
     const range = sightRange(), jammed = (game.systems?.signal?.jammed || 0) > 0.5;
     const podsAlive = list.some(e => (e.type === 'carrierPod' || e.type === 'pod') && e.alive);
     // a pilot who listens to the radio works the mission's marked objective (and the pods on it) first
@@ -82,10 +85,21 @@ export function createAutopilot(game) {
    * The mission marker to fly to: the one flagged next, else gates (nearest, favouring ones ahead of the
    * flight path), then waypoints and objectives, then a landing; an escort (friendly) is overwatched last.
    */
+  // an escort with no marker (night convoy): the pilot overwatches the lead lights he can see
+  const escortMark = { kind: 'friendly', pos: new THREE.Vector3(), follow: null, label: 'LIGHTS' };
+  function escortGoal() {
+    const site = game.mission?.def?.escortSite;
+    if (!site) return null;
+    let lead = null;
+    for (const t of game.world?.targets || []) if (t.site === site && t.alive && (t.progress ?? 0) < 0.999 && (!lead || (t.progress ?? 0) > (lead.progress ?? 0))) lead = t;
+    if (!lead) return null;
+    escortMark.pos.copy(lead.pos); escortMark.follow = lead;
+    return escortMark;
+  }
   function markerGoal() {
     if (!P.markers) return null;
     const ms = game.mission?.markers;
-    if (!ms || !ms.length) return null;
+    if (!ms || !ms.length) return escortGoal();
     const p = game.player.pos, v = game.player.flight.vel, sp = v.length();
     let best = null, bd = Infinity;
     for (const m of ms) {
@@ -99,6 +113,7 @@ export function createAutopilot(game) {
       const d = dist * (1 + 0.35 * behind) + pri;
       if (d < bd) { bd = d; best = m; }
     }
+    if (!best || best.kind === 'friendly') return escortGoal() || best;
     return best;
   }
   const surf = (x, z) => (game.world.surfaceAt || game.world.heightAt)(x, z);

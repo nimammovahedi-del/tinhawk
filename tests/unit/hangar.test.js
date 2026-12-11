@@ -1,0 +1,168 @@
+// Hangar: airframe multipliers go on at mission start and come off after, the standard airframe changes nothing,
+// selection is validated, the unlock rule follows the first mission, and the card numbers match the flight model.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { TUNING } from '../../src/config.js';
+import { createFlight, FLIGHT, PHYS } from '../../src/player/flight.js';
+import '../../src/player/player.js';
+import '../../src/systems/battery.js';
+import '../../src/combat/combat.js';
+import { createHangar, AIRFRAMES, DEFAULT_AIRFRAME, UNLOCK_ALL_FOR_TESTING, validAirframe, airframeStats } from '../../src/systems/hangar.js';
+
+const snapshot = () => JSON.parse(JSON.stringify(TUNING));
+const fakeCampaign = done => ({ list: () => [{ id: 'm1', done }, { id: 'm2', done: false }] });
+const makeGame = (over = {}) => ({ settings: {}, events: { emit() {} }, campaign: fakeCampaign(false), ...over });
+
+function diff(a, b) {
+  const out = {};
+  for (const s in a) for (const k in a[s]) if (!Object.is(a[s][k], b[s]?.[k])) out[s + '.' + k] = [a[s][k], b[s][k]];
+  return out;
+}
+
+test('every airframe is distinct, named, described and only touches numeric tuning values that exist', () => {
+  assert.equal(AIRFRAMES.length, 4);
+  assert.equal(AIRFRAMES[0].id, DEFAULT_AIRFRAME);
+  assert.deepEqual(AIRFRAMES[0].mods, {}, 'the standard airframe has no multipliers');
+  const names = new Set(AIRFRAMES.map(a => a.name));
+  assert.equal(names.size, 4);
+  for (const a of AIRFRAMES) {
+    assert.ok(a.name && a.name.length <= 10 && a.description.length > 20 && a.description.length < 140, a.id);
+    for (const path in a.mods) {
+      const [s, k] = path.split('.');
+      assert.equal(typeof TUNING[s]?.[k], 'number', `${a.id}: ${path} is a tuning value`);
+      assert.ok(a.mods[path] > 0.3 && a.mods[path] < 3 && a.mods[path] !== 1, `${a.id}: ${path} is a sane multiplier`);
+    }
+  }
+});
+
+test('the standard airframe changes no tuning value at all', () => {
+  const before = snapshot();
+  const g = makeGame();
+  const h = createHangar(g, { unlockAll: true });
+  assert.equal(h.selected, 'standard');
+  h.apply(g);
+  assert.equal(h.active, 'standard');
+  assert.deepEqual(diff(before, snapshot()), {});
+  assert.deepEqual(snapshot(), before);
+  h.reset(g);
+  assert.deepEqual(snapshot(), before);
+  assert.equal(h.active, null);
+});
+
+test('each other airframe changes exactly its listed values, and reset restores them all', () => {
+  const before = snapshot();
+  for (const a of AIRFRAMES.slice(1)) {
+    const g = makeGame();
+    const h = createHangar(g, { unlockAll: true, save() {} });
+    assert.ok(h.select(a.id));
+    h.apply(g);
+    const d = diff(before, snapshot());
+    assert.deepEqual(Object.keys(d).sort(), Object.keys(a.mods).sort(), `${a.id} touches exactly its list`);
+    for (const path in a.mods) {
+      const [s, k] = path.split('.');
+      assert.ok(Math.abs(TUNING[s][k] - before[s][k] * a.mods[path]) < 1e-9, `${a.id}: ${path}`);
+    }
+    h.apply(g);                                       // a second start never stacks the multipliers
+    for (const path in a.mods) { const [s, k] = path.split('.'); assert.ok(Math.abs(TUNING[s][k] - before[s][k] * a.mods[path]) < 1e-9, `${a.id}: ${path} not stacked`); }
+    h.reset(g);
+    assert.deepEqual(snapshot(), before, `${a.id}: reset restores every value`);
+  }
+  // switching airframes between missions leaves nothing of the previous one
+  const g = makeGame(); const h = createHangar(g, { unlockAll: true, save() {} });
+  h.select('heavy'); h.apply(g); h.select('light'); h.apply(g);
+  assert.deepEqual(Object.keys(diff(before, snapshot())).sort(), Object.keys(AIRFRAMES.find(a => a.id === 'light').mods).sort());
+  h.reset(g); h.reset(g);
+  assert.deepEqual(snapshot(), before);
+});
+
+test('selection is validated: unknown ids fall back to the standard, select() refuses bad ids', () => {
+  assert.equal(validAirframe('heavy'), 'heavy');
+  for (const bad of ['nope', '', null, undefined, 42, {}, '__proto__', 'constructor', 'HEAVY']) assert.equal(validAirframe(bad), 'standard', String(bad));
+  const g = makeGame({ settings: { airframe: 'warp-drive' } });
+  const h = createHangar(g, { unlockAll: true, save() {} });
+  assert.equal(g.settings.airframe, 'standard', 'a bad saved id is replaced on load');
+  assert.equal(h.selected, 'standard');
+  assert.equal(h.select('nope'), false);
+  assert.equal(h.selected, 'standard');
+  let saved = null;
+  const h2 = createHangar(makeGame({ settings: { airframe: 'endurance' } }), { unlockAll: true, save: id => { saved = id; } });
+  assert.equal(h2.selected, 'endurance', 'a good saved id is kept');
+  assert.ok(h2.select('light'));
+  assert.equal(saved, 'light');
+  assert.equal(h2.selected, 'light');
+  // without a save hook the choice goes to main.js as a setting
+  const sent = []; const g3 = makeGame({ events: { emit: (n, p) => sent.push([n, p]) } });
+  createHangar(g3, { unlockAll: true }).select('heavy');
+  assert.deepEqual(sent, [['ui:setting', { key: 'airframe', value: 'heavy' }]]);
+  assert.equal(g3.settings.airframe, 'heavy');
+});
+
+test('unlock rule: the switch opens everything; with it off the others need the first mission completed', () => {
+  assert.equal(UNLOCK_ALL_FOR_TESTING, true, 'testing switch is on for now (flip to false to apply the rule)');
+  const on = createHangar(makeGame(), { unlockAll: true });
+  for (const a of AIRFRAMES) assert.ok(on.isUnlocked(a.id), a.id);
+  assert.equal(on.isUnlocked('nope'), false);
+
+  const g = makeGame({ settings: { airframe: 'heavy' } });
+  const off = createHangar(g, { unlockAll: false, save() {} });
+  assert.ok(off.isUnlocked('standard'));
+  for (const a of AIRFRAMES.slice(1)) assert.equal(off.isUnlocked(a.id), false, a.id + ' locked before mission 1');
+  assert.equal(off.selected, 'standard', 'a saved but locked airframe flies as the standard');
+  assert.equal(off.select('light'), false);
+  const before = snapshot(); off.apply(g); assert.deepEqual(snapshot(), before, 'locked choice applies nothing'); off.reset(g);
+  assert.ok(off.list().every(a => a.unlocked === (a.id === 'standard')));
+
+  g.campaign = fakeCampaign(true);                    // mission 1 completed
+  for (const a of AIRFRAMES) assert.ok(off.isUnlocked(a.id), a.id + ' open after mission 1');
+  assert.equal(off.selected, 'heavy', 'the saved choice is honoured once unlocked');
+  assert.ok(off.select('endurance'));
+
+  // ?hangar=locked overrides the switch, ?hangar=open opens everything
+  const q = v => ({ get: k => (k === 'hangar' ? v : null) });
+  assert.equal(createHangar(makeGame(), { query: q('locked') }).isUnlocked('light'), false);
+  assert.equal(createHangar(makeGame(), { query: q('open') }).isUnlocked('light'), true);
+  assert.equal(createHangar(makeGame(), { query: q(null) }).isUnlocked('light'), UNLOCK_ALL_FOR_TESTING);
+});
+
+test('stats are relative to the standard: the standard is all ones, trade-offs point the right way', () => {
+  const s = id => Object.fromEntries(airframeStats(id).map(r => [r.key, r.rel]));
+  const std = s('standard');
+  for (const k in std) assert.equal(std[k], 1, k);
+  const L = s('light'), H = s('heavy'), E = s('endurance');
+  assert.ok(L.speed > 1 && L.boost > 1 && L.hull < 1 && L.battery < 1 && L.agility > 1);
+  assert.ok(H.hull > 1 && H.ram > 1 && H.armour > 1 && H.speed < 1 && H.agility < 1 && H.battery < 1);
+  assert.ok(E.battery > 1 && E.pit > 1 && E.speed < 1 && E.hull === 1);
+  for (const id of ['standard', 'light', 'heavy', 'endurance']) for (const r of airframeStats(id)) assert.ok(r.label && r.text && Number.isFinite(r.rel), id + ' ' + r.key);
+});
+
+test('the speed, boost and turn numbers on the cards match the flight model', () => {
+  const deep = () => -5000, dt = 1 / 120, env = { power: 0.93 };
+  const mk = () => { const f = createFlight({ heightAt: deep }); f.reset({ pos: new THREE.Vector3(0, 300, 0), yaw: 0, pitch: 0 }); return f; };
+  function measure() {
+    let f = mk(); for (let i = 0; i < 20 / dt; i++) f.step(dt, { forward: 1 }, env); const cruise = Math.hypot(f.vel.x, f.vel.z);
+    f = mk(); for (let i = 0; i < 20 / dt; i++) { f.boostCharge = 1; f.step(dt, { forward: 1, boost: true }, env); } const boost = Math.hypot(f.vel.x, f.vel.z);
+    f = mk(); for (let i = 0; i < 15 / dt; i++) f.step(dt, { forward: 1 }, env);
+    let turned = 0, prev = Math.atan2(-f.vel.x, -f.vel.z), t = 0, vs = 0;
+    while (turned < Math.PI && t < 20) {
+      f.step(dt, { forward: 1, lookYaw: -0.05 }, env); t += dt;
+      const a = Math.atan2(-f.vel.x, -f.vel.z); let d = a - prev; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+      turned += Math.abs(d); prev = a; vs += Math.hypot(f.vel.x, f.vel.z) * dt;
+    }
+    return { cruise, boost, lateral: (vs / t) * Math.PI / t };
+  }
+  const before = snapshot();
+  const base = measure();
+  for (const a of AIRFRAMES.slice(1)) {
+    const g = makeGame(); const h = createHangar(g, { unlockAll: true, save() {} });
+    h.select(a.id); h.apply(g);
+    const m = measure();
+    h.reset(g);
+    for (const k of ['cruise', 'boost', 'lateral']) {
+      const rel = m[k] / base[k];
+      assert.ok(Math.abs(rel - a.perf[k]) < 0.03, `${a.id} ${k}: measured x${rel.toFixed(3)}, card says x${a.perf[k]}`);
+    }
+  }
+  assert.deepEqual(snapshot(), before);
+  assert.equal(FLIGHT.cruiseSpeed, 38); assert.equal(FLIGHT.boostSpeed, 60); assert.equal(PHYS.boostPropSpeed, 125);
+});

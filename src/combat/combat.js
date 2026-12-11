@@ -170,14 +170,25 @@ export function createCombat(game) {
     const def = e.def, mass = def.mass || 1;
     const tNow = now();
 
-    if (def.immuneWhilePods && e.podsAlive > 0) {
-      // shielded core: glance off, no damage either way (the manager emits enemy:immune)
+    if (E.isShielded ? E.isShielded(e) : (def.immuneWhilePods && e.podsAlive > 0)) {
+      // shielded core / linked tether drone: glance off, no damage to it (the manager emits enemy:immune)
       E.damage(e, 1, 'ram', { byPlayer: true });
       deflect(P, e, closing, 1.0, mass);
       e.noHitUntil = tNow + T.bumpCooldown;
       stats.bumps++;
-      emit('bump', { enemy: e, pos: _hitPos, speed: closing, immune: true });
+      emit('bump', { enemy: e, pos: _hitPos, speed: closing, immune: true, shield: def.link ? 'link' : 'pods' });
       emit('fx:shake', { amount: T.shakeBump });
+      const sh = def.link?.shieldHull || 0;
+      if (sh > 0 && P.alive) P.damage(sh, 'bump');
+      return;
+    }
+    if (def.chaff) {
+      // decoy: any contact bursts it into harmless chaff. No hull cost, no slow-down, brief feed static.
+      E.kill(e, 'ram', { byPlayer: true, chaff: true });
+      stats.rams++; stats.kills++;
+      emit('ram', { enemy: e, pos: _hitPos, speed: closing, damage: 1, killed: true, boosted, chaff: true });
+      emit('decoy:chaff', { enemy: e, pos: _hitPos, static: def.chaff.static, time: def.chaff.time, radius: def.chaff.radius });
+      emit('fx:shake', { amount: T.shakeBump * 0.5 });
       return;
     }
 
@@ -526,7 +537,7 @@ export function createCombat(game) {
     const list = E.list;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
-      if (!e.alive || (e.def.immuneWhilePods && e.podsAlive > 0)) continue;
+      if (!e.alive || (E.isShielded ? E.isShielded(e) : (e.def.immuneWhilePods && e.podsAlive > 0))) continue;
       _to.subVectors(e.pos, P.pos);
       const d = _to.length();
       if (d < 1e-3 || d > range + e.radius) continue;
