@@ -25,14 +25,38 @@ const COMMS_GAP = 2.6;          // s between radio lines
 const COMMS_KEEP = 6;           // lines kept in mission.comms
 const POINTS = { primary: 500, bonus: 800 };
 const PAD_TIMEOUT = 75;         // s on the pad before the mission starts without the pilot
-const ESCALATE_AFTER = 120;     // s in one phase before pressure rises regardless of the pilot
-const ESCALATE_EVERY = 45;      // s between escalation steps
+const ESCALATE_AFTER = 120;     // s in a player-driven phase before a stalled fight starts to escalate
+const ESCALATE_EVERY = 45;      // s between escalation checks (each needs no progress since the last)
+const LIMIT_CLOCK = 90;         // s before a hard limit that its clock shows and is called
+const STRAGGLE_AFTER = 20;      // s with only 1-2 enemies left before they are called LAST
+const STRAGGLE_LEAVE = 25;      // s after that before the LAST ones turn for home
+/** Types that never straggle out: their leaving is a mission rule (leaks, runners) or they are the point. */
+const STAY = new Set(['courier', 'heavy', 'carrier', 'carrierPod', 'jammer', 'bomber']);
+const ELITE_POINTS = 400;       // rating points per elite downed (outside the medal maximum: never needed)
+const ASSIST = { count: 0.75, damage: 0.75, text: 'Reduced threat: fewer enemies and sites take less damage. Medal capped at silver.' };
 /** Plain debrief lines for the failure reasons the director knows about (missions may pass their own). */
 const REASON_TEXT = {
   airframes: 'No airframes left.',
   time: 'Out of time: the job was not done.',
   relay: 'The relay mast was destroyed.',
   objective: 'A primary objective was not completed.',
+};
+/** One concrete sentence per failure reason (missions add their own in def.tips). */
+const TIPS = {
+  airframes: 'Fly higher between fights and pit on a pad when the hull drops below half: a crash costs more than a pit stop.',
+  time: 'Watch the clock on the HUD in the last 90 seconds and go straight for the marked objective.',
+  relay: 'Stay within a few hundred metres of Relay Hill and take the dive drones before they start their dive.',
+  objective: 'Check the objective list before the end: every primary has to be finished.',
+  site: 'Stay close to the site that is being hit and take the dive drones first: they do the most damage.',
+};
+/** What raises each rating part (for the debrief's "next medal" list). */
+const PART_TIPS = {
+  Objectives: 'Finish every primary objective.',
+  'Bonus objectives': 'Go for the bonus objectives listed in the briefing.',
+  Sites: 'Keep the sites healthier: meet raids further out.',
+  Time: 'Finish faster: fly straight to the next objective and boost on long legs.',
+  Airframes: 'Lose fewer airframes: pit on a pad when the hull is low.',
+  Skill: 'Fly with style: fast rams, low passes and flying under the bridge all add skill points.',
 };
 
 
@@ -73,6 +97,8 @@ export function createMissionDirector(game) {
     get time() { return mission.time; }, get flightTime() { return mission.flightTime; },
     get phaseTime() { return R ? mission.time - R.phaseStart : 0; },
     get adapt() { return mission.adapt; }, get losses() { return mission.losses; },
+    /** The mission's markers, clock, sites and running events (safe when the game has no mission slot). */
+    get markers() { return mission.markers; }, get clock() { return mission.timer; }, get sites() { return mission.sites; }, get active() { return mission.active; },
     rng: () => R.rng(),
     range: (a, b) => a + (b - a) * R.rng(),
     int: (a, b) => a + Math.floor(R.rng() * (b - a + 1)),
@@ -96,7 +122,7 @@ export function createMissionDirector(game) {
     tagged(tag) { return R.tracked.filter(e => e.alive && e.tag === tag); },
     cleared(tag) {
       if (M.pending(tag) > 0) return false;
-      if (tag == null) return (game.enemies ? (game.enemies.aliveCount ?? game.enemies.list?.length ?? 0) : countAlive()) === 0;
+      if (tag == null) return (game.enemies ? (game.enemies.aliveCount ?? game.enemies.list?.length ?? 0) - countAlive('elite') : countAlive()) <= 0;
       return countAlive(tag) === 0;
     },
     despawn(tag) { for (const e of R.tracked) if (e.alive && (tag == null || e.tag === tag)) game.enemies?.kill?.(e, 'despawn'); R.pending = R.pending.filter(p => tag != null && p.g.tag !== tag); },
@@ -181,7 +207,7 @@ export function createMissionDirector(game) {
 
   // ------------------------------------------------------------------ comms
   function queueComms(from, text, kind) {
-    R.queue.push({ from, text, kind });
+    R.queue.push({ from, text, kind, pre: mission.state === 'prelaunch' });
     if (R.queue.length > 5) { const i = R.queue.findIndex(q => q.kind === 'info'); R.queue.splice(i >= 0 ? i : 0, 1); }
   }
   function flushComms() {
@@ -242,7 +268,10 @@ export function createMissionDirector(game) {
       if (a > 0.3 && r < (a - 0.3) * 0.9) schedule({ ...g, __copy: true, count: Math.max(1, Math.round((g.count ?? 1) * 0.6)), delay: (g.delay || 0) + 10 });
       else if (a < -0.3 && (g.count ?? 1) <= 3 && !g.keep && r < (-a - 0.3) * 0.9) return { tag: g.tag, count: 0, dropped: true };
     }
-    const count = Math.max(1, Math.round((g.count ?? 1) * k));
+    let count = Math.max(1, Math.round((g.count ?? 1) * k));
+    // a reduced-threat retry thins every group of two or more; after a breather the next group is thinner
+    if (R.assist && count > 1) count = Math.max(1, Math.round(count * ASSIST.count));
+    if (R.thin && !fixed && count > 1) { count = Math.max(1, Math.round(count * 0.6)); R.thin = false; logAdapt('thin', { tag: g.tag, count }); }
     const tScale = fixed ? 1 : 1 / k;
     const bearing = bearingFor(g.sector);
     const t0 = mission.time + (g.delay || 0) * tScale;
@@ -416,7 +445,7 @@ export function createMissionDirector(game) {
     R.phaseIndex = i;
     R.phaseStart = mission.time;
     R.phaseEvents = {};
-    R.escN = 0; R.lastEsc = -999;
+    R.escN = 0; R.lastEsc = mission.time; R.escMark = progressMark(); R.fewFor = 0; R.lastCalled = false;
     const ph = R.phases[i];
     mission.phase = { id: ph.id, name: ph.name || ph.id, index: i, count: R.phases.length };
     if (ph.comms) for (const c of ph.comms) R.timed.push({ t: mission.time + (c.at || 0), text: c.text, kind: c.kind || 'info', phase: i });
@@ -452,6 +481,18 @@ export function createMissionDirector(game) {
     'enemy:killed', 'enemy:escaped', 'enemy:lockon', 'target:damaged', 'target:destroyed', 'skill:bonus', 'ram', 'ram:deflect',
     'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'boss:exposed', 'battery:low', 'site:critical'];
   for (const name of LISTEN) E.on(name, p => onEvent(name, p));
+  // children of a mission enemy belong to the mission: split swarmlets carry their splitter's tag (so a raid
+  // is not "cleared" with its swarmlets still inbound); carrier launches are tracked as 'launched'
+  E.on('enemy:split', p => { const par = p?.enemy; if (R && !R.ended && par && par.__run === R.id) for (const c of p.children || []) adopt(c, par.tag); });
+  E.on('enemy:spawn', p => { const e = p?.enemy; if (R && !R.ended && e && e.__run == null && e.parent && e.parent.__run === R.id && !e.def?.attached) adopt(e, 'launched'); });
+  function adopt(c, tag) {
+    if (!c || c.__run === R.id) return;
+    c.__run = R.id; c.tag = tag ?? null;
+    R.tracked.push(c);
+    if (c.tag) tagStats(c.tag).spawned++;
+  }
+  /** Adaptation log (mission.adaptLog): elite groups, breathers, thinned groups. */
+  function logAdapt(kind, o = {}) { mission.adaptLog.push({ kind, t: +mission.flightTime.toFixed(1), ...o }); }
 
   function dispatch(name, payload) {
     if (!R || R.ended) return;
@@ -470,6 +511,9 @@ export function createMissionDirector(game) {
         if (R.armedAt == null) { R.armedAt = mission.time; startHot(); }
         if (R.takeoffAt == null) {
           R.takeoffAt = mission.time;
+          // pre-flight chatter ("arm when ready") is stale once she is up
+          R.timed = R.timed.filter(c => c.phase !== 0);
+          R.queue = R.queue.filter(q => !(q.pre && q.kind === 'info'));
           if (mission.state === 'prelaunch') mission.state = 'active';
           if (R.def === ENDLESS) { const w = game.systems?.waves; if (w && w.state === 'idle') w.start(); if (R.phases.length > 1) enterPhase(1); }
           dispatch('takeoff', p);
@@ -485,6 +529,7 @@ export function createMissionDirector(game) {
         mission.losses++; R.lossEMA += 1;
         mission.airframes = (R.def.airframes ?? Infinity) - mission.losses;
         dispatch(name, p);
+        if (mission.losses === 2 && !R.breather && R.def !== ENDLESS && mission.airframes > 0) breather();
         if (R.def !== ENDLESS && mission.airframes <= 0) finish(false, 'airframes', 'No airframes left.');
         return;
       case 'player:out':
@@ -512,6 +557,70 @@ export function createMissionDirector(game) {
         break;
     }
     dispatch(name, p);
+  }
+
+  /** Two airframes down: the next group is held back 20 s and comes in thinner. Announced, logged. */
+  function breather() {
+    R.breather = true; R.thin = true;
+    const t0 = mission.time + 6;
+    for (const p of R.pending) if (p.t > mission.time) p.t = Math.max(p.t, t0) + 20;
+    R.pending.sort((x, y) => x.t - y.t);
+    queueComms(CONTROL, 'Take a breath, Needle. Next group in 20.', 'good');
+    logAdapt('breather', { losses: mission.losses });
+    M.event('breather', {});
+  }
+  /**
+   * A pilot who is winning easily (pressure model high for 20 s) gets an optional ELITE hunter, called on the
+   * radio, worth rating points outside the medal maximum. It hunts the pilot, never the sites, and pulls out
+   * after 90 s. At most two per mission, never in the first or the final phase.
+   */
+  function stepElite(dt) {
+    if (R.eliteN >= 2 || finalPhase() || R.phaseIndex < 1 || mission.state !== 'active' || R.def.elite === false) return;
+    if (mission.adapt < 0.45 || mission.losses > 0) { R.eliteHot = 0; return; }
+    R.eliteHot += dt;
+    if (R.eliteHot < 20 || mission.flightTime - R.lastElite < 120) return;
+    R.eliteN++; R.lastElite = mission.flightTime; R.eliteHot = 0;
+    schedule({ type: 'hunter', count: 1, sector: null, tag: 'elite', delay: 4, alt: [80, 120], skill: 0.85, fixed: true, mark: 'ELITE' });
+    queueComms(CONTROL, 'You are making this look easy. Elite hunter inbound: optional, worth a bonus.', 'warn');
+    logAdapt('elite', { n: R.eliteN, adapt: +mission.adapt.toFixed(2) });
+    M.event('elite', { n: R.eliteN });
+    M.after(94, () => { for (const e of R.tracked) if (e.alive && e.tag === 'elite') { game.enemies?.kill?.(e, 'despawn'); queueComms(CONTROL, 'Elite pulled out.', 'info'); } });
+  }
+  /**
+   * Dead air: in a phase the pilot has to finish, one or two enemies left for 20 s are called LAST; 25 s later
+   * the ones still flying turn for home (despawned, not counted as escapes). Leak-rule types never straggle.
+   */
+  function stepStragglers(dt) {
+    const ph = R.phases[R.phaseIndex];
+    if (mission.state !== 'active' || R.phaseIndex < 1 || ph.straggle === false || R.def.straggle === false || R.pending.length || M.phaseTime < 10 || (timeBound(ph.until) && !hasCleared(ph.until)) || (mission.timer && !hasCleared(ph.until))) { R.fewFor = 0; return; }
+    let n = 0, stay = 0;
+    for (const e of R.tracked) {
+      if (!e.alive || e.def?.attached) continue;
+      if (STAY.has(e.type) || e.isBoss || e.tag === 'elite') stay++; else n++;
+    }
+    if (stay || n === 0 || n > 2) { R.fewFor = 0; return; }
+    R.fewFor += dt;
+    if (R.fewFor >= STRAGGLE_AFTER && !R.lastCalled) {
+      R.lastCalled = true;
+      for (const e of R.tracked) if (e.alive && !e.def?.attached && !STAY.has(e.type)) { e.__last = true; M.marker(`last${e.id ?? 0}`, 'threat', e.pos, 'LAST', { follow: e }); }
+      queueComms(CONTROL, n === 1 ? 'One left, marked LAST. It will not hang about.' : 'Two left, marked LAST. They will not hang about.', 'info');
+      logAdapt('last', { n });
+    }
+    if (R.fewFor >= STRAGGLE_AFTER + STRAGGLE_LEAVE) {
+      let gone = 0;
+      for (const e of R.tracked) if (e.alive && e.__last) { game.enemies?.kill?.(e, 'despawn'); gone++; }
+      R.fewFor = 0; R.lastCalled = false;
+      if (gone) { queueComms(CONTROL, 'The stragglers turned for home.', 'info'); logAdapt('left', { n: gone }); }
+    }
+  }
+  function timeBound(t) { return !!t && typeof t === 'object' && (t.time != null || (t.any || []).some(timeBound) || (t.all || []).some(timeBound)); }
+  function hasCleared(t) { return !!t && typeof t === 'object' && (!!t.cleared || (t.any || []).some(hasCleared) || (t.all || []).some(hasCleared)); }
+  /** Player progress so far: kills, objective progress (x10), gates. Escalation waits while it moves. */
+  function progressMark() {
+    let p = R.kills;
+    for (const o of mission.objectives) p += o.state === 'done' ? 10 : (o.progress || 0) * 10;
+    for (const g of R.gates) if (g.passed) p += 2;
+    return p;
   }
 
   // hot launch: the first threat is already inbound when the player arms; a fast first kill scores SCRAMBLE
@@ -609,6 +718,10 @@ export function createMissionDirector(game) {
   function stepPressure(dt) {
     const k = Math.exp(-dt / 40);
     R.killEMA *= k; R.spawnEMA *= k; R.lossEMA *= Math.exp(-dt / 60);
+    // objective progress (gates, trucks home, runners stopped) counts like kills in the pressure model
+    const pm = progressMark() - R.kills;
+    if (pm > R.lastProg) R.killEMA += (pm - R.lastProg) * 0.3;
+    R.lastProg = pm;
     let health = 0.6;
     if (mission.sites.length) {
       health = 1;
@@ -637,13 +750,13 @@ export function createMissionDirector(game) {
       if (medal) medals[medal]++;
       if (t != null) best[m.id] = Math.round(t);
     }
-    return { medals, total: MISSIONS.length, bestTimes: best, endlessUnlocked: true, text: 'Campaign complete. Long Watch is open, with every enemy type.' };
+    return { medals, total: MISSIONS.length, bestTimes: best, endlessUnlocked: true, text: 'Campaign complete. Every mission is open for another go, and Long Watch is waiting.' };
   }
   function stepSites() {
     const d = game.systems?.defense;
     for (const s of mission.sites) {
       s.integrity = d ? d.integrity(s.id) : 1;
-      if (s.failAt == null || R.ended) continue;
+      if (s.failAt == null || s.lose === false || R.ended) continue;
       const st = d?.sites?.[s.id];
       if (st && st.total > 0 && s.integrity < s.failAt) {
         dispatch('site:lost', s);
@@ -671,7 +784,7 @@ export function createMissionDirector(game) {
     mission.seed = seed;
     mission.def = def;
     mission.state = 'prelaunch';
-    mission.time = 0; mission.flightTime = 0; mission.losses = 0; mission.adapt = 0; mission.intensity = 0; mission.spawnedTotal = 0;
+    mission.time = 0; mission.flightTime = 0; mission.losses = 0; mission.adapt = 0; mission.intensity = 0; mission.spawnedTotal = 0; mission.adaptLog = [];
     mission.airframes = def.airframes ?? Infinity;
     mission.events = []; mission.active = {}; mission.comms = []; mission.markers = []; mission.timer = null; mission.result = null; mission.routes = [];
     R = {
@@ -682,8 +795,13 @@ export function createMissionDirector(game) {
       takeoffAt: null, sawTakeoffEvent: false, sawLanded: false, lastLanded: -99, lastUnder: -99, landHold: 0,
       killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
       objectivePoints: 0, localScore: 0, ended: false, startScore: 0, driven: [], armedAt: null, hot: false, scrambled: false, scramble: null,
-      later: [], escN: 0, lastEsc: -999, forced: false,
+      later: [], escN: 0, lastEsc: 0, escMark: 0, forced: false,
+      fewFor: 0, lastCalled: false, eliteN: 0, eliteHot: 0, lastElite: -999, breather: false, thin: false, lastProg: 0, limitSaid: false,
+      assist: def !== ENDLESS && !!(game.campaign?.assist),
     };
+    mission.adaptLog = [];
+    mission.assist = R.assist;
+    if (game.systems?.defense) game.systems.defense.damageScale = R.assist ? ASSIST.damage : 1;
     mission.plan = R.plan;
     const w = game.world;
     if (w) {
@@ -700,6 +818,10 @@ export function createMissionDirector(game) {
     sig?.clearSources?.();
     // every forward post carries a repeater so the link reaches the far corners of the valley
     if (def !== ENDLESS) for (const id of def.pads || []) { const pad = M.pad(id); if (pad?.forward) sig?.addSource?.(pad.pos, 950, { name: `${pad.name} repeater`, height: 14 }); }
+    // the gorge run to the pass gate is a signature line: a permanent repeater on the pass keeps it flyable
+    // in every mission and in Long Watch
+    const pass = game.world?.landmarks?.passGate?.pos;
+    if (pass) sig?.addSource?.(pass, 900, { name: 'Pass repeater', height: 14 });
     for (const r of def.repeaters || []) { const pad = M.pad(r.pad); const pos = pad ? pad.pos : r.pos; if (pos) sig?.addSource?.(pos, r.range || 900, { name: r.name || pad?.name }); }
     mission.sites = (def.sites || []).map(sid => ({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: def.siteFail && sid in def.siteFail ? def.siteFail[sid] : (DEFAULT_FAIL[sid] ?? 0.35) }));
     for (const sid of def.watch || []) mission.sites.push({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: null });
@@ -753,35 +875,57 @@ export function createMissionDirector(game) {
     if (R.ended) return;
     stepEscalation(ph);
     if (R.ended) return;
+    stepElite(dt);
+    stepStragglers(dt);
     const doneFn = ph.done || (ph.until ? () => trigger(ph.until) : null);
     if (doneFn && doneFn(M)) advance();
   }
 
   /**
-   * Escalation clock: after ESCALATE_AFTER s in a phase, pressure rises every ESCALATE_EVERY s whatever the
-   * pilot does (phase.escalate / def.escalate, else a growing dive-drone wave on a defended site). A hard
-   * limit (def.limit, s of mission clock) ends any mission that is still running.
+   * Hard limit (def.limit, s of flight): its clock shows for the last LIMIT_CLOCK s (def.limitWarn) and is
+   * called on the radio; at zero the mission fails (or def.onLimit).
+   * Escalation: only in a phase whose end the pilot controls (no time trigger, no mission clock running) and
+   * only while the pilot is making no progress: after ESCALATE_AFTER s, every ESCALATE_EVERY s with no kill
+   * and no objective progress since the last check, pressure rises (phase.escalate / def.escalate, else a
+   * dive-drone wave on a defended site picked at random). escalate: false on a phase or mission turns it off.
    */
   function stepEscalation(ph) {
     if (mission.state !== 'active') return;
     const lim = R.def.limit;
-    if (lim && mission.flightTime >= lim) {
-      if (R.def.onLimit) R.def.onLimit(M); else finish(false, 'time', R.def.limitText || REASON_TEXT.time);
-      return;
+    if (lim) {
+      const left = lim - mission.flightTime, warnS = R.def.limitWarn ?? LIMIT_CLOCK;
+      if (left <= warnS && !R.limitSaid) {
+        R.limitSaid = true;
+        queueComms(CONTROL, `${Math.round(warnS)} seconds left on the clock, Needle.`, 'warn');
+        if (!mission.timer) { R.timer = { onExpire: null, warnAt: 30, limit: true }; mission.timer = { label: 'TIME LEFT', seconds: Math.max(0, left), warn: left <= 30 }; }
+      }
+      if (left <= 0) {
+        if (R.def.onLimit) R.def.onLimit(M); else finish(false, 'time', R.def.limitText || REASON_TEXT.time);
+        return;
+      }
     }
+    if (ph.escalate === false || R.def.escalate === false || R.phaseIndex === 0) return;
+    if (timeBound(ph.until) || ph.timed || (mission.timer && !R.timer?.limit)) return;
     const after = ph.escalateAfter ?? R.def.escalateAfter ?? ESCALATE_AFTER;
-    if (ph.escalate === false || R.def.escalate === false || R.phaseIndex === 0 || after == null || M.phaseTime < after) return;
+    if (after == null || M.phaseTime < after) return;
     if (mission.time - R.lastEsc < (ph.escalateEvery ?? R.def.escalateEvery ?? ESCALATE_EVERY)) return;
-    R.lastEsc = mission.time; R.escN++;
+    R.lastEsc = mission.time;
+    const mark = progressMark();
+    const moved = mark - R.escMark >= 2;
+    R.escMark = mark;
+    if (moved) return;                       // the pilot is getting somewhere: no escalation this round
+    R.escN++;
     const fn = ph.escalate || R.def.escalate || defaultEscalate;
     try { fn(M, R.escN); } catch (err) { console.error('[mission] escalate', err); }
     M.event('escalation', { phase: ph.id, step: R.escN });
+    logAdapt('escalation', { phase: ph.id, step: R.escN });
   }
   function defaultEscalate(M, n) {
-    const site = mission.sites.find(s => s.failAt != null && s.integrity > 0)?.id;
+    const live = mission.sites.filter(s => s.failAt != null && s.lose !== false && s.integrity > 0);
+    const site = live.length ? M.pick(live).id : null;
     if (site) {
-      schedule({ type: 'kamikaze', count: Math.min(4, 1 + n), sector: null, target: site, tag: 'escalate', interval: 2, fixed: true });
-      if (n === 1) queueComms(CONTROL, 'They are not letting up. More dive drones on the way.', 'warn');
+      schedule({ type: 'kamikaze', count: Math.min(3, n), sector: null, target: site, tag: 'escalate', interval: 2, fixed: true });
+      if (n === 1) queueComms(CONTROL, `They are not letting up. Dive drones for ${SITE_NAMES[site] || site}.`, 'warn');
     } else {
       schedule({ type: 'hunter', count: 1, sector: null, tag: 'escalate', alt: [60, 100], fixed: true });
       if (n === 1) queueComms(CONTROL, 'A hunter is out looking for you. Keep moving.', 'warn');
@@ -803,20 +947,21 @@ export function createMissionDirector(game) {
   function finish(success, reason, text) {
     if (!R || R.ended) return;
     const def = R.def;
+    if (game.systems?.defense) game.systems.defense.damageScale = 1;
     if (def === ENDLESS) return;              // endless ends with game:over
     R.ended = true;
     if (game.systems?.battery) game.systems.battery.capacityScale = 1;     // a mission's pack scale never leaks out
     refreshSites();
     if (success) def.finalize?.(M, true); else def.finalize?.(M, false);
-    // a win never carries an unfinished counted primary: that is a loss
+    // a win never carries an unfinished primary: nothing is completed for the pilot here, so a primary still
+    // open after finalize is a loss (missions mark their hold-type primaries done in finalize)
     if (success && reason !== 'skipped') {
-      const open = mission.objectives.find(o => o.kind === 'primary' && o.total > 0 && o.state === 'active' && (o.progress ?? 0) < 1);
-      const bad = mission.objectives.find(o => o.kind === 'primary' && o.state === 'failed');
-      if (open || bad) { success = false; reason = 'objective'; text = `${(bad || open).text}: not done.`; }
+      const bad = mission.objectives.find(o => o.kind === 'primary' && (o.state === 'failed' || o.state === 'active'));
+      if (bad) { success = false; reason = 'objective'; text = def.objectiveText?.[bad.id] || `${bad.text}: not done.`; }
     }
     for (const o of mission.objectives) {
       if (o.state === 'done' || o.state === 'failed' || o.state === 'hidden') continue;     // hidden ones never happened
-      if (success && o.kind === 'primary') setObjForce(o, 'done');
+      if (success && reason === 'skipped' && o.kind === 'primary') setObjForce(o, 'done');      // debug skip only
       else setObjForce(o, 'failed');
     }
     if (!success && !text) text = REASON_TEXT[reason] || (reason?.startsWith('site:') ? `${SITE_NAMES[reason.slice(5)] || reason.slice(5)} was destroyed.` : 'Mission failed.');
@@ -834,9 +979,15 @@ export function createMissionDirector(game) {
     const total = Math.max(0, score() - R.startScore);
     const sc = game.systems?.score;
     const rating = rate(def, success);
+    let medal = success ? medalFor(rating.total, def.medals) : null;
+    if (R.assist && medal === 'gold') medal = 'silver';
     const result = {
       missionId: def.id, name: def.name, success, reason, reasonText: text || (success ? 'Mission complete.' : 'Mission failed.'),
-      score: total, rating: rating.total, ratingParts: rating.parts, medal: success ? medalFor(rating.total, def.medals) : null, medals: def.medals, par: def.par,
+      score: total, rating: rating.total, ratingParts: rating.parts, medal, medals: def.medals, par: def.par,
+      assist: R.assist, assistText: R.assist ? ASSIST.text : null,
+      missed: missedFor(def, rating, medal, success), nextMedal: null,
+      tip: success ? null : tipFor(def, reason),
+      adapt: mission.adaptLog.slice(),
       scramble: R.scramble,
       time: +mission.flightTime.toFixed(1), missionTime: +mission.time.toFixed(1), integrity,
       objectives: mission.objectives.map(o => ({ id: o.id, text: o.text, kind: o.kind, state: o.state, count: o.count, points: o.points ?? POINTS[o.kind] })),
@@ -845,6 +996,7 @@ export function createMissionDirector(game) {
       stats: { ...(sc?.stats || {}), kills: sc?.kills ?? R.kills, skill: game.systems?.skill?.stats || {} },
       campaignComplete: null,
     };
+    result.nextMedal = nextMedalFor(def, rating.total, medal, success);
     if (success && def === MISSIONS[MISSIONS.length - 1]) result.campaignComplete = campaignSummary(result);
     mission.result = result;
     mission.state = success ? 'complete' : 'failed';
@@ -856,24 +1008,55 @@ export function createMissionDirector(game) {
     E.emit(success ? 'mission:complete' : 'mission:failed', { result });
   }
   /**
-   * Mission rating (what medals are judged on): objectives, site integrity, time against par, airframes
-   * left and piloting skill. Kill count does not enter it, so adaptive spawning cannot move medals.
+   * Mission rating (what medals are judged on): objectives, site integrity, a player-driven measure (time
+   * against par, or the mission's own def.rateTime(M) -> { label, frac } where a fixed-length mission makes
+   * time meaningless), airframes left and piloting skill, plus elite kills (outside the maximum). Kill count
+   * does not enter it, so adaptive spawning cannot move medals.
    */
   function rate(def, success) {
     const parts = [];
     let prim = 0, bonus = 0;
     for (const o of mission.objectives) if (o.state === 'done') { if (o.kind === 'bonus') bonus += RATING.bonus; else prim += RATING.primary; }
-    parts.push({ label: 'Objectives', points: prim }, { label: 'Bonus objectives', points: bonus });
+    const shown = mission.objectives.filter(o => o.state !== 'hidden'), nb = shown.filter(o => o.kind === 'bonus').length;
+    parts.push({ label: 'Objectives', points: prim, max: (shown.length - nb) * RATING.primary }, { label: 'Bonus objectives', points: bonus, max: nb * RATING.bonus });
     const ids = mission.sites.filter(s => s.failAt != null);
-    if (ids.length) parts.push({ label: 'Sites', points: Math.round(RATING.sites * ids.reduce((a, s) => a + s.integrity, 0) / ids.length) });
-    const par = def.par?.time || 300;
-    parts.push({ label: 'Time', points: success ? Math.round(RATING.time * clamp01((par * 1.5 - mission.flightTime) / (par * 0.7))) : 0 });
+    if (ids.length) parts.push({ label: 'Sites', points: Math.round(RATING.sites * ids.reduce((a, s) => a + s.integrity, 0) / ids.length), max: RATING.sites });
+    let tp = null;
+    try { tp = def.rateTime?.(M) || null; } catch (err) { console.error('[mission] rateTime', err); }
+    if (tp) parts.push({ label: tp.label, points: success ? Math.round(RATING.time * clamp01(tp.frac)) : 0, max: RATING.time, key: 'Time', tip: tp.tip });
+    else { const par = def.par?.time || 300; parts.push({ label: 'Time', points: success ? Math.round(RATING.time * clamp01((par * 1.5 - mission.flightTime) / (par * 0.7))) : 0, max: RATING.time }); }
     const af = def.airframes;
-    parts.push({ label: 'Airframes', points: Number.isFinite(af) && af > 0 ? Math.round(RATING.airframes * clamp01((af - mission.losses) / af)) : (mission.losses === 0 ? RATING.airframes : 0) });
+    parts.push({ label: 'Airframes', points: Number.isFinite(af) && af > 0 ? Math.round(RATING.airframes * clamp01((af - mission.losses) / af)) : (mission.losses === 0 ? RATING.airframes : 0), max: RATING.airframes });
     const skill = (game.systems?.score?.stats?.skillPoints || 0) + (R.scramble?.points || 0);
-    parts.push({ label: 'Skill', points: Math.round(Math.min(RATING.skill, skill * 0.5)) });
+    parts.push({ label: 'Skill', points: Math.round(Math.min(RATING.skill, skill * 0.5)), max: RATING.skill });
+    const elite = R.tags.elite?.killed || 0;
+    if (elite) parts.push({ label: 'Elite', points: elite * ELITE_POINTS, max: 0 });
     const total = success ? parts.reduce((a, p) => a + p.points, 0) : 0;
     return { total, parts };
+  }
+  /** Rating parts short of their maximum, biggest gap first: [{ part, have, need, tip }] (need = the part's maximum). */
+  function missedFor(def, rating, medal, success) {
+    const out = [];
+    for (const p of rating.parts) {
+      const max = p.max ?? 0;
+      if (!(max > p.points)) continue;
+      out.push({ part: p.label, have: p.points, need: max, tip: p.tip || PART_TIPS[p.key || p.label] || PART_TIPS.Objectives });
+    }
+    out.sort((a, b) => (b.need - b.have) - (a.need - a.have));
+    return success ? out.slice(0, 3) : out.filter(x => x.part === 'Objectives').slice(0, 1);
+  }
+  function nextMedalFor(def, total, medal, success) {
+    const order = ['bronze', 'silver', 'gold'], m = def.medals || {};
+    const i = success ? order.indexOf(medal) + 1 : 0;
+    if (i >= order.length || m[order[i]] == null) return null;
+    if (R.assist && order[i] === 'gold') return null;
+    return { medal: order[i], rating: m[order[i]], short: Math.max(0, m[order[i]] - (success ? total : 0)) };
+  }
+  /** One concrete sentence for a failure: the mission's own tip for the reason, else a general one. */
+  function tipFor(def, reason) {
+    const r = String(reason || '');
+    const own = def.tips?.[r] ?? (r.startsWith('site:') ? def.tips?.site : null);
+    return own || TIPS[r.startsWith('site:') ? 'site' : r] || TIPS.objective;
   }
   function setObjForce(o, state) { if (o.state === state) return; if (state === 'done') { setObj(o.id, 'done'); return; } o.state = state; E.emit('mission:objective', { objective: o }); }
 
@@ -898,6 +1081,7 @@ export function createMissionDirector(game) {
     mission.comms = []; mission.result = null; mission.time = 0; mission.flightTime = 0; mission.intensity = 0; mission.adapt = 0;
     mission.sites = []; mission.events = []; mission.active = {}; mission.plan = null; mission.losses = 0; mission.airframes = Infinity;
     if (game.systems?.battery) game.systems.battery.capacityScale = 1;
+    if (game.systems?.defense) game.systems.defense.damageScale = 1;
   }
 
   return mission;

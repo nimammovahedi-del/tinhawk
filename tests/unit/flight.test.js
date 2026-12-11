@@ -32,6 +32,7 @@ function holdTilt(f, deg) {
   f.bodyQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), f.up);
 }
 const hs = f => Math.hypot(f.vel.x, f.vel.z);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ hover and thrust
 
@@ -114,8 +115,7 @@ test('energy: an aimed dive gains real speed, a climb costs it, a zoom climb tra
   assert.ok(dive.speed > level.speed * 1.3, `dive ${dive.speed.toFixed(1)} vs level ${level.speed.toFixed(1)}`);
   // pull up from cruise into a steep climb: speed drops below cruise
   run(climb, { forward: 1 }, 5);
-  climb.aimPitch = 1.3;
-  run(climb, { forward: 1 }, 4);
+  run(climb, (t, fl) => ({ forward: 1, lookPitch: fl.aimPitch < 1.3 ? 0.03 : 0 }), 4);   // the pilot keeps pulling (the aim leads the nose by at most maxAimLead)
   assert.ok(climb.speed < level.speed - 1.5, `climb ${climb.speed.toFixed(1)} < level ${level.speed.toFixed(1)}`);
   // throttle released, dive energy carries on (momentum), not snapped back to cruise
   run(dive, { forward: 1 }, 0); const v0 = dive.speed;
@@ -146,15 +146,16 @@ test('a hard pull loads up g and bleeds speed; turns bank right for a right turn
   assert.ok(a.gLoad > 4 && a.gLoad < 5.3, `acro 80 deg bank ${a.gLoad.toFixed(2)} g`);
 });
 
-test('momentum: a 90 deg flick carves, the path follows within 1.5 s', () => {
+test('momentum: steering 90 deg left carves: the nose leads, the path follows', () => {
   const f = make();
   run(f, { forward: 1 }, 4);
-  f.step(1 / 60, { forward: 1, lookYaw: Math.PI / 2 }, {});
-  run(f, { forward: 1 }, 0.45);
+  const want = Math.PI / 2;     // the pilot keeps the mouse moving toward a heading 90 deg left
+  const ctrl = (t, fl) => ({ forward: 1, lookYaw: -clamp(want - fl.aimYaw, -0.06, 0.06) });
+  run(f, ctrl, 0.45);
   const ang = () => f.vel.clone().normalize().angleTo(f.forward);
-  assert.ok(ang() > 0.6, `path still on the old heading (${ang().toFixed(2)})`);
-  run(f, { forward: 1 }, 2.5);
-  assert.ok(ang() < 0.1, `carved onto the new heading (${ang().toFixed(2)})`);
+  assert.ok(ang() > 0.3, `the nose leads the path (${ang().toFixed(2)})`);
+  run(f, ctrl, 3);
+  assert.ok(ang() < 0.1 && Math.abs(Math.atan2(-f.vel.x, -f.vel.z) - want) < 0.1, `carved onto the new heading (${ang().toFixed(2)})`);
 });
 
 test('hands off: momentum coasts, then stops and holds altitude; brake is harder and reverses slowly', () => {
@@ -317,8 +318,8 @@ test('authority scales steering responsiveness; still flyable at low signal', ()
   const full = lag(1), weak = lag(0.3);
   assert.ok(full > 0.3, `full authority follows (${full.toFixed(2)})`);
   assert.ok(weak < 0.6 * full && weak > 0.05, `weak signal lags (${weak.toFixed(2)})`);
-  const f = make(); f.step(1 / 60, { lookYaw: -1 }, { authority: 0.3 }); run(f, {}, 2, 1 / 60, { authority: 0.3 });
-  assert.ok(Math.abs(f.yaw - 1) < 0.02, 'converges');
+  const f = make(); f.step(1 / 60, { lookYaw: -0.3 }, { authority: 0.3 }); run(f, {}, 2, 1 / 60, { authority: 0.3 });
+  assert.ok(Math.abs(f.yaw - 0.3) < 0.02, 'converges');
 });
 
 test('wind drifts the drone, assist pulls it, power sag weakens it, applyImpulse adds velocity', () => {
@@ -435,4 +436,81 @@ test('acro mouse roll: with acroMouseRoll, mouse X rolls the frame instead of ya
   y.step(1 / 60, { throttle: hoverThrottle(), lookYaw: 0.3 }, {}); r.step(1 / 60, { throttle: hoverThrottle(), lookYaw: 0.3 }, {});
   assert.ok(y.tilt < 0.02 && Math.abs(y.yaw) > 0.25, 'yaws');
   assert.ok(r.tilt > 0.25 && r.roll < 0, 'rolls right');
+});
+
+// ---------------------------------------------------------------- judge round 2
+test('aim reticle: aimDir / aimLead are exposed, the aim leads the nose by at most maxAimLead (0.35 rad)', () => {
+  const f = make(); run(f, { forward: 1 }, 4);
+  let maxLead = 0;
+  run(f, (t, fl) => { maxLead = Math.max(maxLead, fl.aimLead); return { forward: 1, lookYaw: 0.05 }; }, 2);
+  assert.equal(FLIGHT.maxAimLead, 0.35);
+  assert.ok(maxLead <= 0.35 + 0.02 && maxLead > 0.3, `lead ${maxLead.toFixed(3)}`);
+  const want = new THREE.Vector3(-Math.sin(f.aimYaw) * Math.cos(f.aimPitch), Math.sin(f.aimPitch), -Math.cos(f.aimYaw) * Math.cos(f.aimPitch));
+  assert.ok(f.aimDir.distanceTo(want) < 1e-9 && Math.abs(f.aimDir.length() - 1) < 1e-9);
+  const a = make(deep, 200, { mode: 'acro' }); a.step(1 / 60, { throttle: hoverThrottle() }, {});
+  assert.ok(a.aimDir.distanceTo(a.forward) < 1e-9 && a.aimLead === 0, 'acro: the aim is the camera');
+});
+
+test('flick: a pilot steering the aim reticle onto a target 90 deg off settles fast (overshoot < 15 deg, settle < 1.2 s)', () => {
+  // the judge's human model: sees the error 0.2 s late, moves the mouse at gain 3/s (max 300 deg/s)
+  for (const fwd of [0, 1]) {
+    const f = make(); run(f, { forward: fwd }, 8, 1 / 120);
+    const tgt = f.yaw - Math.PI / 2, hist = [], nd = 24;
+    let over = 0, settle = null;
+    for (let i = 0; i < 600; i++) {
+      hist.push(f.aimYaw - tgt);
+      const seen = hist.length > nd ? hist[hist.length - 1 - nd] : hist[0];
+      f.step(1 / 120, { forward: fwd, lookYaw: clamp(3 * seen, -300 * DEGR, 300 * DEGR) / 120 }, {});
+      const e = (f.aimYaw - tgt) / DEGR;
+      over = Math.max(over, -e);
+      if (Math.abs(e) < 2) { if (settle === null) settle = (i + 1) / 120; } else settle = null;
+    }
+    assert.ok(over < 15 && settle !== null && settle < 1.2, `forward ${fwd}: overshoot ${over.toFixed(1)} deg, settled ${settle} s`);
+  }
+});
+
+test('dive: aiming 30 deg down with W bends the path down in < 1.4 s and reaches 45 m/s within 3 s', () => {
+  const f = make(deep, 2000); run(f, { forward: 1 }, 8, 1 / 120);
+  let tPath = 0, v3 = 0;
+  for (let i = 0; i < 120 * 4; i++) {
+    f.step(1 / 120, { forward: 1, lookPitch: clamp(-30 * DEGR - f.aimPitch, -0.05, 0.05) }, {});
+    if (!tPath && Math.asin(f.vel.y / f.speed) <= -28.5 * DEGR) tPath = (i + 1) / 120;
+    if (i === 359) v3 = f.speed;
+  }
+  assert.ok(tPath > 0 && tPath < 1.4, `path down 30 deg in ${tPath.toFixed(2)} s`);
+  assert.ok(v3 >= 45, `speed after 3 s ${v3.toFixed(1)}`);
+});
+
+test('assisted C descent stays out of its own prop wash; touches down slowly', () => {
+  const f = make(flat, 60); let wash = 0, minVy = 0;
+  run(f, (t, fl) => { wash = Math.max(wash, fl.propWash); minVy = Math.min(minVy, fl.vel.y); return { vertical: -1 }; }, 25);
+  assert.ok(wash < 0.05, `wash ${wash.toFixed(2)}`);
+  assert.ok(minVy > -FLIGHT.washAssistSink, `sink ${minVy.toFixed(1)}`);
+  assert.ok(f.grounded, 'landed');
+});
+
+test('env inputs are sanitised: NaN / Infinity in power, authority, wind or assist never poison the state', () => {
+  const bad = [NaN, Infinity, -Infinity, undefined, null, 'x'];
+  for (const mode of ['angle', 'acro']) for (const field of ['power', 'authority', 'wind', 'assist']) for (const v of bad) {
+    const f = make(deep, 200, { mode: mode === 'acro' ? 'acro' : undefined });
+    const env = {};
+    env[field] = field === 'wind' || field === 'assist' ? new THREE.Vector3(v, 0, 0) : v;
+    for (let i = 0; i < 120; i++) f.step(1 / 60, mode === 'acro' ? { throttle: 0.5 } : { forward: 0.5 }, env);
+    assert.ok([f.pos.x, f.pos.y, f.pos.z, f.vel.x, f.quat.x, f.speed, f.thrust].every(Number.isFinite), `${mode} ${field}=${v}`);
+  }
+});
+
+test('on the ground in angle mode only climb lifts off: W alone waits on the pad', () => {
+  const f = make(flat, 0, { grounded: true }); f.arm();
+  run(f, { forward: 1 }, 1);
+  assert.ok(f.grounded, 'W alone stays down');
+  run(f, { forward: 1, vertical: 1 }, 0.4);
+  assert.ok(!f.grounded, 'climb lifts off');
+});
+
+test('a saturated angle-mode turn holds 4.2 g for well over 0.6 s (the high-g bonus is reachable)', () => {
+  const f = make(); run(f, { forward: 1 }, 6);
+  let held = 0, best = 0;
+  run(f, (t, fl) => { if (fl.gLoad >= 4.2) { held += 1 / 60; best = Math.max(best, held); } else held = 0; return { forward: 1, lookYaw: 0.05 }; }, 3);
+  assert.ok(best > 1, `4.2 g held ${best.toFixed(2)} s`);
 });

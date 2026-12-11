@@ -6,9 +6,12 @@
 //   - trauma-based shake (fx), driven by smooth value noise, squared so small knocks stay subtle,
 //   - physical vibration: prop wash wobble, motor buzz at idle on the ground, a strain buzz under high g,
 //     all small and high frequency so mouse aim never gets seasick,
-//   - a tiny gear-height sag while the drone sits on the ground (spin-up wobble when arming).
+//   - a tiny gear-height sag while the drone sits on the ground (spin-up wobble when arming),
+//   - on the ground the uptilt blends down to padTiltDeg (the opening frame shows the pad, the rail and
+//     the valley, not grey sky), and back to the pilot's uptilt over padTiltBlend s after liftoff.
 import * as THREE from 'three';
 import { registerTuning, TUNING } from '../config.js';
+import { ACRO } from './flight.js';
 import { clamp01, smoothstep, DEG, vnoise } from '../core/math.js';
 
 export const CAMERA = registerTuning('camera', {
@@ -32,6 +35,8 @@ export const CAMERA = registerTuning('camera', {
   idleBuzzDeg: 0.12,    // motors idling on the ground
   strainBuzzDeg: 0.25,  // under high g
   rushShakeDeg: 0.35,   // fast and low: turbulence off the ground
+  padTiltDeg: 6,        // effective camera uptilt while on the ground
+  padTiltBlend: 1.2,    // s to blend back to the pilot's uptilt after leaving the ground
 }, {
   baseFov: { min: 50, max: 120, step: 1 }, speedFov: { min: 0, max: 30, step: 0.5 },
   boostFov: { min: 0, max: 30, step: 0.5 }, rushFov: { min: 0, max: 20, step: 0.5 }, rushHeight: { min: 1, max: 40, step: 0.5 },
@@ -43,16 +48,18 @@ export const CAMERA = registerTuning('camera', {
   shakeFreq: { min: 1, max: 60, step: 0.5 }, speedRumble: { min: 0, max: 0.4, step: 0.01 },
   washShakeDeg: { min: 0, max: 10, step: 0.1 }, idleBuzzDeg: { min: 0, max: 2, step: 0.01 },
   strainBuzzDeg: { min: 0, max: 3, step: 0.01 }, rushShakeDeg: { min: 0, max: 3, step: 0.01 },
+  padTiltDeg: { min: -10, max: 40, step: 0.5 }, padTiltBlend: { min: 0.05, max: 5, step: 0.05 },
 });
 
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _off = new THREE.Vector3();
 const n1 = (t, seed) => vnoise(t, seed) * 2 - 1;   // smooth noise in -1..1
 
 export function createCameraRig(camera) {
-  let fov = CAMERA.baseFov, bank = 0, t = 0;
+  let fov = CAMERA.baseFov, bank = 0, t = 0, ground = 1;
   const rig = {
     fov,
     rush: 0,       // 0..1 ground rush amount (HUD / audio may use it)
+    padTilt: 0,    // degrees the view is tilted down from the pilot's uptilt (on the ground)
     update(dt, flight, { shake = 0, fovPunch = 0 } = {}) {
       const C = CAMERA, F = TUNING.flight || {};
       t += dt;
@@ -91,18 +98,25 @@ export function createCameraRig(camera) {
         sy += buzz * 0.5 * n1(bt, 5.5) * DEG;
       }
 
+      // on the ground: uptilt blends down to padTiltDeg; linear in time (frame-rate independent), eased
+      const blend = Math.max(0.05, C.padTiltBlend);
+      ground = flight.grounded ? Math.min(1, ground + dt / (blend * 0.5)) : Math.max(0, ground - dt / blend);
+      const gb = ground * ground * (3 - 2 * ground);
+      const uptilt = flight.mode === 'acro' || flight.rigid ? (flight.camTiltDeg ?? ACRO.camTiltDeg) : C.uptiltDeg;
+      rig.padTilt = Math.max(0, uptilt - C.padTiltDeg) * gb;
+
       if (!camera) return;
       camera.position.copy(flight.pos);
       camera.quaternion.copy(flight.quat);
       const up = flight.mode === 'angle' && !flight.rigid ? C.uptiltDeg : 0;
-      _e.set(up * DEG + sp, sy, bank + sr, 'YXZ');
+      _e.set((up - rig.padTilt) * DEG + sp, sy, bank + sr, 'YXZ');
       camera.quaternion.multiply(_q.setFromEuler(_e));
       if (s > 0) {
         _off.set(n1(nt, 5.1), n1(nt, 91.7), 0).multiplyScalar(s * C.shakeOffset).applyQuaternion(camera.quaternion);
         camera.position.add(_off);
       }
     },
-    reset() { fov = CAMERA.baseFov; bank = 0; rig.rush = 0; },
+    reset() { fov = CAMERA.baseFov; bank = 0; rig.rush = 0; ground = 1; rig.padTilt = 0; },
   };
   return rig;
 }

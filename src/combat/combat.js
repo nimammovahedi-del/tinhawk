@@ -16,6 +16,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
   ramKeepSpeed: 0.92,     // fraction of speed the player keeps after a killing ram
   ramDeflect: 0.55,       // fraction of the closing speed removed when a ram does not kill
   hitCooldown: 0.35,      // s before the same enemy can be hit again after a non-lethal ram
+  ramContactCooldown: 0.4,  // s: after a ram that did not kill, no deflect or second contact on the same pass
   bumpHull: 12,           // hull damage of a slow bump
   bumpKnock: 9,           // m/s separation impulse on a bump
   bumpCooldown: 0.5,
@@ -31,6 +32,8 @@ export const COMBAT_TUNING = registerTuning('combat', {
   blastDamage: 40,        // bomb blast damage to the player at the centre
   blastRadiusScale: 1.3,  // bomb splash radius multiplier for the player
   assistCone: 12,         // half-angle in degrees
+  assistConeNear: 18,     // half-angle inside assistNearRange (blends back to assistCone by 1.5x that)
+  assistNearRange: 30,    // m
   assistRange: 70,        // m
   assistGain: 2.2,        // 1/s: how fast the sideways velocity error is corrected
   assistMax: 26,          // m/s^2 cap
@@ -46,7 +49,12 @@ export const COMBAT_TUNING = registerTuning('combat', {
   hunterMinHit: 14,       // m/s of hunter approach speed below which a nose-on contact is just a bump
   hunterDamageScale: 1,   // multiplies def.hitDamage
   hunterTrade: 0.5,       // nose to nose: the hunter dies and the player takes this x hitDamage
+  hunterTradeCone: 25 * Math.PI / 180,   // a trade needs the player flying at the hunter within this
+  hunterBump: 12,         // hull cost of any hunter contact outside an armed run (no hunter death)
+  hunterBumpCooldown: 1.5,
   ramOwnSpeed: 0.5,       // a clean ram also needs the player's own speed >= this x ramMinSpeed
+  ramMinClosing: 12,      // ... and a closing speed of at least this (m/s): slower touches are bumps
+  nudgeHull: 4,           // hull cost of such a slow touch (the enemy loses 1 hp unless that would kill it)
   hitstopHunter: 0.09, shakeHunter: 0.7,
 }, {
   ramMinSpeed: { min: 0, max: 40, step: 0.5 },
@@ -57,6 +65,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
   ramKeepSpeed: { min: 0.3, max: 1, step: 0.01 },
   ramDeflect: { min: 0, max: 1.5, step: 0.05 },
   hitCooldown: { min: 0, max: 1.5, step: 0.05 },
+  ramContactCooldown: { min: 0, max: 1.5, step: 0.05 },
   bumpHull: { min: 0, max: 50, step: 1 },
   bumpKnock: { min: 0, max: 30, step: 0.5 },
   bumpCooldown: { min: 0, max: 2, step: 0.05 },
@@ -75,6 +84,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
   blastDamage: { min: 0, max: 100, step: 1 },
   blastRadiusScale: { min: 0.5, max: 3, step: 0.05 },
   assistCone: { min: 0, max: 40, step: 0.5 },
+  assistConeNear: { min: 0, max: 40, step: 0.5 }, assistNearRange: { min: 0, max: 100, step: 1 },
   assistRange: { min: 10, max: 200, step: 1 },
   assistGain: { min: 0, max: 8, step: 0.05 },
   assistMax: { min: 0, max: 80, step: 1 },
@@ -88,7 +98,11 @@ export const COMBAT_TUNING = registerTuning('combat', {
   hunterMinHit: { min: 0, max: 40, step: 0.5 },
   hunterDamageScale: { min: 0, max: 3, step: 0.05 },
   hunterTrade: { min: 0, max: 1.5, step: 0.05 },
+  hunterTradeCone: { min: 0.05, max: 1.2, step: 0.01 },
+  hunterBump: { min: 0, max: 40, step: 1 },
+  hunterBumpCooldown: { min: 0, max: 5, step: 0.1 },
   ramOwnSpeed: { min: 0, max: 1, step: 0.05 },
+  ramMinClosing: { min: 0, max: 40, step: 0.5 }, nudgeHull: { min: 0, max: 30, step: 1 },
   hitstopHunter: { min: 0, max: 0.3, step: 0.005 },
   shakeHunter: { min: 0, max: 1, step: 0.05 },
 });
@@ -96,6 +110,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _n = new THREE.Vector3(), _rel = new THREE.Vector3();
 const _dv = new THREE.Vector3(), _hitPos = new THREE.Vector3(), _to = new THREE.Vector3(), _fwd = new THREE.Vector3();
 const _aim = new THREE.Vector3(), _err = new THREE.Vector3();
+const _an = new THREE.Vector3(), _armor = { need: 0, have: 0, weak: false, ok: true }, _armorHud = { need: 0, have: 0, weak: false, ok: true };
 
 export function createCombat(game) {
   const T = COMBAT_TUNING;
@@ -152,10 +167,9 @@ export function createCombat(game) {
     const tNow = now();
 
     if (def.immuneWhilePods && e.podsAlive > 0) {
-      // shielded core: glance off, no damage to it
-      E.damage(e, 1, 'ram', { byPlayer: true });       // lets the manager flag the shield hit
+      // shielded core: glance off, no damage either way (the manager emits enemy:immune)
+      E.damage(e, 1, 'ram', { byPlayer: true });
       deflect(P, e, closing, 1.0, mass);
-      if (def.ramHull > 0) P.damage(def.ramHull * T.ramHullScale, 'ram');
       e.noHitUntil = tNow + T.bumpCooldown;
       stats.bumps++;
       emit('bump', { enemy: e, pos: _hitPos, speed: closing, immune: true });
@@ -165,20 +179,16 @@ export function createCombat(game) {
 
     const pSpeed = P.vel.length();
     // a clean ram needs the player to be moving himself (a parked drone is not a rammer)
-    const fast = (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed;
+    // a clean ram needs the player moving himself AND a real closing speed (a slow tail nudge is a bump)
+    const fast = (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed && closing >= T.ramMinClosing;
     if (def.huntsPlayer && hunterContact(P, E, e, closing, pSpeed, boosted, fast)) return;
     // armour: the PLAYER's own speed must reach armorSpeed (boost or a dive), whatever the enemy
     // does. Measured as his total speed when the hit is within armorCone of his flight direction,
     // else his speed along the contact normal. Rear and top hits need weakSpot x armorSpeed.
     if (def.armorSpeed && fast) {
-      const pFacing = pSpeed > 1 ? P.vel.dot(_n) / pSpeed : 0;
-      const measured = pFacing >= Math.cos(def.armorCone ?? 0.87) ? pSpeed : Math.max(0, P.vel.dot(_n));
-      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-      const front = -(fx * _n.x + fz * _n.z);         // > 0: the player hits its nose
-      const weak = front < -0.3 || -_n.y > 0.6;        // rear, or from above
-      const need = def.armorSpeed * T.armorScale * (weak ? (def.weakSpot ?? 1) : 1);
-      if (measured < need) {
-        deflectArmor(P, e, closing, measured, need, weak, def, mass, tNow);
+      const a = armorRule(e, P, _n, _armor);
+      if (!a.ok) {
+        deflectArmor(P, e, closing, a.have, a.need, a.weak, def, mass, tNow);
         return;
       }
     }
@@ -192,7 +202,11 @@ export function createCombat(game) {
         applyImpulse(P, _dv);
       } else {
         deflect(P, e, closing, T.ramDeflect, mass);
-        e.noHitUntil = tNow + T.hitCooldown;
+        // one contact per pass: a contact cooldown and the player pushed clear along the normal
+        e.noHitUntil = tNow + Math.max(T.hitCooldown, T.ramContactCooldown);
+        e.deflectUntil = Math.max(e.deflectUntil || 0, tNow + T.ramContactCooldown);
+        const clear = rP + e.radius + 0.3;
+        if (P.pos.distanceToSquared(e.pos) < clear * clear) P.pos.copy(e.pos).addScaledVector(_n, -clear);
       }
       const hull = (def.ramHull || 0) * T.ramHullScale;
       emit('ram', { enemy: e, pos: _hitPos, speed: closing, damage: dmg, killed, boosted });
@@ -210,11 +224,46 @@ export function createCombat(game) {
       stats.bumps++;
       emit('bump', { enemy: e, pos: _hitPos, speed: closing });
       emit('fx:shake', { amount: T.shakeBump });
+      const nudge = closing < T.ramMinClosing && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed;
+      // a slow touch from a moving player: small damage to both, never a kill
+      if (nudge && !def.armorSpeed && e.hp > 1) E.damage(e, 1, 'bump', { byPlayer: true });
       // it slammed into a (nearly) parked player: both get hurt (armour shrugs it off)
-      if (closing >= T.ramMinSpeed && !def.armorSpeed) E.damage(e, 1, 'bump', { byPlayer: true });
-      const hull = T.bumpHull;
+      else if (!nudge && closing >= T.ramMinSpeed && !def.armorSpeed) E.damage(e, 1, 'bump', { byPlayer: true });
+      const hull = nudge ? T.nudgeHull : T.bumpHull;
       if (hull > 0 && P.alive) P.damage(hull, 'bump');
     }
+  }
+
+  /**
+   * The armour rule, the one function used by the ram resolution and (through combat.armorCheck)
+   * by the HUD. n = unit vector from the player toward the enemy (the contact normal in a hit).
+   * have = the player's own speed as counted: his total speed when n lies within def.armorCone of
+   * his flight direction, else his speed along n. need = armorSpeed, x weakSpot for a rear or top
+   * hit. Writes { need, have, weak, ok } into out and returns it.
+   */
+  function armorRule(e, P, n, out) {
+    const def = e.def, pSpeed = P.vel.length();
+    const pFacing = pSpeed > 1 ? P.vel.dot(n) / pSpeed : 0;
+    out.have = pFacing >= Math.cos(def.armorCone ?? 0.87) ? pSpeed : Math.max(0, P.vel.dot(n));
+    const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+    const front = -(fx * n.x + fz * n.z);             // > 0: the player meets its nose
+    out.weak = front < -0.3 || -n.y > 0.6;            // rear, or from above
+    out.need = (def.armorSpeed || 0) * T.armorScale * (out.weak ? (def.weakSpot ?? 1) : 1);
+    out.ok = !def.armorSpeed || out.have >= out.need;
+    return out;
+  }
+
+  /**
+   * HUD / tooling view of the armour rule for a ram from where the player is now, flying as he
+   * is now: { need, have, weak, ok } (shared object, read it straight away). Unarmoured: ok true.
+   */
+  function armorCheck(e, P = game.player) {
+    if (!e || !P) return null;
+    _an.subVectors(e.pos, P.pos);
+    if (_an.lengthSq() < 1e-8) _an.copy(P.vel);
+    if (_an.lengthSq() < 1e-8) _an.set(0, 0, -1);
+    _an.normalize();
+    return armorRule(e, P, _an, _armorHud);
   }
 
   /** Armour deflect: bounce the player off, hull cost at most once per deflectCooldown per enemy. */
@@ -236,13 +285,14 @@ export function createCombat(game) {
   }
 
   /**
-   * Player vs hunter: who rammed whom. _n points from the player to the hunter.
-   * - Hunter's nose not on the player: the normal rules (a fast player rams it: flank / rear kill).
-   * - Nose on, and the player is also flying at it fast (nose to nose): a trade. The hunter dies
-   *   and the player takes half of hitDamage.
-   * - Nose on, and the player is slow, turned away or fleeing: the hunter wins. hitDamage scaled
-   *   by its speed (cause 'hunter'), knockback, it breaks off.
-   * Returns true if the contact was handled here.
+   * Player vs hunter. _n points from the player to the hunter. Returns true if handled here.
+   * - Hunter's nose not on the player (flank / rear contact): the normal ram rules (a fast player kills it).
+   * - Nose on, but not an ARMED run (attack state, lock-on announced at least def.lockWarn s ago):
+   *   a hunterBump (12) with no hunter death and a 1.5 s contact cooldown. No hit without a warning.
+   * - Armed run, and the player's own nose is on the hunter (flying at it within hunterTradeCone,
+   *   fast enough to ram): a trade. The hunter dies and the player takes hunterTrade x hitDamage.
+   * - Armed run otherwise (it hits him from the side, the rear, or he is slow): a hit. hitDamage
+   *   scaled by its speed (cause 'hunter'), knockback, it breaks off.
    */
   function hunterContact(P, E, e, closing, pSpeed, boosted, fast) {
     const def = e.def;
@@ -251,12 +301,22 @@ export function createCombat(game) {
     const nose = vs > 1 ? -e.vel.dot(_n) / vs : 0;     // 1 = hunter pointing straight at the player
     if (nose < T.hunterNose) return false;             // flank / rear: normal ram or bump
     if (P.state === 'launching') return false;         // launch invulnerability: plain bump
-    const facing = pSpeed > 1 ? P.vel.dot(_n) / pSpeed : 0;
-    const trade = fast && facing >= 0.5;
-    if (!trade && hAppr < T.hunterMinHit) return false;
     const tNow = now();
+    if (!hunterArmed(e, tNow)) {
+      stats.bumps++;
+      _dv.copy(_n).multiplyScalar(-(Math.max(closing, 0) * 0.5 + T.bumpKnock));
+      applyImpulse(P, _dv);
+      e.vel.addScaledVector(_n, T.bumpKnock / (def.mass || 1));
+      e.noHitUntil = tNow + T.hunterBumpCooldown;
+      emit('bump', { enemy: e, pos: _hitPos, speed: closing, hunter: true });
+      emit('fx:shake', { amount: T.shakeBump });
+      if (T.hunterBump > 0 && P.alive) P.damage(T.hunterBump, 'bump');
+      return true;
+    }
+    const facing = pSpeed > 1 ? P.vel.dot(_n) / pSpeed : 0;
+    const trade = fast && facing >= Math.cos(T.hunterTradeCone);
     const k = clamp(hAppr / (def.attackSpeed || 50), 0.5, 1.2);
-    const dmg = (def.hitDamage || 40) * k * T.hunterDamageScale * (trade ? T.hunterTrade : 1);
+    const dmg = (def.hitDamage || 40) * (trade ? 1 : k) * T.hunterDamageScale * (trade ? T.hunterTrade : 1);
     stats.hunterHits++;
     _dv.copy(_n).multiplyScalar(-((def.hitKnock || 16) * k * (trade ? 0.5 : 1)));
     _dv.addScaledVector(e.vel, 0.25);
@@ -264,19 +324,24 @@ export function createCombat(game) {
     emit('fx:shake', { amount: T.shakeHunter });
     if (trade) {
       stats.rams++; stats.kills++;
+      emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg, trade: true });
       E.damage(e, e.hp, 'ram', { byPlayer: true, boosted, trade: true });
       emit('ram', { enemy: e, pos: _hitPos, speed: closing, damage: e.maxHp, killed: true, boosted, trade: true });
-      emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg, trade: true });
       emit('fx:hitstop', { duration: T.hitstopHunter });
     } else {
       e.vel.addScaledVector(_n, (closing * 0.5) / (def.mass || 1));
-      e.noHitUntil = tNow + 1.2;
+      e.noHitUntil = tNow + T.hunterBumpCooldown;
       emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg, trade: false });
       emit('fx:hitstop', { duration: T.hitstopHunter });
       E.breakOff?.(e, 'hit');
     }
     if (P.alive) P.damage(dmg, 'hunter');
     return true;
+  }
+
+  /** A hunter's contact hurts only in an announced run: attack state, locked on >= def.lockWarn s ago. */
+  function hunterArmed(e, tNow) {
+    return e.state === 'attack' && e.lockedOn && tNow - (e.lockAt ?? -1e9) >= (e.def.lockWarn ?? 0);
   }
 
   /** Remove part of the player's closing velocity along n and shove the enemy away. */
@@ -434,7 +499,8 @@ export function createCombat(game) {
     else { combat.lock = null; return out; }
     if (_fwd.lengthSq() < 1e-8) { combat.lock = null; return out; }
     _fwd.normalize();
-    const cone = T.assistCone * Math.PI / 180, range = T.assistRange;
+    const cone = T.assistCone * Math.PI / 180, coneNear = T.assistConeNear * Math.PI / 180, range = T.assistRange;
+    const nearR = T.assistNearRange;
     const prev = combat.lock && combat.lock.alive ? combat.lock : null;
     let best = null, bestScore = Infinity, bestD = 0;
     const list = E.list;
@@ -445,7 +511,7 @@ export function createCombat(game) {
       const d = _to.length();
       if (d < 1e-3 || d > range + e.radius) continue;
       const ang = Math.acos(clamp(_to.dot(_fwd) / d, -1, 1));
-      let half = cone + Math.atan(e.radius / d);
+      let half = (d <= nearR ? coneNear : d >= nearR * 1.5 ? cone : lerp(coneNear, cone, (d - nearR) / (nearR * 0.5))) + Math.atan(e.radius / d);
       if (e === prev) half *= T.lockHold;
       if (ang > half) continue;
       let score = ang / half + 0.6 * d / range;
@@ -490,7 +556,7 @@ export function createCombat(game) {
   }
 
   const combat = {
-    lock: null, stats,
+    lock: null, stats, armorCheck,
     /** Live ram threshold (m/s) for the HUD. */
     get ramMinSpeed() { return T.ramMinSpeed; },
     update, getAimAssist,

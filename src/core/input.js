@@ -28,6 +28,15 @@
 //   pause, debug, confirm, arm, modeToggle    edge-triggered
 //   device                   'keyboard' | 'gamepad' (last used)
 // Extensions: selfDestructProgress (0..1 while holding), armHeld (arm key held: turtle flip), lockLost.
+//
+// Radios and non-standard gamepads: settings.padMap = { roll, pitch, yaw, throttle: { axis, invert },
+//   deadzone, throttleCentered } maps raw axes (after invert: roll + = right, pitch + = stick forward,
+//   yaw + = right, throttle -1 = low .. +1 = full; throttleCentered = a spring-centred throttle stick).
+//   null / absent = the standard gamepad mapping. input.padAxes() gives the raw axes of the active pad,
+//   input.detectAxis(cb) calls cb({ axis, delta }) once for the axis moved furthest (> 0.5) since the call
+//   ("move the stick" assignment); it returns a cancel function.
+//   With a padMap: rate layout = roll / pitch / yaw rates and absolute throttle; angle layout = pitch
+//   forward / back, roll strafe, yaw aims, throttle climbs / descends (centre = hold).
 import { registerTuning, TUNING } from '../config.js';
 import { clamp } from './math.js';
 
@@ -97,6 +106,15 @@ export function stickThrottle(y, hover = hoverStick(), band = INPUT.throttleDead
   return y > 0 ? hover + (1 - hover) * k : hover * (1 - k);
 }
 
+/** A padMap from settings, or null when absent / unusable (falls back to the standard mapping). */
+function validPadMap(m) {
+  if (!m || typeof m !== 'object') return null;
+  const ok = a => !a || (Number.isInteger(a.axis) && a.axis >= 0);
+  if (!ok(m.roll) || !ok(m.pitch) || !ok(m.yaw) || !ok(m.throttle)) return null;
+  if (!m.roll && !m.pitch && !m.yaw && !m.throttle) return null;
+  return m;
+}
+
 export function emptyControls() {
   return {
     forward: 0, strafe: 0, vertical: 0, yawRate: 0, pitchRate: 0, rollRate: 0, throttle: -1, lookYaw: 0, lookPitch: 0,
@@ -114,9 +132,11 @@ export function createInputCore(opts = {}) {
   let padPrev = [];
   let device = 'keyboard';
   let holdTime = 0, holdFired = false;
-  let lockLost = false;
+  let lockLost = false, padPrevThr = null;
   const controls = emptyControls();
-  const o = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: null, expo: null, throttleMode: 'trigger', fov: 0 };
+  const o = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: null, expo: null, throttleMode: 'trigger', fov: 0, padMap: null };
+  let detect = null;           // { cb, base: number[] } while waiting for an axis to move
+  const axesOut = [];
   // rate layout: digital keys ramp like a stick (roll, pitch, yaw)
   const ramp = { roll: 0, pitch: 0, yaw: 0, tRoll: 0, tPitch: 0, tYaw: 0 };
   function rampKey(axis, tKey, dir, dt) {
@@ -144,6 +164,7 @@ export function createInputCore(opts = {}) {
       if (s.invertY !== undefined) o.invertY = !!s.invertY;
       if (typeof s.expo === 'number') o.expo = clamp(s.expo, 0, 1);
       if (s.throttleMode !== undefined) o.throttleMode = s.throttleMode === 'stick' ? 'stick' : 'trigger';
+      if (s.padMap !== undefined) o.padMap = validPadMap(s.padMap);
     },
     /** Current camera field of view (degrees): mouse sensitivity scales with tan(fov / 2). */
     setFov(fov) { if (typeof fov === 'number' && fov > 1) o.fov = fov; },
@@ -164,6 +185,15 @@ export function createInputCore(opts = {}) {
       pad = snapshot;
     },
     pointerLockLost() { lockLost = true; },
+    /** Raw axes of the active pad (a reused array; empty when none). */
+    padAxes() { const a = pad?.axes || []; axesOut.length = a.length; for (let i = 0; i < a.length; i++) axesOut[i] = a[i] || 0; return axesOut; },
+    /** Calls cb({ axis, delta }) once, for the axis moved furthest (> 0.5) from where it was at this call. */
+    detectAxis(cb) {
+      const base = Array.from(pad?.axes || [], v => v || 0);
+      const d = { cb, base };
+      detect = d;
+      return () => { if (detect === d) detect = null; };
+    },
     /** Release everything (window blur, focus loss). */
     releaseAll() {
       held.clear(); pressed.clear(); mdx = mdy = 0; holdTime = 0; holdFired = false;
@@ -199,8 +229,44 @@ export function createInputCore(opts = {}) {
       c.lookPitch = mdy * sens * (invert ? 1 : -1);
       mdx = mdy = 0;
 
+      // ---- axis detection ("move the stick")
+      if (detect && pad) {
+        const a = pad.axes || [];
+        let best = -1, bd = 0.5;
+        for (let i = 0; i < a.length; i++) { const dv = (a[i] || 0) - (detect.base[i] ?? 0); if (Math.abs(dv) > bd) { bd = Math.abs(dv); best = i; } if (detect.base[i] === undefined) detect.base[i] = a[i] || 0; }
+        if (best >= 0) { const d = detect; detect = null; d.cb({ axis: best, delta: (a[best] || 0) - (d.base[best] ?? 0) }); }
+      }
       // ---- gamepad
-      if (pad) {
+      const M = o.padMap;
+      if (pad && M) {
+        // radio / custom mapping
+        const ax = pad.axes || [], bt = pad.buttons || [];
+        const get = m => (m && Number.isInteger(m.axis) ? clamp((ax[m.axis] || 0) * (m.invert ? -1 : 1), -1, 1) : 0);
+        const dz = typeof M.deadzone === 'number' ? M.deadzone : T.stickDeadzone * 0.5;
+        const dead = v => (Math.abs(v) <= dz ? 0 : Math.sign(v) * (Math.abs(v) - dz) / (1 - dz));
+        const r = expo(dead(get(M.roll)), ex), pch = expo(dead(get(M.pitch)), ex), y = expo(dead(get(M.yaw)), ex);
+        const thrRaw = M.throttle ? get(M.throttle) : -1;
+        // a radio is live when it first appears and whenever its throttle or a stick moves
+        const active = padPrevThr === null || r || pch || y || (M.throttle && Math.abs(thrRaw - padPrevThr) > 0.02) || bt.some(v => v > 0.5);
+        padPrevThr = thrRaw;
+        if (active) device = 'gamepad';
+        if (device === 'gamepad') {
+          if (rate) {
+            throttle = M.throttle ? (M.throttleCentered ? stickThrottle(thrRaw) : clamp((thrRaw + 1) / 2, 0, 1)) : throttle;
+            rollRate = r || rollRate; yawRate = y || yawRate;
+            pitchRate = (invert ? pch : -pch) || pitchRate;        // stick forward = nose down
+          } else {
+            forward = pch || forward; strafe = r || strafe; yawRate = y || yawRate;
+            if (M.throttle) vertical = Math.abs(thrRaw) > 0.1 ? (thrRaw - Math.sign(thrRaw) * 0.1) / 0.9 : vertical;   // stick centre holds height
+          }
+        }
+        const on = i => (bt[i] || 0) > 0.5, edge = i => on(i) && !padPrev[i];
+        boost = boost || on(PAD.X) || on(PAD.RB);
+        pause = pause || edge(PAD.START);
+        arm = arm || edge(PAD.BACK) || edge(PAD.RS);
+        armHeld = armHeld || on(PAD.BACK) || on(PAD.RS);
+        padPrev.length = bt.length; for (let k = 0; k < bt.length; k++) padPrev[k] = bt[k] > 0.5;
+      } else if (pad) {
         const ax = pad.axes || [], bt = pad.buttons || [];
         const b = i => bt[i] || 0, on = i => b(i) > 0.5, edge = i => on(i) && !padPrev[i];
         const [lx, ly] = radialDeadzone(ax[0] || 0, ax[1] || 0, T.stickDeadzone);
@@ -237,6 +303,7 @@ export function createInputCore(opts = {}) {
         sdHeld = sdHeld || on(PAD.Y);
         padPrev.length = bt.length; for (let k = 0; k < bt.length; k++) padPrev[k] = bt[k] > 0.5;
       } else padPrev.length = 0;
+      if (!pad || !M) padPrevThr = null;
 
       // ---- self destruct: hold, fires once per hold
       if (sdHeld) {
@@ -311,6 +378,8 @@ export function createInput(domElement, opts = {}) {
     setFov(fov) { core.setFov(fov); },
     get options() { return core.options; },
     isHeld: code => core.isHeld(code),
+    padAxes: () => core.padAxes(),
+    detectAxis: cb => core.detectAxis(cb),
     update(dt) {
       core.setGamepad(readGamepad());
       return core.update(dt);

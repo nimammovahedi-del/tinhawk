@@ -1063,7 +1063,7 @@ export function createProps(game, theme, mat) {
   const softSteam = !!theme.detail;
   const steam = softSteam ? null : new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, theme.flat ? 0 : 2), steamMat, Math.max(1, steamCount));
   if (steam) { steam.frustumCulled = false; steam.name = 'steam'; group.add(steam); }
-  const steamPuffs = softSteam ? createPuffs(Math.max(1, steamSources.length * 18), { color: theme.steam, opacity: 0.85, name: 'steam' }) : null;
+  const steamPuffs = softSteam ? createPuffs(Math.max(1, steamSources.length * 28), { color: theme.steam, opacity: 0.85, name: 'steam' }) : null;
   if (steamPuffs) group.add(steamPuffs.mesh);
   const steamBase = new THREE.Color(theme.steam), warm = new THREE.Color('#3a2a14');
   const steamM = new THREE.Matrix4(), steamS = new THREE.Vector3(), steamP = new THREE.Vector3(), steamQ = new THREE.Quaternion();
@@ -1141,17 +1141,22 @@ export function createProps(game, theme, mat) {
     const wx = mood ? mood.windVec.x : 2, wz = mood ? mood.windVec.z : 0;
     let i = 0;
     if (steamPuffs) {
-      const SP = 18;
+      // more, smaller, varied puffs: a billowing column with a dense core instead of a few soft blobs
+      const SP = 28;
       for (const src of steamSources) {
         if (!src.target.alive) continue;
         for (let k = 0; k < SP; k++, i++) {
-          const life = (steamT * 0.05 + k / SP) % 1, r = (10 + life * 34) * (0.55 + 0.45 * Math.min(1, life * 5));
-          steamPuffs.set(i, src.x + wx * life * life * 16 + Math.sin(k * 7.1) * 6 * life, src.y + 2 + life * 120, src.z + wz * life * life * 16 + Math.cos(k * 4.3) * 6 * life, r, Math.min(1, life * 8) * (1 - smoothstep(0.55, 1, life)));
+          const life = (steamT * 0.05 + k / SP) % 1, vary = 0.7 + 0.6 * (0.5 + 0.5 * Math.sin(k * 3.71));
+          const r = (6 + life * 30) * vary * (0.55 + 0.45 * Math.min(1, life * 5));
+          const bx = Math.sin(k * 7.1) * (3 + 9 * life), bz = Math.cos(k * 4.3) * (3 + 9 * life);
+          steamPuffs.set(i, src.x + wx * life * life * 16 + bx, src.y + 2 + life * 120 + Math.sin(k * 2.3) * 4 * life, src.z + wz * life * life * 16 + bz, r,
+            Math.min(1, life * 8) * (1 - smoothstep(0.5, 1, life)) * (0.75 + 0.25 * vary));
         }
       }
       steamPuffs.commit(i);
-      warm.setRGB(0.03, 0.02, 0.008).multiplyScalar(night);
-      steamPuffs.light(mood, 0.25, 0.88, warm);
+      // at night the steam is not a light source: almost black, a faint warm underglow only while the plant's floods are on
+      warm.setRGB(0.012, 0.008, 0.003).multiplyScalar(night * power.state.level);
+      steamPuffs.light(mood, 0.25 * (1 - night * 0.7), 0.96, warm);
     } else {
       steamMat.color.copy(steamBase).multiplyScalar(1 - night * 0.75); steamMat.emissive.copy(steamBase).multiplyScalar(1 - night * 0.85);
     }

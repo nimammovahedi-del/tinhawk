@@ -85,16 +85,29 @@ test('slow contact is a bump: no kill, bigger hull cost, knocked apart', () => {
   assert.ok(P.vel.z > -8, 'player pushed back');
 });
 
-test('tail chase: player at cruise speed rams a scout from behind even with low closing speed', () => {
-  const { game, E, P, step } = makeSim();
-  P.pos.set(0, 150, 0); P.vel.set(0, 0, -38);
-  const e = hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -6), new THREE.Vector3(0, 0, -30));
-  step(30);
-  assert.equal(e.alive, false);
-  const r = events(game, 'ram');
-  assert.equal(r.length, 1);
-  assert.ok(r[0].speed < COMBAT_TUNING.ramMinSpeed, 'payload speed is the closing speed');
-  assert.equal(events(game, 'bump').length, 0);
+test('tail chase: closing >= ramMinClosing rams a scout from behind; a slower nudge is a small bump, no kill', () => {
+  {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -38);
+    const e = hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -6), new THREE.Vector3(0, 0, -24));   // closing 14
+    step(30);
+    assert.equal(e.alive, false);
+    const r = events(game, 'ram');
+    assert.equal(r.length, 1);
+    assert.ok(r[0].speed < COMBAT_TUNING.ramMinSpeed && r[0].speed >= COMBAT_TUNING.ramMinClosing, 'payload speed is the closing speed');
+    assert.equal(events(game, 'bump').length, 0);
+  }
+  {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -38);
+    const e = hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -6), new THREE.Vector3(0, 0, -30));   // closing 8
+    step(30);
+    assert.equal(e.alive, true, 'a nudge never kills');
+    assert.equal(events(game, 'ram').length, 0);
+    assert.equal(events(game, 'bump').length, 1);
+    const dmg = P.log.find(l => l[0] === 'damage');
+    assert.equal(dmg[1], COMBAT_TUNING.nudgeHull);
+  }
 });
 
 test('one slow contact cannot chain bumps (per-enemy cooldown)', () => {
@@ -399,7 +412,7 @@ function parkHunter(E, pos, vel) {
 
 test('hunter rule: a fast player hitting its flank or rear kills it', () => {
   // crossing in front (meets the player's path), and flying away just ahead of him
-  for (const [hp, hv] of [[new THREE.Vector3(-14.3, 150, -30), new THREE.Vector3(20, 0, 0)], [new THREE.Vector3(0, 150, -4.5), new THREE.Vector3(0, 0, -40)]]) {
+  for (const [hp, hv] of [[new THREE.Vector3(-14.3, 150, -30), new THREE.Vector3(20, 0, 0)], [new THREE.Vector3(0, 150, -4.5), new THREE.Vector3(0, 0, -28)]]) {
     const { game, E, P, step } = makeSim();
     P.pos.set(0, 150, 0); P.vel.set(0, 0, -42);
     const e = parkHunter(E, hp, hv);
@@ -432,6 +445,7 @@ test('hunter rule: nose to nose is a trade (it dies, the player takes about half
     const { game, E, P, step } = makeSim();
     P.pos.set(0, 150, 0); P.vel.set(0, 0, -spd); P.boosting = boost;
     const e = parkHunter(E, new THREE.Vector3(0, 150, -40), new THREE.Vector3(0, 0, 50));
+    e.state = 'attack'; e.lockedOn = true; e.lockAt = game.time.now - 5;     // an armed, announced run
     step(20);
     assert.equal(e.alive, false, `${spd}: the hunter dies`);
     const hit = events(game, 'hunter:hit');
@@ -494,4 +508,76 @@ test('flying under Brindle Bridge along the river is no building crash (bridge t
   assert.equal(P.alive, true);
   assert.equal(P.log.filter(l => l[0] === 'damage' || l[0] === 'destroy').length, 0, JSON.stringify(P.log));
   assert.equal(game.combat.stats?.buildingHits ?? 0, 0);
+});
+
+test('hunter: no hit without a warning: contact outside an armed run is a 12-hull bump, no hunter death, 1.5 s cooldown', () => {
+  for (const setup of ['pursue', 'fresh-lock']) {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -8);
+    const e = parkHunter(E, new THREE.Vector3(0, 150, 20), new THREE.Vector3(0, 0, -50));
+    if (setup === 'fresh-lock') { e.state = 'attack'; e.lockedOn = true; e.lockAt = game.time.now; }   // locked this instant
+    else e.state = 'pursue';
+    step(20);
+    assert.equal(e.alive, true, setup);
+    assert.equal(events(game, 'hunter:hit').length, 0, setup);
+    const b = events(game, 'bump');
+    assert.equal(b.length, 1, setup);
+    assert.equal(P.log.filter(l => l[0] === 'damage')[0][1], COMBAT_TUNING.hunterBump);
+    assert.ok(e.noHitUntil - game.time.now > 1.2, 'contact cooldown');
+  }
+});
+
+test('hunter: an armed run hitting the player from the side is a hit, never a trade', () => {
+  const { game, E, P, step } = makeSim();
+  P.pos.set(0, 150, 0); P.vel.set(0, 0, -40);                          // he flies north, fast
+  const e = parkHunter(E, new THREE.Vector3(-20, 150, -16), new THREE.Vector3(50, 0, 0));   // it comes in from his left
+  e.state = 'attack'; e.lockedOn = true; e.lockAt = game.time.now - 3;
+  step(20);
+  const hit = events(game, 'hunter:hit');
+  assert.equal(hit.length, 1);
+  assert.equal(hit[0].trade, false);
+  assert.equal(e.alive, true);
+});
+
+test('heavy: a rear ram that damages it is one contact per pass (no deflect on the same pass), player pushed clear', () => {
+  const { game, E, P, step } = makeSim();
+  P.pos.set(0, 150, -20); P.vel.set(0, 0, 40); P.boosting = false;
+  const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));        // yaw 0: nose +Z, he comes from behind
+  step(30);
+  assert.equal(e.hp, ENEMY_TYPES.heavy.hp - 1);
+  assert.equal(events(game, 'ram').length, 1);
+  assert.equal(events(game, 'ram:deflect').length, 0, 'no deflect in the same pass');
+  assert.equal(P.log.filter(l => l[0] === 'damage' && l[2] === 'armor').length, 0);
+});
+
+test('combat.armorCheck is the ram rule: need / have / weak / ok match what a ram then does', () => {
+  const { game, E, P, step } = makeSim();
+  assert.equal(typeof game.combat.armorCheck, 'function');
+  const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));
+  // nose, 35 m/s: not enough
+  P.pos.set(0, 150, 30); P.vel.set(0, 0, -35);
+  let a = { ...game.combat.armorCheck(e, P) };
+  assert.equal(a.weak, false); assert.equal(a.need, 42); assert.ok(Math.abs(a.have - 35) < 1e-6); assert.equal(a.ok, false);
+  // from behind, 30 m/s: weak spot, 42 x 0.65 = 27.3, ok
+  P.pos.set(0, 150, -30); P.vel.set(0, 0, 30);
+  a = { ...game.combat.armorCheck(e, P) };
+  assert.equal(a.weak, true); assert.ok(Math.abs(a.need - 42 * ENEMY_TYPES.heavy.weakSpot) < 1e-6); assert.equal(a.ok, true);
+  step(40);
+  assert.equal(events(game, 'ram:deflect').length, 0);
+  assert.equal(e.hp, ENEMY_TYPES.heavy.hp - 1, 'the ram did what armorCheck said');
+  // unarmoured type: always ok
+  const s = hoverEnemy(E, 'scout', new THREE.Vector3(500, 150, 0));
+  assert.equal(game.combat.armorCheck(s, P).ok, true);
+});
+
+test('carrier: ramming the shielded core costs no hull, bounces, and emits enemy:immune', () => {
+  const { game, E, P, step } = makeSim();
+  const c = E.spawn('carrier', new THREE.Vector3(0, 150, -30));
+  c.def = { ...c.def, speed: 0.01, accel: 0, turnAccel: 0 };
+  c.vel.set(0, 0, 0);
+  P.pos.set(0, 150, 0); P.vel.set(0, 0, -40);
+  step(40);
+  assert.ok(events(game, 'enemy:immune').length >= 1);
+  assert.equal(P.log.filter(l => l[0] === 'damage').length, 0, JSON.stringify(P.log));
+  assert.ok(P.vel.z > -40, 'bounced');
 });

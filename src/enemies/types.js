@@ -31,12 +31,16 @@
 export const ENEMY_TYPES = {
   scout: {
     id: 'scout', name: 'Scout', label: 'SCT', brain: 'scout',
-    radius: 1.6, hp: 1, speed: 30, evadeSpeed: 38, accel: 26, turnAccel: 34,
+    radius: 1.6, hp: 1, speed: 30, evadeSpeed: 33, accel: 26, turnAccel: 34,   // evadeSpeed < player cruise: a tail chase closes at 4-5 m/s
     damage: 12, score: 100, threat: 1,
     alt: [26, 60], clearance: 12, lookTime: 2.2, lookMin: 30,
     terminalRange: 90, separation: 7, mass: 1, ramHull: 2, bumpHull: 10,
-    evadeRange: 65, evadeClosing: 8, evadeTime: 0.9, evadeCooldown: 2.4, evadeChance: 0.75,
-    weaveAmp: 0.45, weaveFreq: 1.7,
+    // evasion scales with skill: it only breaks from a fast closing player (evadeClosing), at
+    // skill <= 0.3 with evadeChanceLow, above that evadeChance at 0.3 rising to evadeChanceHard at 1;
+    // the cooldown falls from evadeCooldown (skill 0) to evadeCooldownHard (skill 1)
+    evadeRange: 65, evadeClosing: 25, evadeTime: 0.9,
+    evadeCooldown: 5, evadeCooldownHard: 2.4, evadeChanceLow: 0.35, evadeChance: 0.5, evadeChanceHard: 0.8,
+    weaveAmp: 0.45, weaveFreq: 1.7,   // weave amplitude x min(1, 2 x skill)
     escortRange: 320,    // escorting a bomber / heavy / courier: screen the player inside this range of the leader
     flankOffset: 150,    // squads split onto two bearings this far off the direct line
     prefs: { village: 1.3, plant: 0.8, relay: 1.0 },
@@ -50,6 +54,9 @@ export const ENEMY_TYPES = {
     diveAngle: 38 * Math.PI / 180, cruiseAlt: 140,
     diveGap: 1.6,        // squads: seconds between dives (staggered)
     jinkRange: 80, jinkTime: 0.7, jinkSpeed: 34,   // one jink from a close player before it commits
+    windupTime: 1.2, windupClimb: 5,  // telegraph: a nose-up wing-over with a strobe before the dive
+    diveAbortTime: 1.5,  // target destroyed this early in the dive: pull out and pick another
+    diveMaxTime: 9,      // never longer than this in a dive: it finishes into the ground
     damage: 45, score: 200, threat: 3,
     alt: [110, 170], clearance: 40, lookTime: 3, lookMin: 60,
     terminalRange: 0, separation: 10, mass: 1.3, ramHull: 3, bumpHull: 14,
@@ -63,7 +70,7 @@ export const ENEMY_TYPES = {
     damage: 20, score: 300, threat: 3,
     alt: [112, 125], bombAlt: 115, clearance: 45, lookTime: 4, lookMin: 60,
     terminalRange: 0, separation: 14, mass: 3, ramHull: 4, bumpHull: 18,
-    bomb: { damage: 30, splash: 18, radius: 0.7, cooldown: 1.3, perPass: 2, egressTime: 5, maxRunTime: 45, maxPasses: 4 },   // then it leaves (enemy:escaped)
+    bomb: { damage: 30, splash: 18, radius: 0.7, cooldown: 1.3, perPass: 2, egressTime: 5, maxRunTime: 45, maxPasses: 4, windup: 1.2 },   // then it leaves (enemy:escaped)
     prefs: { village: 0.9, plant: 1.5, relay: 0.7 },
     visual: { pitchFollow: 0.1, tilt: 0.02, bank: 0.05, maxBank: 0.4 },
     size: 3.6,
@@ -75,6 +82,7 @@ export const ENEMY_TYPES = {
     alt: [40, 80], clearance: 18, lookTime: 2.5, lookMin: 35,
     terminalRange: 80, separation: 10, mass: 2, ramHull: 3, bumpHull: 14,
     splitRange: 120, splitCount: 4, splitSpeed: 15, child: 'swarmlet',
+    splitTime: 90, splitWarn: 1.5,   // also splits after this long alive; the split is telegraphed splitWarn s ahead
     prefs: { village: 1.4, plant: 1.0, relay: 0.7 },
     visual: { pitchFollow: 0.2, tilt: 0.015, bank: 0.04, maxBank: 0.6 },
     size: 2.8,
@@ -100,7 +108,7 @@ export const ENEMY_TYPES = {
     standoff: 320, loiterRadius: 80, launchDelay: 6,
     launchKamikazeEvery: 9, launchPackEvery: 14, packSize: 5,
     // phases (enemy.phase): approach -> siege (at standoff) -> assault (pods <= assaultPods) -> exposed (no pods)
-    assaultPods: 2, assaultStandoff: 200, assaultRate: 1.5, launchHunterEvery: 18,
+    assaultPods: 2, assaultStandoff: 200, assaultRate: 1.5, launchHunterEvery: 30, maxHunters: 2,
     exposedClimb: 40, exposedSpeed: 1.6, exposedPackEvery: 8,
     pod: 'carrierPod',
     // pod positions in the carrier's local space (nose toward +Z, +Y up): the tips of the
@@ -130,7 +138,7 @@ export const ENEMY_TYPES = {
   // radius, and runs to a new station when the player comes for it (jamming drops while it moves).
   jammer: {
     id: 'jammer', name: 'Jammer', label: 'JAM', brain: 'jammer', role: 'support',
-    hint: 'Jams your link. Chase it: it runs and jams less while moving.',
+    hint: 'Jams your link. Chase it: it runs and jams less while moving. Two rams, or one boosted.',
     radius: 2.4, hp: 2, speed: 18, fleeSpeed: 31, accel: 14, turnAccel: 16,
     damage: 0, score: 350, threat: 2,
     alt: [70, 105], clearance: 28, lookTime: 3, lookMin: 50,
@@ -157,7 +165,7 @@ export const ENEMY_TYPES = {
     // pursuit = cruise + pursueOver, far pursuit + farOver more, ram run = boost - attackUnderBoost.
     // speed / attackSpeed below are nominal values for HUD and docs only.
     radius: 1.8, hp: 1, speed: 46, attackSpeed: 55, accel: 26, turnAccel: 30,
-    pursueOver: 4, farOver: 6, attackUnderBoost: 3,
+    pursueOver: 4, farOver: 6, attackUnderBoost: 4,   // run = boost - 4: boosting away after the break escapes
     attackTurnFrac: 0.75,          // run turn accel = this x the player's max lateral accel (x skill 0.8..1.2)
     commitMargin: 0.8,
     turnFollow: 0.45,
@@ -177,6 +185,11 @@ export const ENEMY_TYPES = {
     extendBand: 25,                // break-off climb stays below altPref + this above the ground
     freshDist: 260,                // after 3 repositions in a row it extends until this far, then a fresh approach
     evadeTime: 1.5,                // player on its tail: hard break turn this long
+    evadeCooldown: 6,              // s between evade checks
+    evadeChance: 0.6,              // below skill 0.6 it evades only this often
+    minSpeedFrac: 0.7,             // never slower than this x pursuit speed outside a run (no stalls)
+    standOff: 40,                  // not attacking and inside commitMin + 20: hold this far off his beam
+    lockWarn: 1.0,                 // s: a run only hurts (hit or trade) this long after its lock-on was announced
     hitDamage: 42,                 // hull damage when it rams the player (scaled by its closing speed)
     hitKnock: 16,
     searchTime: 8,                 // circles the last known position this long after losing the player
@@ -192,8 +205,13 @@ export const ENEMY_TYPES = {
     hint: 'Runs a route low and fast. Boost to catch it, or cut the corner and wait for it.',
     // speeds relative to the player: cruise = his level top speed + cruiseOver (catchable on boost),
     // jinking costs jinkLoss m/s. speed / jinkSpeed are nominal values for HUD and docs only.
-    radius: 1.7, hp: 1, speed: 45, jinkSpeed: 40, accel: 26, turnAccel: 46,
-    cruiseOver: 3, jinkLoss: 6,
+    // Base speed = the player's measured level top speed (cruiseOver 0); missions shift it per
+    // runner (missions.js COURIER_OVER, e.g. -8 / -3 / 0 / +3 m/s).
+    radius: 1.7, hp: 1, speed: 38, jinkSpeed: 32, accel: 26, turnAccel: 46,
+    cruiseOver: 0, jinkLoss: 6,
+    jinkCooldown: 1.5,             // s after each jink
+    jinkMaxClosing: 14,            // no jinks when he closes faster than this (he could not answer it)
+    bendLook: 60, bendSlow: 0.1,   // slows up to 10% where the route bends hard within bendLook m
     damage: 0, score: 600, threat: 3,
     alt: [6, 9], clearance: 4, lookTime: 1.4, lookMin: 30,
     terminalRange: 0, separation: 8, mass: 0.9, ramHull: 2, bumpHull: 10,
@@ -207,16 +225,17 @@ export const ENEMY_TYPES = {
   // Armoured raider: slow, steady, heavy impact. Rams below armorSpeed closing speed bounce off.
   heavy: {
     id: 'heavy', name: 'Armoured raider', label: 'ARM', brain: 'heavy', role: 'armour',
-    hint: 'Armoured, 3 hits. A ram needs 42 m/s of your own speed (boost or dive), 32 m/s from behind or above. It turns its nose to face you.',
+    hint: 'Armoured, 3 hits. A ram needs 42 m/s of your own speed (boost or dive), 28 m/s from behind or above. Up close it turns its nose to face you, slowly: swing round it.',
     radius: 3.4, hp: 3, speed: 16, accel: 8, turnAccel: 7,
     damage: 60, score: 700, threat: 3,
     alt: [45, 70], clearance: 20, lookTime: 3.5, lookMin: 60,
     terminalRange: 110, separation: 16, mass: 8, ramHull: 6, bumpHull: 18,
     // The PLAYER's own speed a ram needs: his total speed when the hit lies within armorCone of his
     // flight direction, else his speed along the contact normal. Rear / top hits need weakSpot x that.
-    armorSpeed: 42, armorCone: 50 * Math.PI / 180, weakSpot: 0.75,
+    armorSpeed: 42, armorCone: 50 * Math.PI / 180, weakSpot: 0.65,
     deflectHull: 8, deflectKnock: 14, deflectCooldown: 1,
-    braceRange: 230,               // a closing player inside this: it swings its armoured nose toward him
+    braceRange: 120,               // a closing player inside this: it swings its armoured nose toward him
+    braceTurnRate: 25 * Math.PI / 180,   // ...at no more than this (rad/s): a fast pilot can get round it
     prefs: { village: 1.0, plant: 1.3, relay: 0.8, bridge: 1.6 },
     visual: { pitchFollow: 0.15, tilt: 0.01, bank: 0.03, maxBank: 0.35 },
     size: 3.8,
@@ -226,11 +245,11 @@ export const ENEMY_TYPES = {
 // roles / hints for the original types (HUD, briefing)
 Object.assign(ENEMY_TYPES.scout, { role: 'raider', hint: 'Light and jumpy: it breaks when you close fast. Come in from behind.' });
 Object.assign(ENEMY_TYPES.kamikaze, { role: 'raider', hint: 'Dives on a site from high up. Catch it before it commits.' });
-Object.assign(ENEMY_TYPES.bomber, { role: 'bomber', hint: 'Slow, two hits. Its escorts will try to screen you off.' });
-Object.assign(ENEMY_TYPES.splitter, { role: 'swarm', hint: 'Bursts into four swarmlets near its target. Kill it early.' });
+Object.assign(ENEMY_TYPES.bomber, { role: 'bomber', hint: 'Slow: two rams, or one boosted ram. Its escorts will try to screen you off.' });
+Object.assign(ENEMY_TYPES.splitter, { role: 'swarm', hint: 'Bursts into four swarmlets near its target (it opens up and strobes first). Kill it early: two rams, or one boosted.' });
 Object.assign(ENEMY_TYPES.swarmlet, { role: 'swarm', hint: 'Scatters when you charge, then regroups. Wait for it to bunch up.' });
 Object.assign(ENEMY_TYPES.carrier, { role: 'boss', hint: 'Ram the four engine pods, then the core.' });
-Object.assign(ENEMY_TYPES.carrierPod, { role: 'boss', hint: 'Engine pod: two rams.' });
+Object.assign(ENEMY_TYPES.carrierPod, { role: 'boss', hint: 'Engine pod: two rams, or one boosted ram.' });
 
 /** Carrier pod offsets in carrier local space, as [x, y, z] arrays (same data as ENEMY_TYPES.carrier.podOffsets). */
 export const CARRIER_POD_OFFSETS = ENEMY_TYPES.carrier.podOffsets;

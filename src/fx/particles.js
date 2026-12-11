@@ -50,7 +50,7 @@ const VERT = `
   }`;
 
 const FRAG = `
-  uniform vec3 fogColor; uniform float fogNear, fogFar, uAdd, uTime, uMinPx;
+  uniform vec3 fogColor; uniform float fogNear, fogFar, uAdd, uTime, uMinPx, uLight;
   varying vec2 vUv; varying vec4 vCol; varying float vSeed, vShape, vDepth;
   float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -102,7 +102,7 @@ const FRAG = `
       float occ = (s > 0.5 && s < 1.5) ? 0.95 : 0.0;
       gl_FragColor = vec4(col * a * (1.0 - f * 0.92), a * occ * (1.0 - f));
     }
-    else { col = mix(col, fogColor, f); gl_FragColor = vec4(col, a); }
+    else { col = mix(col * uLight, fogColor, f); gl_FragColor = vec4(col, a); }
     if (gl_FragColor.a < 0.002 && uAdd < 0.5) discard;
     #include <colorspace_fragment>
   }`;
@@ -114,7 +114,7 @@ const FRAG = `
  */
 export function createSprites(n, opts = {}) {
   const P = {
-    n, count: 0, cursor: 0,
+    n, count: 0, cursor: 0, stolen: 0,
     x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n),
     vx: new Float32Array(n), vy: new Float32Array(n), vz: new Float32Array(n),
     life: new Float32Array(n), max: new Float32Array(n),
@@ -142,7 +142,7 @@ export function createSprites(n, opts = {}) {
   const uniforms = {
     fogColor: { value: new THREE.Color('#888888') }, fogNear: { value: 1e8 }, fogFar: { value: 2e8 },
     uAdd: { value: opts.add ? 1 : 0 }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1280, 720) },
-    uMinPx: { value: opts.minPx || 0 }, uMaxPx: { value: opts.maxPx || 1e5 }, uNear: { value: new THREE.Vector2(...(opts.near || [0.3, 1.2])) },
+    uLight: { value: 1 }, uMinPx: { value: opts.minPx || 0 }, uMaxPx: { value: opts.maxPx || 1e5 }, uNear: { value: new THREE.Vector2(...(opts.near || [0.3, 1.2])) },
   };
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent: true, depthWrite: false, depthTest: opts.depthTest !== false,
@@ -155,7 +155,11 @@ export function createSprites(n, opts = {}) {
 
   /** Allocate a particle (oldest is recycled when full). Returns its index; fill fields with set helpers below. */
   P.spawn = (x, y, z, vx, vy, vz, life, s0, s1, shape) => {
-    const i = P.cursor; P.cursor = (P.cursor + 1) % n;
+    // ring allocation, but skip a few live slots first so long-lived particles are not cut short
+    let i = P.cursor;
+    for (let probe = 0; probe < 12 && P.life[i] > 0; probe++) i = (i + 1) % n;
+    if (P.life[i] > 0) { i = P.cursor; P.stolen++; }   // a live particle is recycled (pool too small for the load)
+    P.cursor = (i + 1) % n;
     P.x[i] = x; P.y[i] = y; P.z[i] = z; P.vx[i] = vx; P.vy[i] = vy; P.vz[i] = vz;
     P.life[i] = P.max[i] = Math.max(0.001, life); P.s0[i] = s0; P.s1[i] = s1; P.shape[i] = shape;
     P.asp[i] = 1; P.rot[i] = Math.random() * 6.283; P.vrot[i] = 0; P.drag[i] = 1; P.grav[i] = 0; P.windK[i] = 0;

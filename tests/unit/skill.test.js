@@ -213,16 +213,16 @@ test('no low pass or thread the gap during the 5 s after takeoff', () => {
   assert.deepEqual(s.bonuses().map(b => b.kind), ['lowpass']);
 });
 
-test('high g pays only for real effort: 6 g in acro, 4.5 g for a second in angle', () => {
+test('high g pays only for real effort: 6 g in acro, 4.2 g for 0.6 s in angle', () => {
   const ramAfter = (mode, g, secs) => {
     const s = setup(); s.f.mode = mode; s.p.vel.set(0, 0, -30);
     s.f.gLoad = g; fly(s, secs); s.f.gLoad = 1;
     s.game.events.emit('ram', { enemy: { vel: new THREE.Vector3(), pos: new THREE.Vector3() }, pos: new THREE.Vector3(), speed: 30, damage: 100, killed: true, boosted: false });
     return s.bonuses().some(b => b.kind === 'highg');
   };
-  assert.equal(ramAfter('angle', 4.3, 2), false);
-  assert.equal(ramAfter('angle', 4.6, 0.8), false);
-  assert.equal(ramAfter('angle', 4.6, 1.1), true);
+  assert.equal(ramAfter('angle', 4.1, 2), false);
+  assert.equal(ramAfter('angle', 4.3, 0.5), false);
+  assert.equal(ramAfter('angle', 4.3, 0.7), true);
   assert.equal(ramAfter('acro', 5, 1), false);
   assert.equal(ramAfter('acro', 6.2, 0.6), true);
 });

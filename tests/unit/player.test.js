@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { makeTestGame, addWorldApi } from './helpers.js';
+import { makeTestGame, addWorldApi, addRealWorld } from './helpers.js';
 import { createFlight, PHYS } from '../../src/player/flight.js';
 import { createPlayer, PLAYER } from '../../src/player/player.js';
 import { createBattery } from '../../src/systems/battery.js';
 import { surfaceAt } from '../../src/world/terrain.js';
 import { createAutopilot } from '../../src/player/autopilot.js';
+import { createCameraRig } from '../../src/player/camera.js';
+import { LAYOUT } from '../../src/world/layout.js';
+import { FLIGHT } from '../../src/player/flight.js';
 
 const dt = 1 / 90;
 function setup({ mode = 'angle', heightAt = surfaceAt } = {}) {
@@ -46,10 +49,10 @@ test('deploy: the drone sits disarmed on the pad rail, facing the pad heading', 
   assert.equal(s.player.battery, 1, 'disarmed does not drain');
 });
 
-test('arming: refused with the throttle up or the frame tilted; spins up, then a punch leaves the pad within ~2 s', () => {
+test('arming: refused with boost held or the frame tilted; spins up; W alone waits, holding climb leaves the pad', () => {
   const s = setup();
   s.player.beginRun();
-  tick(s, { arm: true, forward: 1 }, dt);
+  tick(s, { arm: true, boost: true }, dt);
   assert.equal(s.events('player:armfail')[0]?.payload.reason, 'throttle');
   assert.ok(!s.flight.armed);
   s.flight.up.set(0.6, 0.8, 0); s.flight.tilt = Math.acos(0.8);
@@ -58,14 +61,26 @@ test('arming: refused with the throttle up or the frame tilted; spins up, then a
   s.flight.reset({ pos: s.flight.pos.clone(), yaw: s.game.world.pads[0].yaw, grounded: true });
   tick(s, { arm: true }, dt);
   assert.ok(s.flight.armed); assert.equal(s.events('player:armed').length, 1);
+  tick(s, { forward: 1 }, 1);
+  assert.equal(s.player.state, 'ready', 'W alone does not lift off (HOLD SPACE TO LIFT OFF)');
   let t = 0;
-  for (; t < 3 && s.player.state === 'ready'; t += dt) tick(s, { forward: 1 }, dt);
-  assert.ok(t < 2, `airborne ${t.toFixed(2)} s after arming`);
+  for (; t < 3 && s.player.state === 'ready'; t += dt) tick(s, { forward: 1, vertical: 1 }, dt);
+  assert.ok(t < 0.5, `airborne ${t.toFixed(2)} s after holding climb`);
   assert.equal(s.player.state, 'launching');
   assert.equal(s.events('player:takeoff').length, 1); assert.equal(s.events('player:launch').length, 1);
   tick(s, { forward: 1 }, PLAYER.launchTime + 0.1);
   assert.equal(s.player.state, 'flying');
   assert.ok(s.player.speed > 10 && s.flight.pos.y > s.game.world.pads[0].pos.y + 3, 'thrown off the rail and climbing');
+});
+
+test('one rule: a Space tap only arms; Space held after arming lifts off; E and Enter (arm) arm too', () => {
+  const t = setup();
+  t.player.beginRun();
+  tick(t, { confirm: true, vertical: 1 }, dt);         // a tap: pressed for one frame
+  tick(t, {}, 1);
+  assert.ok(t.flight.armed && t.player.state === 'ready', 'tap = armed, still on the pad');
+  tick(t, { vertical: 1 }, 0.6);
+  assert.ok(t.player.state === 'launching' || t.player.state === 'flying', 'held = lifts off');
 });
 
 test('newcomer path: Space arms and lifts straight up (angle mode)', () => {
@@ -217,15 +232,16 @@ test('obstacles: a hard hit at speed destroys, a soft one slows and scratches', 
 });
 
 // ---------------------------------------------------------------- judge round 1
-test('takeoff: holding only W climbs out to about pad height + 10 m instead of skimming the ground', () => {
+test('takeoff: after lifting off, holding only W climbs out to pad height + 28 m instead of skimming the ground', () => {
   const s = setup();
   s.player.beginRun();
   const pad = s.game.world.pads[0];
   tick(s, { arm: true }, dt);
+  tick(s, { forward: 1, vertical: 1 }, 0.5);
   let minAgl = Infinity;
   tick(s, () => { if (s.player.state === 'flying') minAgl = Math.min(minAgl, s.flight.aglHint); return { forward: 1 }; }, 5);
   const above = s.flight.pos.y - (pad.pos.y + PLAYER.padTop);
-  assert.ok(above > 7, `climbed to ${above.toFixed(1)} m over the pad`);
+  assert.ok(above > 22, `climbed to ${above.toFixed(1)} m over the pad`);
   assert.ok(s.player.alive);
 });
 
@@ -277,4 +293,98 @@ test('autopilot: flies to the marker flagged next, else a gate ahead before one 
   s.game.mission.markers = [{ kind: 'land', pos: s.flight.pos.clone().add(new THREE.Vector3(0, -60, -80)) }];
   ap.apply(c, dt);
   assert.equal(ap.mode, 'land');
+});
+
+// ---------------------------------------------------------------- judge round 2
+test('climb-out: from every pad, lift off and hold only W for 12 s: no terrain, obstacle or building damage', () => {
+  const ids = [...LAYOUT.pads, ...LAYOUT.forwardPads].map(p => p.id);
+  const report = [];
+  for (const id of ids) {
+    const s = setup();
+    const w = addRealWorld(s.game);
+    for (const t of w.extraTargets) if (!w.targets.includes(t)) w.targets.push(t);   // every site's buildings
+    w.setActivePads([id]);
+    s.player.deploy(0);
+    const pad = w.pads[0];
+    const targets = s.game.world.targets;
+    let buildingHits = 0, minClear = Infinity;
+    tick(s, { arm: true }, dt);
+    tick(s, { forward: 1, vertical: 1 }, 0.4);             // lift off (Space held), then W only
+    tick(s, () => {
+      // buildings are combat's job in the game: check them here directly
+      const p = s.flight.pos;
+      for (const t of targets) {
+        if (!t.alive || t.kind === 'bridge' || t.site === 'bridge') continue;
+        const dx = p.x - t.pos.x, dz = p.z - t.pos.z;
+        if (dx * dx + dz * dz < (t.radius + 0.9) ** 2 && p.y < t.pos.y + t.height + 0.9) buildingHits++;
+      }
+      minClear = Math.min(minClear, s.flight.aglHint);
+      return { forward: 1 };
+    }, 12);
+    const dmg = s.events('player:damaged').map(e => e.payload.cause);
+    report.push(`${pad.id}: ${s.player.state} dmg [${dmg}] buildings ${buildingHits} min agl ${minClear.toFixed(1)} end y+${(s.flight.pos.y - pad.pos.y).toFixed(0)}`);
+    assert.ok(s.player.alive && dmg.length === 0 && buildingHits === 0, report.at(-1));
+  }
+});
+
+test('angle mode terrain floor: hands off at speed toward rising ground holds clear of it; C still goes low', () => {
+  const s = setup();
+  addRealWorld(s.game);
+  // fly level at 12 m toward the hills from a low spot, W only
+  const g = fieldSpot();
+  hoverAt(s, g.clone().setY(g.y + 12));
+  let minAgl = Infinity;
+  tick(s, () => { minAgl = Math.min(minAgl, s.flight.aglHint); return { forward: 1 }; }, 8);
+  assert.ok(s.player.alive && s.events('player:damaged').length === 0, 'no damage');
+  assert.ok(minAgl > 3, `kept clear (${minAgl.toFixed(1)} m)`);
+  // descend held: the floor gives way
+  tick(s, { vertical: -1 }, 12);
+  assert.ok(s.flight.aglHint < 2 || s.player.state === 'landed', `C goes low (${s.flight.aglHint.toFixed(1)})`);
+});
+
+test('feathered landing: a C descent with small corrections touches down level and slow (quality 0.8+, butter)', () => {
+  const s = setup();
+  const g = fieldSpot();
+  hoverAt(s, g.clone().setY(g.y + 6));
+  let n = 0, maxTilt = 0;
+  // small keyboard corrections on the way down: 50 ms taps of D and W every 0.6 s
+  while (s.player.state === 'flying' && n++ < 90 * 15) {
+    const t = n * dt, tap = (t % 0.6) < 0.05;
+    tick(s, { vertical: -1, strafe: tap && (t % 1.2) < 0.6 ? 1 : 0, forward: tap && (t % 1.2) >= 0.6 ? 1 : 0 }, dt);
+    if (s.flight.aglHint < 4) maxTilt = Math.max(maxTilt, s.flight.tilt);
+  }
+  assert.equal(s.player.state, 'landed');
+  const L = s.player.lastLanding;
+  assert.ok(maxTilt < (FLIGHT.landTiltDeg + 2) * Math.PI / 180, `tilt near the ground ${(maxTilt * 57.3).toFixed(0)} deg`);
+  assert.ok(L.quality >= 0.8, `quality ${L.quality.toFixed(2)} (sink ${L.sink.toFixed(2)}, speed ${L.speed.toFixed(2)})`);
+  assert.ok(L.butter, 'butter');
+});
+
+test('rigid camera keeps the flight mode and says which controls it uses', () => {
+  const s = setup();
+  s.player.beginRun();
+  s.game.settings.rigidCam = true;
+  tick(s, {}, dt);
+  assert.equal(s.flight.mode, 'angle');
+  assert.match(s.player.layoutNote, /STICK/);
+  s.game.settings.rigidCam = false;
+  tick(s, {}, dt);
+  assert.equal(s.player.layoutNote, '');
+});
+
+test('camera: on the ground the uptilt blends down to ~6 deg, back to the pilot setting over ~1.2 s, frame-rate independent', () => {
+  const run = hz => {
+    const rig = createCameraRig(null);
+    const fl = { speed: 0, aglHint: 0, grounded: true, mode: 'acro', rigid: false, camTiltDeg: 25, propWash: 0, gLoad: 1, roll: 0, armed: true, spool: 1 };
+    const trace = [];
+    for (let i = 0; i < hz * 3; i++) { fl.grounded = i < hz * 1; rig.update(1 / hz, fl); trace.push(rig.padTilt); }
+    return trace;
+  };
+  const a = run(60), b = run(144);
+  assert.ok(Math.abs(a[59] - 19) < 1e-6, `on the ground: ${a[59]} deg down (25 -> 6)`);
+  const at = (tr, hz, sec) => tr[Math.round(sec * hz) - 1];
+  for (const sec of [1.3, 1.6, 2.0, 2.3]) assert.ok(Math.abs(at(a, 60, sec) - at(b, 144, sec)) < 0.4, `same at ${sec} s`);
+  assert.ok(at(a, 60, 2.25) < 0.05, 'back to the pilot uptilt 1.2 s after liftoff');
+  let maxStep = 0; for (let i = 61; i < a.length; i++) maxStep = Math.max(maxStep, Math.abs(a[i] - a[i - 1]));
+  assert.ok(maxStep < 0.6, `smooth (largest step ${maxStep.toFixed(2)} deg at 60 Hz)`);
 });

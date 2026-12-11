@@ -44,7 +44,7 @@ export function createWorld(game, themeId) {
   function build(id) {
     const theme = getTheme(id);
     world.theme = theme; game.theme = theme;
-    const shadows = !!(theme.shadows && game.renderer && game.settings?.shadows !== false);
+    const shadows = !!(theme.shadows && game.renderer && game.settings?.shadows !== false && game.settings?.quality !== 'low');
     if (game.renderer) { game.renderer.shadowMap.enabled = shadows; game.renderer.shadowMap.type = THREE.PCFShadowMap; }
     const canPaint = typeof document !== 'undefined';
     const aniso = game.renderer ? Math.min(16, game.renderer.capabilities.getMaxAnisotropy()) : 8;
@@ -69,6 +69,8 @@ export function createWorld(game, themeId) {
     world.props.sync();
   }
 
+  /** Rebuild the world with the current look (after a quality or shadows change). Not during a mission. */
+  world.rebuild = () => { const id = world.theme?.id; if (!id) return; world.theme = null; world.setTheme(id); };
   world.setTheme = id => {
     if (world.theme && world.theme.id === id) return;
     const moodIndex = world.sky ? world.sky.moodIndex : 0;

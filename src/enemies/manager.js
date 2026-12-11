@@ -23,10 +23,12 @@ export const ENEMY_TUNING = registerTuning('enemies', {
   bombSlack: 6,         // m of extra radius when deciding to drop on a target
   maxAlive: 90,         // carrier launches stop at this many enemies
   damageScale: 1,       // multiplies impact / bomb damage dealt to targets
-  // the player's measured performance (src/player/flight.js): enemy speeds are offsets from these
-  playerCruise: 44,     // level full-throttle top speed (m/s; flight model gives 42-45)
-  playerBoost: 60,      // boost top speed (about 56-63)
-  playerLatAccel: 44,   // max sideways accel (m/s^2, 80 degree bank about 4.5 g): hunter turn limits
+  // The player's performance MEASURED from the real angle-mode flight model (src/player/flight.js)
+  // by tests/unit/enemies.test.js measurePlayer() (it fails if these drift more than 4%; 2026-12-11:
+  // cruise 37.6, boost 54.8, sustained 180-degree turn 35.3 m/s^2). Enemy speeds are offsets from these.
+  playerCruise: 37.7,   // level full-throttle top speed (m/s)
+  playerBoost: 54.7,    // boost top speed
+  playerLatAccel: 35.5, // sustained sideways accel in a full-rate turn at cruise (m/s^2): hunter turn limits
 }, {
   speedScale: { min: 0.3, max: 2, step: 0.05 },
   accelScale: { min: 0.3, max: 3, step: 0.05 },
@@ -125,7 +127,7 @@ export function createEnemyManager(game, opts = {}) {
       siteBias: o.site || null, yaw: 0, pitch: 0, roll: 0,
       noTerrain: false, terminal: false, vyMin: -Infinity,
       lonMax: def.accel, latMax: def.turnAccel, speedCap: def.speed,
-      hitFlash: 0, noHitUntil: 0, lastHitAt: -1, retargets: 0,
+      hitFlash: 0, shieldFlash: 0, noHitUntil: 0, lastHitAt: -1, retargets: 0,
       // campaign update
       skill: Math.min(1, Math.max(0, o.skill ?? 0.5)), tag: o.tag ?? null, squad: null, slot: 0,
       anchor: o.anchor ? { x: o.anchor.x, z: o.anchor.z } : null, shadow: false,
@@ -232,7 +234,7 @@ export function createEnemyManager(game, opts = {}) {
       c.podsAlive = Math.max(0, c.podsAlive - 1);
       if (c.podsAlive === 0 && c.alive) emit('boss:exposed', { enemy: c });
     }
-    if (e.def.splitCount) split(e);
+    if (e.def.splitCount && cause === 'split') split(e);    // only its own trigger splits it: a ram kill spawns nothing
     killPods(e);
   }
   function killPods(e) {
@@ -361,7 +363,7 @@ export function createEnemyManager(game, opts = {}) {
     _desired.set(0, 0, 0);
     e.noTerrain = false; e.terminal = false; e.vyMin = -Infinity;
     e.lonMax = def.accel; e.latMax = def.turnAccel; e.speedCap = def.speed;
-    e.crashable = false; e.clearNow = 0; e.lookNow = 0; e.climbMax = 0; e.noContain = false; e.inFormation = false;
+    e.crashable = false; e.clearNow = 0; e.lookNow = 0; e.climbMax = 0; e.minSpeed = 0; e.noContain = false; e.inFormation = false;
     if (!(e.route && !e.routeDone && def.brain !== 'courier' && routeTransit(e, ctx, _desired))) BRAINS[def.brain](e, ctx, _desired);
     if (!e.alive) return;
     if (!e.noTerrain) {
@@ -395,6 +397,7 @@ export function createEnemyManager(game, opts = {}) {
 
   function syncMeshes(dt) {
     if (!game.scene) return;
+    const cam = game.camera;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (!e.mesh) attachMesh(e);
@@ -402,6 +405,7 @@ export function createEnemyManager(game, opts = {}) {
       if (!m) continue;
       m.position.copy(e.pos);
       m.quaternion.copy(e.quat);
+      m.userData.camDist = cam ? cam.position.distanceTo(e.pos) : 0;   // models: beacon size + silhouette scale
       m.userData.tick?.(dt, e);
     }
     for (const b of bombs) {

@@ -29,7 +29,7 @@ const T = registerTuning('signal', {
   rangeLambda: 1.2,        // 1/s smoothing of range when the mast dies
   weakBelow: 0.35,
   restoredAbove: 0.5,
-  graceTime: 3,            // s at zero before the drone is lost
+  graceTime: 8,            // s at zero before the drone is lost (time to climb back into the link)
   jamMax: 0.92,            // jamming never removes more than this fraction of the link
   jamLambda: 2.5,          // 1/s smoothing of the jam level
   jamEventStep: 0.25,      // signal:jammed fires when the level crosses a multiple of this

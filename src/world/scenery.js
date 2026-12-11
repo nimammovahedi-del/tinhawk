@@ -9,6 +9,7 @@ import { heightAt } from './terrain.js';
 import { createWater } from './water.js';
 import { createLife } from './life.js';
 import { createPower } from './power.js';
+import { createTrees } from './trees.js';
 
 const HALF_PI = Math.PI / 2;
 
@@ -78,11 +79,13 @@ export function createScenery(game, theme, mat, plan) {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), COL = new THREE.Color();
   // foliage: shared material for trees, bushes, willows, reeds and hedges with a wind sway (world
   // space, grows with height above the instance base) and a leaf-clump noise in the colour
-  const foliageU = { uTime: { value: 0 }, uWind: { value: new THREE.Vector2(2, 0.6) } };
-  const foliageMat = mat('#ffffff', { vc: true, plain: true, foliage: 1 });
+  // mode 1 / 2: the near / far halves of the tree LOD, cross-faded with a screen dither between uR0 and uR1
+  const foliageU = { uTime: { value: 0 }, uWind: { value: new THREE.Vector2(2, 0.6) }, uR0: { value: 210 }, uR1: { value: 270 } };
+  const makeFoliage = mode => {
+  const foliageMat = mat('#ffffff', { vc: true, plain: true, foliage: 1 + mode });
   foliageMat.onBeforeCompile = sh => {
-    sh.uniforms.uTime = foliageU.uTime; sh.uniforms.uWind = foliageU.uWind;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uWind; varying vec3 vFW; varying float vFY;')
+    sh.uniforms.uTime = foliageU.uTime; sh.uniforms.uWind = foliageU.uWind; sh.uniforms.uR0 = foliageU.uR0; sh.uniforms.uR1 = foliageU.uR1;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec2 uWind; uniform float uR0; uniform float uR1; varying vec3 vFW; varying float vFY; varying float vFade;')
       .replace('#include <project_vertex>', `vec4 mvPosition = vec4( transformed, 1.0 );
       vec3 fIp = vec3(0.0);
       #ifdef USE_INSTANCING
@@ -93,12 +96,18 @@ export function createScenery(game, theme, mat, plan) {
       vec2 fS = uWind * (0.55 + 0.45 * sin(fPh)) + vec2(sin(fPh * 2.3 + mvPosition.y), cos(fPh * 1.7)) * fW * 0.18;
       mvPosition.xz += fS * fH * fH * 0.0016;
       vFW = mvPosition.xyz; vFY = position.y;
+      float fD = distance(fIp.xz, cameraPosition.xz); vFade = smoothstep(uR0, uR1, fD);
       mvPosition = modelViewMatrix * mvPosition;
-      gl_Position = projectionMatrix * mvPosition;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; varying float vFY;\nfloat fHash(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.71))) * 43758.55); }\nfloat fNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(fHash(i), fHash(i + vec3(1,0,0)), f.x), mix(fHash(i + vec3(0,1,0)), fHash(i + vec3(1,1,0)), f.x), f.y), mix(mix(fHash(i + vec3(0,0,1)), fHash(i + vec3(1,0,1)), f.x), mix(fHash(i + vec3(0,1,1)), fHash(i + vec3(1,1,1)), f.x), f.y), f.z); }')
+      gl_Position = projectionMatrix * mvPosition;
+      ${mode === 1 ? 'if (fD > uR1) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);' : mode === 2 ? 'if (fD < uR0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);' : ''}`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFW; varying float vFY; varying float vFade;\nfloat fHash(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.71))) * 43758.55); }\nfloat fNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(fHash(i), fHash(i + vec3(1,0,0)), f.x), mix(fHash(i + vec3(0,1,0)), fHash(i + vec3(1,1,0)), f.x), f.y), mix(mix(fHash(i + vec3(0,0,1)), fHash(i + vec3(1,0,1)), f.x), mix(fHash(i + vec3(0,1,1)), fHash(i + vec3(1,1,1)), f.x), f.y), f.z); }')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + (mode ? '  { float fDi = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))); if (' + (mode === 1 ? 'fDi < vFade' : 'fDi >= vFade') + ') discard; }' : ''))
       .replace('#include <color_fragment>', '#include <color_fragment>\n  { float n = fNoise(vFW * 1.35) * 0.6 + fNoise(vFW * 3.1) * 0.4; float leafy = step(2.2, vFY); diffuseColor.rgb *= mix(1.0, 0.72 + 0.5 * n, leafy * ' + (theme.toon ? '0.5' : '1.0') + '); }');
   };
-  foliageMat.customProgramCacheKey = () => 'foliage-1';
+  foliageMat.customProgramCacheKey = () => 'foliage-2-' + mode;
+  return foliageMat;
+  };
+  const foliageMat = makeFoliage(0);
   const lods = [];             // chunks that swap to a cheap geometry far away
   function chunked(name, geo, material, items, place, CH = 640, lo = null, noShadow = false) {
     const buckets = new Map();
@@ -114,14 +123,8 @@ export function createScenery(game, theme, mat, plan) {
   }
 
   // ---------- trees ----------
+  let trees = null;
   {
-    const tierShade = (y0, h) => (x, y) => 0.62 + 0.5 * Math.min(1, Math.max(0, (y + h / 2) / h));
-    const b = new Builder();
-    b.add(cyl(0.3, 0.48, 2.6, 5, true), wood, 0, 1.3, 0, 0, 0, 0, () => 2.2);   // brightened: instance tint (foliage colour) multiplies the trunk too
-    b.add(new THREE.ConeGeometry(3.3, 6.2, 7, 1, false), '#ffffff', 0, 5.0, 0, 0, 0, 0, tierShade(0, 6.2));
-    b.add(new THREE.ConeGeometry(2.5, 5.4, 7, 1, true), '#ffffff', 0, 8.0, 0, 0, 0.45, 0, tierShade(0, 5.4));
-    b.add(new THREE.ConeGeometry(1.6, 4.6, 7, 1, true), '#ffffff', 0, 10.9, 0, 0, 0.9, 0, tierShade(0, 4.6));
-    const conifer = b.build(false);
     const lump = (r, detail, seed, amp) => {
       const g = new THREE.IcosahedronGeometry(r, detail), p = g.attributes.position;
       for (let i = 0; i < p.count; i++) {
@@ -132,54 +135,27 @@ export function createScenery(game, theme, mat, plan) {
       return g;
     };
     const canopyShade = r => (x, y) => 0.6 + 0.48 * Math.min(1, Math.max(0, (y + r) / (2 * r)));
-    const b2 = new Builder();
-    b2.add(cyl(0.3, 0.52, 3.6, 6, true), wood, 0, 1.8, 0, 0, 0, 0, () => 2.2);
-    b2.add(lump(3.3, 1, 3, 0.3), '#ffffff', 0, 6.5, 0, 0, 0, 0, canopyShade(3.0));
-    b2.add(lump(2.5, 1, 9, 0.3), '#ffffff', 2.1, 5.3, 0.8, 0, 1, 0, canopyShade(2.3));
-    b2.add(lump(2.3, 1, 17, 0.3), '#ffffff', -1.8, 5.5, -1.3, 0, 2, 0, canopyShade(2.1));
-    const broad = b2.build(false);
-    {   // soft, rounded canopy shading: normals point away from the middle of the crown
-      const p = broad.attributes.position, n = broad.attributes.normal;
-      for (let i = 0; i < p.count; i++) if (p.getY(i) > 3.7) {
-        const x = p.getX(i), y = p.getY(i) - 5.2, z = p.getZ(i), l = Math.hypot(x, y + 1.2, z) || 1;
-        n.setXYZ(i, x / l, (y + 1.2) / l, z / l);
-      }
-    }
-    // two more broadleaf shapes: a tall columnar poplar and a low, wide spreading crown
-    const b4 = new Builder();
-    b4.add(cyl(0.25, 0.42, 4.2, 6, true), wood, 0, 2.1, 0, 0, 0, 0, () => 2.2);
-    { const g = lump(1.9, 1, 23, 0.3); g.scale(1, 2.7, 1); b4.add(g, '#ffffff', 0, 8.4, 0, 0, 0, 0, (x, y) => 0.6 + 0.48 * Math.min(1, Math.max(0, (y + 4.6) / 9.6))); }
-    const poplar = b4.build(false);
-    const b5 = new Builder();
-    b5.add(cyl(0.35, 0.6, 3.0, 6, true), wood, 0, 1.5, 0, 0, 0, 0, () => 2.2);
-    b5.add(cyl(0.18, 0.28, 3.0, 5, true), wood, 1.0, 3.6, 0, 0, 0, -0.6, () => 2.2);
-    for (const [r, x, y, z, sd] of [[3.0, 2.4, 5.0, 0.4, 31], [3.2, -1.6, 5.2, -0.6, 37], [2.6, 0.2, 6.4, 1.8, 41], [2.4, 0.4, 5.6, -2.4, 43]]) { const g = lump(r, 1, sd, 0.32); g.scale(1, 0.78, 1); b5.add(g, '#ffffff', x, y, z, 0, sd, 0, canopyShade(r * 0.8)); }
-    const wide = b5.build(false);
-    // far-field versions: a few dozen triangles each
-    const loB = new Builder(); loB.add(cyl(0.3, 0.5, 3.6, 4, true), wood, 0, 1.8, 0, 0, 0, 0, () => 2.2); loB.add(paint(new THREE.IcosahedronGeometry(3.6, 0), '#ffffff', canopyShade(3.2)), '#ffffff', 0.2, 6.0, -0.2); const broadLo = loB.build(false);
-    const loC = new Builder(); loC.add(cyl(0.3, 0.48, 2.6, 4, true), wood, 0, 1.3, 0, 0, 0, 0, () => 2.2); loC.add(new THREE.ConeGeometry(3.1, 11, 5, 1, false), '#ffffff', 0, 7.4, 0, 0, 0, 0, tierShade(0, 11)); const coniferLo = loC.build(false);
-    const loP = new Builder(); loP.add(cyl(0.25, 0.42, 4.2, 4, true), wood, 0, 2.1, 0, 0, 0, 0, () => 2.2); { const g = new THREE.IcosahedronGeometry(1.9, 0); g.scale(1, 2.7, 1); loP.add(g, '#ffffff', 0, 8.4, 0, 0, 0, 0, () => 0.85); } const poplarLo = loP.build(false);
-    const bush = paint(lump(1.25, 0, 5, 0.3), '#ffffff', canopyShade(1.1)); bush.translate(0, 0.7, 0); if (flat) bush.computeVertexNormals();
     const treeCols = theme.tree.map(C), leaf = theme.tree.map(t => C(t).lerp(C(theme.grass[0]), 0.42)), autumn = C(theme.fields[2]).lerp(C(theme.roofs[2 % theme.roofs.length]), 0.35);
     const tint = (pal, it, withAutumn) => {
       COL.copy(pal[Math.floor(it[5] * 97) % pal.length]).multiplyScalar(0.92 + it[5] * 0.45);
       if (withAutumn && (it[5] * 1000) % 1 < 0.1) COL.lerp(autumn, 0.55);
     };
-    const tree = pal => (it, i) => {
-      Q.setFromAxisAngle(UP, it[4]); S3.set(it[3], it[3] * (0.9 + (i % 5) * 0.06), it[3]); P3.set(it[0], it[1] - 0.35, it[2]); M.compose(P3, Q, S3);
-      tint(pal, it, pal === leaf);
-    };
-    chunked('conifers', conifer, foliageMat, plan.veg.conifers, tree(treeCols), 640, coniferLo);
-    const bl = plan.veg.broadleaf, shapeOf = it => (it[5] * 7.31) % 1;
-    chunked('broadleaf', broad, foliageMat, bl.filter(it => shapeOf(it) >= 0.32), tree(leaf), 640, broadLo);
-    chunked('poplars', poplar, foliageMat, bl.filter(it => shapeOf(it) < 0.14), tree(leaf), 640, poplarLo);
-    chunked('wide-trees', wide, foliageMat, bl.filter(it => shapeOf(it) >= 0.14 && shapeOf(it) < 0.32), tree(leaf), 640, broadLo);
-    chunked('bushes', bush, foliageMat, plan.veg.bushes, (it, i) => {
-      Q.setFromAxisAngle(UP, it[4]); S3.set(it[3] * 1.2, it[3], it[3] * 1.2); P3.set(it[0], it[1] - 0.15, it[2]); M.compose(P3, Q, S3); tint(leaf, it, true);
-    });
+    // trees and bushes: detailed near models cross-faded into cheap far chunks (trees.js)
+    trees = createTrees(game, theme, plan, { uniforms: foliageU, make: makeFoliage });
+    group.add(trees.group);
     // hedges: unit box along X scaled to [length, height, 1.5]
-    const hg = paint(new THREE.BoxGeometry(1, 1, 1.5, 4, 1, 1), '#ffffff', (x, y) => 0.66 + 0.4 * (y + 0.5)); hg.translate(0, 0.5, 0);
-    { const p = hg.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.9) p.setY(i, 1 + (hash2(Math.round(p.getX(i) * 40), 3) - 0.5) * 0.3); hg.computeVertexNormals(); }
+    // lumpy clipped hedge: bulging sides and an uneven top, darker at the base and inside
+    const hg = (() => {
+      const g = new THREE.BoxGeometry(1, 1, 1.5, 6, 2, 1), p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i), w = Math.sin(x * 37) * 0.5 + Math.sin(x * 83 + y * 5) * 0.3 + Math.sin(z * 9 + x * 21) * 0.2;
+        const side = Math.abs(z) > 0.7 ? 1 : 0, topv = y > 0.45 ? 1 : 0;
+        p.setXYZ(i, x, y + topv * w * 0.16, z * (1 + side * (0.12 * w + 0.08 * Math.sin(y * 3)) - (y < -0.45 ? 0.15 : 0)));
+      }
+      g.computeVertexNormals();
+      const q = paint(g, '#ffffff', (x, y, z) => (0.5 + 0.45 * (y + 0.5)) * (0.9 + 0.15 * Math.sin(x * 61 + z * 7)));
+      q.translate(0, 0.5, 0); return q;
+    })();
     const hedgeCol = C(theme.tree[1 % theme.tree.length]).lerp(C(theme.grass[1]), 0.25);
     chunked('hedges', hg, foliageMat, plan.veg.hedges, (it, i) => {
       Q.setFromAxisAngle(UP, it[3]); S3.set(it[4], it[5], 1); P3.set(it[0], it[1] - 0.1, it[2]); M.compose(P3, Q, S3); COL.copy(hedgeCol).multiplyScalar(0.85 + (i % 7) * 0.05);
@@ -719,13 +695,14 @@ export function createScenery(game, theme, mat, plan) {
     const cam = game.camera, far = game.scene && game.scene.fog ? game.scene.fog.far * 1.02 : 1e9;
     if (cam) for (const im of culled) { const d = cam.position.distanceTo(im.boundingSphere.center) - im.boundingSphere.radius; im.visible = d < far; if (im.userData.lo) im.geometry = d > 380 ? im.userData.lo : im.userData.hi; }
     foliageU.uTime.value = time || 0;
+    trees?.update(dt);
     { const cl = game.world?.terrain?.material?.userData?.cloud; if (cl) { const wx = foliageU.uWind.value.x, wz = foliageU.uWind.value.y; cl.value.x -= wx * dt * 1.6; cl.value.y -= wz * dt * 1.6; cl.value.z = theme.detail ? 0.2 * (1 - (mood ? mood.night : 0)) : 0; } }
     { const wv = mood && mood.windVec, gw = game.world && game.world.wind; const wx = gw && gw.lengthSq() > 0 ? gw.x : wv ? wv.x : 2, wz = gw && gw.lengthSq() > 0 ? gw.z : wv ? wv.z : 0.6; foliageU.uWind.value.set(wx, wz); }
   }
 
   function dispose() {
     power.dispose();
-    water.dispose(); life.dispose();
+    water.dispose(); life.dispose(); trees?.dispose();
     for (const im of lods) { im.userData.lo.dispose(); im.userData.hi.dispose(); }
     group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     owned.forEach(m => m.dispose());

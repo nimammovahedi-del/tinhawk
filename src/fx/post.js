@@ -17,7 +17,7 @@ import { registerTuning } from '../config.js';
 import { damp, clamp } from '../core/math.js';
 
 const T = registerTuning('post', {
-  enabled: true, bloom: true, bloomScale: 1, staticScale: 1, grainScale: 1, distortionScale: 1, lensRain: 1, feedFx: 1,
+  enabled: true, bloom: true, bloomScale: 1, staticScale: 1, grainScale: 1, distortionScale: 1, lensRain: 1, feedFx: 1, flashScale: 1,
 }, { bloomScale: { min: 0, max: 3, step: 0.05 }, staticScale: { min: 0, max: 2, step: 0.05 }, grainScale: { min: 0, max: 3, step: 0.05 }, distortionScale: { min: 0, max: 3, step: 0.05 },
   lensRain: { min: 0, max: 2, step: 0.05 }, feedFx: { min: 0, max: 2, step: 0.05 } });
 
@@ -170,6 +170,9 @@ export function createPost(game) {
   E.on('ram', p => { post.flash = Math.max(post.flash, p?.killed ? 0.3 : 0.14); });
   E.on('player:damaged', p => { post.hurt = Math.min(1, post.hurt + 0.35 + (p?.amount || 0) / 80); });
   E.on('player:destroyed', () => { post.dead = 1; });
+  // interference (a bolt hit, a jammer pulse): a burst of static for its duration on top of the weak-link static
+  let staticBurst = 0;
+  E.on('signal:static', p => { staticBurst = Math.max(staticBurst, clamp(p?.seconds ?? 1, 0.2, 5)); });
   const revive = () => { post.dead = 0; post.hurt = 0; };
   E.on('player:launch', revive); E.on('player:ready', revive); E.on('game:start', () => { revive(); post.wet = 0; post.rain = 0; });
   E.on('bomb:explode', p => { const cam = game.camera; if (cam && p?.pos && cam.position.distanceTo(p.pos) < 120) post.flash = Math.max(post.flash, 0.18); });
@@ -210,6 +213,7 @@ export function createPost(game) {
       rollT = clamp((weak - 0.3) / 0.7, 0, 1) * 0.6 + jamT * 0.25;
       if (player.state === 'dead') target = 1;
     }
+    if (staticBurst > 0) { staticBurst -= dtReal; target = Math.max(target, 0.45 + 0.25 * Math.min(1, staticBurst)); rollT = Math.max(rollT, 0.25); }
     post.staticLevel = damp(post.staticLevel, target * T.staticScale, target > post.staticLevel ? 10 : 4, dtReal);
     post.jam = damp(post.jam, jamT * K, 3, dtReal);
     post.roll = damp(post.roll, rollT * K, 1.5, dtReal);
@@ -245,13 +249,13 @@ export function createPost(game) {
 
     if (!T.enabled) { renderer.render(game.scene, game.camera); return; }
     U.time.value = time; U.stat.value = post.staticLevel;
-    U.jam.value = post.jam; U.roll.value = post.roll; U.tear.value = tear * K; U.glitch.value = glitch * K; U.white.value = white; U.zap.value = zap * K; U.bonus.value = bonus;
+    U.jam.value = post.jam; U.roll.value = post.roll; U.tear.value = tear * K; U.glitch.value = glitch * K; U.white.value = white * (T.flashScale ?? 1); U.zap.value = zap * K; U.bonus.value = bonus;
     U.rain.value = post.rain; U.wet.value = Math.min(1, post.wet * 1.2); U.flowK.value = clamp((speed - 8) / 30, 0, 1); U.brown.value = post.brown;
     U.lensK.value = 1;
     U.grain.value = (P.grain ?? 0.03) * T.grainScale; U.scan.value = P.scan ?? 0;
     U.ca.value = (P.ca ?? 0.0006) * T.distortionScale; U.barrel.value = (P.barrel ?? 0.04) * T.distortionScale;
     U.vignette.value = P.vignette ?? 0.3; U.sat.value = P.sat ?? 1;
-    U.flash.value = post.flash; U.hurt.value = Math.min(0.8, post.hurt); U.dead.value = player && player.state === 'dead' ? 1 : post.dead * 0.6;
+    U.flash.value = post.flash * (T.flashScale ?? 1); U.hurt.value = Math.min(0.8, post.hurt); U.dead.value = player && player.state === 'dead' ? 1 : post.dead * 0.6;
     composer.render(dtReal);
   };
   return post;

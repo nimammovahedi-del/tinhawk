@@ -27,7 +27,9 @@ const SPEED_OF_SOUND = 340;
 // q: band-pass Q, lvl: loudness factor, fm: [rate Hz, depth as a fraction of f], am: [rate Hz, depth 0..1]
 const V_DEFAULT = { f: 120, a: 'sawtooth', b: 'square', ratio: 1.005, bp: 4.5, q: 2.5, lvl: 1, fm: [6, 0], am: [6, 0], lp: 7000, bl: 0.5, rise: 0 };
 const VOICE = {
-  bomber: { f: 62, lvl: 1.3 }, carrier: { f: 42, lvl: 1.3 }, carrierPod: { f: 55 }, splitter: { f: 85 },
+  // bomber: slow drone with a 0.7 Hz swell; carrier: two-rotor beat; pod: soft triangle; splitter: 18 Hz chatter
+  bomber: { f: 62, lvl: 1.3, am: [0.7, 0.6] }, carrier: { f: 42, lvl: 1.3, b: 'sawtooth', ratio: 1.03 },
+  carrierPod: { f: 55, a: 'triangle', b: 'sawtooth', ratio: 1.002, bp: 6, lp: 2500 }, splitter: { f: 85, am: [18, 0.6] },
   // fast FM scream whose pitch climbs as it closes on you
   kamikaze: { f: 230, ratio: 1.5, bp: 6, q: 3, lvl: 1.1, fm: [9, 0.11], lp: 8500, rise: 0.55 }, scout: { f: 175 }, swarmlet: { f: 260 },
   // interference warble: dissonant pair, slow FM wobble, hollow
@@ -65,7 +67,7 @@ function hash(str) { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31
 /** options: { context } use this (possibly Offline) AudioContext instead of making one; { offline: true } skip the running-state check. */
 export function createAudio(game, options = {}) {
   const T = registerTuning('audio',
-    { master: 0.8, engine: 0.6, wind: 0.6, sfx: 0.9, alarms: 0.7, static: 0.6, weather: 0.7, bed: 0.7, radio: 0.8 },
+    { master: 0.8, engine: 0.6, wind: 0.6, sfx: 0.9, alarms: 0.9, static: 0.6, weather: 0.7, bed: 0.7, radio: 0.8 },
     {
       master: { min: 0, max: 1.5, step: 0.01 }, engine: { min: 0, max: 1.5, step: 0.01 }, wind: { min: 0, max: 1.5, step: 0.01 },
       sfx: { min: 0, max: 1.5, step: 0.01 }, alarms: { min: 0, max: 1.5, step: 0.01 }, static: { min: 0, max: 1.5, step: 0.01 },
@@ -79,7 +81,9 @@ export function createAudio(game, options = {}) {
   let spool = 0, radioUntil = 0, gustBoost = 0, grainAcc = 0, jamT = 0, jamDip = 1;
   let lockTime = 0, lockNext = 0, lockIdx = 0, lockWas = false;
   const bigWin = [];                  // [from, until, ...] explosion / thunder duck windows (audio clock)
-  let prevPitch = 0, prevRoll = 0, hasPrev = false, ratePitch = 0, rateRoll = 0, nLen = 0;
+  let prevPitch = 0, prevRoll = 0, prevYaw = 0, hasPrev = false, ratePitch = 0, rateRoll = 0, rateYaw = 0, nLen = 0;
+  const alarmWin = [], played = Object.create(null);
+  let fastUntil = 0, wasPaused = false, huntT = 0, huntTarget = 0, hunt = 0, dropT = 4, nightF = 0, cricketT = 2, owlT = 20, barkT = 40, staticUntil = 0, lastThunderT = -99, lastImmune = -99, nearest = 1e9, splitP = 0, splitR = 0;
   const NOISE_LEN = [7.3, 9.1, 11.7, 8.3, 10.3];
   const N = {};                       // graph nodes
   const voices = [];                  // presence voices
@@ -125,6 +129,7 @@ export function createAudio(game, options = {}) {
     // one-shot buses. sfx is ducked by the radio.
     N.sfxDuck = gain(1); N.sfxDuck.connect(N.master);
     N.sfx = gain(0); N.sfx.connect(N.sfxDuck);
+    N.thunderG = gain(1); N.thunderG.connect(N.sfxDuck);   // thunder has its own gate so a pause can mute it
     for (const k of ['alarm', 'static', 'radio', 'sting']) { N[k] = gain(0); N[k].connect(N.master); }
     // continuous layers share a ducking filter + gains (hit-stop punch, jamming dirt, radio / explosion duck)
     N.duckF = filt('lowpass', 20000, 0.5); N.duckG = gain(1); N.layerDuck = gain(1);
@@ -148,7 +153,8 @@ export function createAudio(game, options = {}) {
       const o = osc(type, 100); const m = gain(lvl); o.connect(m); m.connect(N.engLP); N.engOsc.push({ o, ratio, m });
     }
     N.whineBP.connect(N.whineGain); N.whineGain.connect(N.engPeak);
-    N.engLP.connect(N.engPeak); N.engPeak.connect(N.engFlutter); N.engFlutter.connect(N.engGain); N.engGain.connect(N.engine);
+    N.engLP.connect(N.engPeak); N.engDip = filt('peaking', 900, 0.8); N.engDip.gain.value = 0; N.engDrop = gain(1);
+    N.engPeak.connect(N.engDip); N.engDip.connect(N.engFlutter); N.engFlutter.connect(N.engDrop); N.engDrop.connect(N.engGain); N.engGain.connect(N.engine);
     N.lpWob = osc('sine', 0.53); N.lpWobG = gain(140); N.lpWob.connect(N.lpWobG); N.lpWobG.connect(N.engLP.frequency);
     N.lfo = osc('sine', 7.3); N.lfoG = gain(0.03); N.lfo.connect(N.lfoG); N.lfoG.connect(N.engFlutter.gain);
     // prop air: band noise that grows with thrust
@@ -181,7 +187,11 @@ export function createAudio(game, options = {}) {
 
     // --- weather: wind bed (swells with gusts), howl, rain
     N.ambSrc = loopNoise('brown'); N.ambLP = filt('lowpass', 250, 0.6); N.ambGain = gain(0);
-    chain(N.ambSrc, N.ambLP, N.ambGain); N.ambGain.connect(N.weather);
+    chain(N.ambSrc, N.ambLP, N.ambGain);
+    N.ambPan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;   // follows the wind direction
+    if (N.ambPan) { N.ambGain.connect(N.ambPan); N.ambPan.connect(N.weather); } else N.ambGain.connect(N.weather);
+    N.amb = N.weather;
+    N.nHumA = osc('sine', 55); N.nHumB = osc('sine', 82.4); N.nHumG = gain(0); N.nHumA.connect(N.nHumG); N.nHumB.connect(N.nHumG); N.nHumG.connect(N.weather);
     N.howlSrc = loopNoise('white'); N.howlBP = filt('bandpass', 560, 7); N.howlGain = gain(0);
     N.howlLFO = osc('sine', 0.23); N.howlLG = gain(70); N.howlLFO.connect(N.howlLG); N.howlLG.connect(N.howlBP.frequency);
     chain(N.howlSrc, N.howlBP, N.howlGain); N.howlGain.connect(N.weather);
@@ -240,10 +250,11 @@ export function createAudio(game, options = {}) {
   // ---------- param helpers ----------
 
   function set(p, v, tc = 0.05) {
+    if (!Number.isFinite(v)) return;   // one bad field must never freeze a layer
     const last = cache.get(p);
     if (last !== undefined && Math.abs(last - v) <= 0.002 * Math.abs(v) + 1e-5) return;
     cache.set(p, v);
-    p.setTargetAtTime(v, ctx.currentTime, tc);
+    p.setTargetAtTime(v, ctx.currentTime, ctx.currentTime < fastUntil ? Math.min(tc, 0.025) : tc);
   }
 
   function applyMaster() {
@@ -293,6 +304,8 @@ export function createAudio(game, options = {}) {
 
   /** Plays a registry sound. extra.delay (s) postpones it. Returns its duration (0 if skipped). */
   function addBig(from, until) { bigWin.push(from, until); if (bigWin.length > 16) bigWin.splice(0, 2); }
+  function addAlarm(from, until) { alarmWin.push(from, until); if (alarmWin.length > 16) alarmWin.splice(0, 2); }
+  function alarmActive(now) { for (let i = 0; i < alarmWin.length; i += 2) if (alarmWin[i] <= now && now < alarmWin[i + 1]) return true; return false; }
   function bigActive(now) { for (let i = 0; i < bigWin.length; i += 2) if (bigWin[i] <= now && now < bigWin[i + 1]) return true; return false; }
   const notRunning = () => !offline && ctx.state !== 'running';
 
@@ -304,7 +317,9 @@ export function createAudio(game, options = {}) {
       const t = ctx.currentTime + 0.005 + (extra && extra.delay || 0);
       const dur = s.fn(ctx, busNode(s.bus), t, extra ? { ...s.opts, ...extra } : s.opts) || 0;
       trackShot(t, dur);
+      played[id] = (played[id] || 0) + 1;
       if (BIG.has(id)) addBig(t, t + 0.9);
+      if (s.bus === 'alarm') addAlarm(t, t + 0.6);
       return dur;
     } catch (e) { return 0; }
   }
@@ -323,8 +338,20 @@ export function createAudio(game, options = {}) {
       const dur = s.fn(ctx, input, t, extra ? { ...s.opts, ...extra } : s.opts) || 0;
       trackShot(t, dur);
       if (BIG.has(id) && sp.dist < 120) addBig(t, t + 0.9);
+      if (s.bus === 'alarm') addAlarm(t, t + 0.6);
       return dur;
     } catch (e) { return 0; }
+  }
+
+  /** Distant ambience one-shot (night life): quiet, panned, low-passed. */
+  function playFar(id, g, pan, extra) {
+    const s = SOUND_BY_ID[id];
+    if (!built || !s || notRunning() || !canPlay(id)) return;
+    try {
+      const input = makeSpatialChain(ctx, N.amb, { gain: g, pan, cutoff: 5000 });
+      const t = ctx.currentTime + 0.005;
+      trackShot(t, s.fn(ctx, input, t, extra ? { ...s.opts, ...extra } : s.opts) || 0);
+    } catch (e) { /* ignore */ }
   }
 
   function playRadio(p) {
@@ -353,7 +380,8 @@ export function createAudio(game, options = {}) {
       const delay = clamp(dist / SPEED_OF_SOUND, 0, 12);
       const gainD = clamp(1.15 - dist / 3500, 0.25, 1);
       const cutoff = clamp(14000 - dist * 4, 2500, 14000);
-      const input = makeSpatialChain(ctx, busNode('sfx'), { gain: gainD, pan, cutoff });
+      const input = makeSpatialChain(ctx, N.thunderG, { gain: gainD, pan, cutoff });
+      lastThunderT = ctx.currentTime;
       const t = ctx.currentTime + 0.005 + delay;
       const dur = s.fn(ctx, input, t, { distance: dist, seed: (p.pos ? p.pos.x * 3 + p.pos.z : dist) || 1 }) || 0;
       trackShot(t, dur);
@@ -382,7 +410,12 @@ export function createAudio(game, options = {}) {
   function wire() {
     on('ram', p => playAt('ram' + (p.killed ? (p.boosted ? 'BoostKill' : 'Kill') : ''), p.pos, p.boosted && !p.killed ? { boosted: true } : undefined));
     on('bump', p => playAt('bump', p.pos));
-    on('enemy:killed', p => { if (p.cause !== 'despawn' && p.cause !== 'split' && p.cause !== 'escape') playAt('explosion', p.pos || (p.enemy && p.enemy.pos)); });
+    on('enemy:killed', p => {
+      if (p.cause === 'despawn' || p.cause === 'split' || p.cause === 'escape') return;
+      const e = p.enemy, r = e ? (e.radius ?? (e.def && e.def.radius) ?? 1) : 1;
+      const size = clamp(0.6 + r * 0.45, 0.7, 1.9);   // scouts pop, carriers boom
+      playAt('explosion', p.pos || (e && e.pos), { size, heavy: size > 1.5 || (e && e.type === 'carrier') });
+    });
     on('bomb:explode', p => playAt('bombExplode', p.pos));
     on('bomb:drop', p => playAt('bombDrop', p.pos));
     on('enemy:dive', p => playAt('diveWail', p.enemy && p.enemy.pos));
@@ -400,7 +433,7 @@ export function createAudio(game, options = {}) {
     on('signal:weak', () => play('signalWeak'));
     on('signal:lost', () => play('signalLost'));
     on('battery:low', () => play('batteryLow'));
-    on('battery:critical', () => { critTimer = 3.5; play('batteryCritical'); });
+    on('battery:critical', () => { critTimer = 1; play('batteryCritical'); });
     on('wave:countdown', p => { if (p.seconds != null) tickFor(p.seconds); });
     on('wave:start', p => play(p.boss ? 'waveStartBoss' : 'waveStart'));
     on('wave:clear', () => play('waveClear'));
@@ -434,7 +467,24 @@ export function createAudio(game, options = {}) {
       else if (id === 'powerrestored') play('powerUp');
       else if (id === 'scramble') play('scramble');
       else if (id === 'nightfall') play('nightfall');
+      else if (id === 'escalation') play('missionPhase');
+      else if (id === 'bombardment' || id === 'carrier-bomb') {
+        const at = p.pos || (p.site && p.site.pos) || (p.target && p.target.pos);
+        if (at) playAt('incoming', at); else play('incoming');
+      } else if (id === 'windshift') gustBoost = 1;
+      else if (id === 'convoy-halt') play('convoyHalt');
+      else if (id === 'courier-escaped') play('enemyEscaped');
+      else if (id === 'lightning-strike' && p.pos && ctx.currentTime - lastThunderT > 1.5) playThunder(p);
     });
+    on('signal:static', p => { staticUntil = ctx.currentTime + clamp(p.duration ?? p.seconds ?? p.time ?? 1.5, 0.2, 10); });
+    on('boss:exposed', () => play('bossExposed'));
+    on('enemy:immune', p => {
+      if (ctx.currentTime - lastImmune < 0.5) return;
+      lastImmune = ctx.currentTime;
+      playAt('ramDeflect', p.enemy && p.enemy.pos || p.pos, { power: 0.6 });
+    });
+    on('player:disarmed', () => play('playerDisarmed'));
+    on('player:turtle', () => play('flipped'));
     on('player:armfail', () => play('armFail'));
     on('player:out', () => play('playerOut'));
     on('player:flipped', () => play('flipped'));
@@ -464,9 +514,17 @@ export function createAudio(game, options = {}) {
   const LAYER_GAINS = ['engGain', 'windGain', 'hissGain', 'boostGain', 'statGain', 'propGain', 'roughGain', 'washGain', 'gndGain', 'gndHissGain',
     'ambGain', 'howlGain', 'rainGain', 'rainLowGain', 'jamGain', 'humGain'];
 
+  /** Pause: layers go quiet but spool, armed state and locks are kept, so resuming does not replay arming or spool from zero. */
+  function muteLayers() {
+    for (const k of LAYER_GAINS) set(N[k].gain, 0, 0.04);
+    set(N.bedMix.gain, 0, 0.1); set(N.nHumG.gain, 0, 0.1);
+    for (const v of voices) set(v.g.gain, 0, 0.03);
+    lockStop();
+  }
+
   function silenceLayers() {
     for (const k of LAYER_GAINS) set(N[k].gain, 0, 0.04);
-    set(N.bedMix.gain, 0, 0.3);
+    set(N.bedMix.gain, 0, 0.3); set(N.nHumG.gain, 0, 0.3);
     for (const v of voices) { set(v.g.gain, 0, 0.03); v.enemy = null; }
     layersOn = false; spool = 0; wasArmed = false; locks.clear(); lockStop(); hasPrev = false;
   }
@@ -487,14 +545,17 @@ export function createAudio(game, options = {}) {
   /** Pitch and roll rates (rad/s), smoothed: flight.rates / angVel if present, else the change of flight.pitch / roll. */
   function angRates(fl, dt) {
     const av = fl.rates || fl.angVel;
-    let pr = 0, rr = 0;
-    if (av && Number.isFinite(av.x)) { pr = av.x; rr = av.z || 0; }
+    // angle mode reports rates of 0: only trust them when they carry signal (or in acro), else differentiate the attitude
+    const mag = av ? Math.abs(av.x || 0) + Math.abs(av.y || 0) + Math.abs(av.z || 0) : 0;
+    let pr = 0, rr = 0, yr = 0;
+    if (av && Number.isFinite(av.x) && (mag > 1e-3 || fl.mode === 'acro')) { pr = av.x; rr = av.z || 0; yr = av.y || 0; }
     else if (hasPrev && Number.isFinite(fl.pitch) && Number.isFinite(fl.roll) && dt > 1e-4) {
       pr = wrapA(fl.pitch - prevPitch) / dt; rr = wrapA(fl.roll - prevRoll) / dt;
+      if (Number.isFinite(fl.yaw)) yr = wrapA(fl.yaw - prevYaw) / dt;
     }
-    if (Number.isFinite(fl.pitch) && Number.isFinite(fl.roll)) { prevPitch = fl.pitch; prevRoll = fl.roll; hasPrev = true; } else hasPrev = false;
-    const k = 1 - Math.exp(-dt / 0.12);
-    ratePitch += (clamp(pr, -10, 10) - ratePitch) * k; rateRoll += (clamp(rr, -10, 10) - rateRoll) * k;
+    if (Number.isFinite(fl.pitch) && Number.isFinite(fl.roll)) { prevPitch = fl.pitch; prevRoll = fl.roll; prevYaw = Number.isFinite(fl.yaw) ? fl.yaw : prevYaw; hasPrev = true; } else hasPrev = false;
+    const k = 1 - Math.exp(-dt / 0.05);
+    ratePitch += (clamp(pr, -12, 12) - ratePitch) * k; rateRoll += (clamp(rr, -12, 12) - rateRoll) * k; rateYaw += (clamp(yr, -12, 12) - rateYaw) * k;
   }
 
   function lockStop() {
@@ -539,15 +600,28 @@ export function createAudio(game, options = {}) {
     if (spool < 0.002 && target === 0) spool = 0;
     const sCurve = spool * spool * (3 - 2 * spool);
 
+    // weather first: turbulence (gusts + speed) also shakes the motor a little
+    const wb = worldBits(pl);
+    gustBoost = Math.max(0, gustBoost - dt * 0.18);
+    const gustT = clamp(wb.gust + gustBoost * 0.7, 0, 1.3);
+    const turb = clamp(gustT * 0.6 + sp * 0.4, 0, 1);
+    huntT -= dt;
+    if (huntT <= 0) { huntT = 0.7 + Math.random() * 1.5; huntTarget = Math.random() * 2 - 1; }
+    hunt += (huntTarget - hunt) * (1 - Math.exp(-dt / 0.5));
     // pitch / timbre: a 5 inch quad. Idle about 175 Hz, hover about 330, full power about 650; strain pulls the pitch down a little
-    const rpm = sCurve * (0.08 + 0.75 * eff + 0.1 * Math.min(sp, 1) + 0.08 * boost + 0.03 * strain);
-    const f0 = (110 + rpm * 520) * (1 - 0.04 * strain);
+    const rpm = sCurve * (0.08 + 0.75 * eff + 0.1 * Math.min(sp, 1) + 0.08 * boost + 0.03 * strain + 0.03 * hunt * (0.4 + turb));
+    const bsys = game.systems && game.systems.battery;
+    const pw = clamp(bsys && Number.isFinite(bsys.power) ? bsys.power : (pl.battery ?? 1), 0, 1);
+    const f0 = (110 + rpm * 520) * (1 - 0.04 * strain) * (1 - 0.06 * (1 - pw) * (1 - pw));
+    const hf = pl.maxHull > 0 && Number.isFinite(pl.hull) ? clamp(pl.hull / pl.maxHull, 0, 1) : 1;
+    const dmg = clamp((0.4 - hf) / 0.4, 0, 1);
     for (const e of N.engOsc) set(e.o.frequency, f0 * e.ratio, 0.05);
     angRates(fl, dt);
-    const sp30 = clamp(ratePitch / 3, -1, 1) * 30, sr30 = clamp(rateRoll / 3, -1, 1) * 30;   // cents, up to 60 between rotors
+    const spc = clamp(ratePitch / 3, -1, 1) * 25, src = clamp(rateRoll / 3, -1, 1) * 25, yw = clamp(rateYaw / 3, -1, 1) * 6;   // cents: up to 50 between rotor pairs, a little for yaw
+    splitP = spc; splitR = src;
     const R = N.rotors;
-    set(R[0].o.detune, R[0].base + sp30 + sr30, 0.08); set(R[1].o.detune, R[1].base + sp30 - sr30, 0.08);
-    set(R[2].o.detune, R[2].base - sp30 + sr30, 0.08); set(R[3].o.detune, R[3].base - sp30 - sr30, 0.08);
+    set(R[0].o.detune, R[0].base + spc + src + yw, 0.05); set(R[1].o.detune, R[1].base + spc - src - yw, 0.05);
+    set(R[2].o.detune, R[2].base - spc + src - yw, 0.05); set(R[3].o.detune, R[3].base - spc - src + yw, 0.05);
     set(N.engLP.frequency, 1500 + rpm * 4500 + strain * 600, 0.08);
     set(N.engLP.Q, 0.6 + strain * 1.2, 0.1);
     set(N.whineBP.frequency, Math.min(f0 * 4, 9000), 0.05);
@@ -555,12 +629,17 @@ export function createAudio(game, options = {}) {
     set(N.engPeak.gain, ground * 6, 0.15);
     set(N.engPeak.frequency, 190 + eff * 150, 0.15);
     set(N.lfo.frequency, 5.5 + eff * 5, 0.2);
-    set(N.lfoG.gain, 0.03 + strain * 0.25, 0.1);
+    set(N.lfoG.gain, 0.03 + strain * 0.25 + turb * 0.06 + dmg * 0.1, 0.1);
     set(N.roughOsc.frequency, f0 * 1.482, 0.05);
     set(N.roughLFO.frequency, 38 + strain * 40, 0.1);
-    set(N.roughGain.gain, strain * 0.5 * sCurve, 0.12);
+    set(N.roughGain.gain, (strain * 0.5 + dmg * 0.3) * sCurve, 0.12);
+    dropT -= dt;
+    if (dropT <= 0) {
+      dropT = 3 + Math.random() * 3;
+      if (dmg > 0 && ctx.currentTime > 0) { const tn = ctx.currentTime; N.engDrop.gain.cancelScheduledValues(tn); N.engDrop.gain.setValueAtTime(0.25, tn); N.engDrop.gain.linearRampToValueAtTime(1, tn + 0.12); }
+    }
     // loudness: audible idle, fuller with thrust, a little more when close to the ground
-    const lvl = (0.10 + eff * 0.2 + 0.03 * Math.min(sp, 1)) * 1.58 * (1 + 0.25 * ground) * sCurve;
+    const lvl = (0.10 + eff * 0.2 + 0.03 * Math.min(sp, 1)) * 1.58 * (1 + 0.25 * ground) * (1 + 0.05 * hunt * (0.4 + turb)) * sCurve;
     set(N.engGain.gain, lvl * T.engine, 0.06);
     set(N.propBP.frequency, 1300 + eff * 1900, 0.1);
     set(N.propGain.gain, sCurve * (0.01 + eff * eff * 0.07) * T.engine, 0.1);
@@ -589,11 +668,21 @@ export function createAudio(game, options = {}) {
     wasBoosting = !!boost;
 
     // weather
-    const wb = worldBits(pl);
-    gustBoost = Math.max(0, gustBoost - dt * 0.18);
-    const gustT = clamp(wb.gust + gustBoost * 0.7, 0, 1.3);
     const ambLvl = Math.pow(clamp(wb.wmag / 18, 0, 1.3), 1.2) * 0.32 + gustT * 0.12 + 0.012;
-    set(N.ambGain.gain, ambLvl * T.weather, 0.35);
+    // night: a quieter wind bed and a sparse, distant, abstract layer
+    const wld = game.world, wid = wld && wld.weather && wld.weather.id, mood = wld && wld.sky && wld.sky.mood && wld.sky.mood.night;
+    const nT = Math.max(wid === 'night' || wid === 'stormnight' ? 1 : 0, Number.isFinite(mood) ? clamp(mood, 0, 1) : 0);
+    nightF += (nT - nightF) * (1 - Math.exp(-dt / 2));
+    set(N.ambGain.gain, ambLvl * (1 - 0.35 * nightF) * T.weather, 0.35);
+    if (N.ambPan && wb.wmag > 0.5) { listener(); _v.copy(_wv).applyQuaternion(_q); set(N.ambPan.pan, clamp(_v.x / (wb.wmag + 1e-3) * 0.7, -0.7, 0.7) * clamp(wb.wmag / 6, 0, 1), 0.4); }
+    set(N.nHumG.gain, nightF * 0.02 * T.weather, 1);
+    if (nightF > 0.3 && dt < 0.1) {
+      const calm = 1 - clamp(wb.rain + wb.wmag / 20, 0, 1);
+      cricketT -= dt; owlT -= dt; barkT -= dt;
+      if (cricketT <= 0) { cricketT = 0.25 + Math.random() * 0.9; if (calm > 0.35) playFar('cricket', 0.3 + 0.4 * Math.random() * calm, Math.random() * 2 - 1, { seed: Math.random() * 100 }); }
+      if (owlT <= 0) { owlT = 25 + Math.random() * 30; if (calm > 0.2) playFar('owlCall', 0.5, Math.random() * 1.4 - 0.7); }
+      if (barkT <= 0) { barkT = 40 + Math.random() * 50; if (calm > 0.2) playFar('farBark', 0.45, Math.random() * 1.4 - 0.7); }
+    }
     set(N.ambLP.frequency, 170 + wb.wmag * 32 + gustT * 260, 0.4);
     set(N.howlGain.gain, (sstep(7, 24, wb.wmag) * 0.05 + gustT * 0.035) * T.weather, 0.5);
     set(N.howlBP.frequency, 430 + wb.wmag * 14, 0.5);
@@ -621,10 +710,11 @@ export function createAudio(game, options = {}) {
     // radio static (weak link) and jamming
     const sig = clamp(pl.signal ?? 1, 0, 1);
     const jam = clamp(game.systems && game.systems.signal && game.systems.signal.jammed || 0, 0, 1);
-    const lvlS = Math.max(Math.pow(clamp((0.6 - sig) / 0.6, 0, 1), 1.5), jam * 0.7);
+    const stOn = ctx.currentTime < staticUntil;
+    const lvlS = Math.max(Math.pow(clamp((0.6 - sig) / 0.6, 0, 1), 1.5), jam * 0.7, stOn ? 0.7 : 0);
     set(N.statGain.gain, lvlS * 0.18, 0.05);
-    const sev = Math.max(clamp((0.5 - sig) / 0.5, 0, 1), jam);
-    if (sig < 0.5 || jam > 0.15) {
+    const sev = Math.max(clamp((0.5 - sig) / 0.5, 0, 1), jam, stOn ? 0.8 : 0);
+    if (sig < 0.5 || jam > 0.15 || stOn) {
       crackleIn -= dt;
       if (crackleIn <= 0) {
         crackleIn = (0.04 + Math.random() * 0.35) / (1 + sev * 6);
@@ -648,7 +738,7 @@ export function createAudio(game, options = {}) {
     // battery critical repeat
     if ((pl.battery ?? 1) < 0.1 && state !== 'landed') {
       critTimer -= dt;
-      if (critTimer <= 0) { critTimer = 3.5; play('batteryCritical'); }
+      if (critTimer <= 0) { critTimer = 1; play('batteryCritical'); }
     } else critTimer = 0.4;
 
     // recharge hum while sitting on a pad
@@ -672,8 +762,8 @@ export function createAudio(game, options = {}) {
         const rate = 3 + Math.min(lockTime, 5) * 2.2, per = 1 / rate, tp = lockNext, hi = lockIdx % 2 === 0;
         N.lockOsc.frequency.setValueAtTime(hi ? 1480 : 1250, tp); N.lockOsc2.frequency.setValueAtTime(hi ? 2960 : 2500, tp);
         const gp = N.lockGain.gain;
-        gp.setValueAtTime(0, tp); gp.linearRampToValueAtTime(0.1, tp + 0.006);
-        gp.setValueAtTime(0.1, tp + per * 0.55); gp.linearRampToValueAtTime(0, tp + per * 0.55 + 0.006);
+        gp.setValueAtTime(0, tp); gp.linearRampToValueAtTime(0.2, tp + 0.006);
+        gp.setValueAtTime(0.2, tp + per * 0.55); gp.linearRampToValueAtTime(0, tp + per * 0.55 + 0.006);
         lockNext += per; lockIdx++;
       }
     } else lockStop();
@@ -694,7 +784,8 @@ export function createAudio(game, options = {}) {
     // ducking: radio and big explosions pull the layers down, the radio also eases the one-shots
     const now = ctx.currentTime;
     const radioOn = now < radioUntil, bigOn = bigActive(now);
-    const duck = Math.min(radioOn ? 0.55 : 1, bigOn ? 0.5 : 1);
+    const alarmOn = alarmActive(now) || locks.size > 0;   // beds step back for every alarm so it is never masked
+    const duck = Math.min(radioOn ? 0.55 : 1, bigOn ? 0.5 : 1, alarmOn ? 0.6 : 1);
     set(N.layerDuck.gain, duck, duck < 1 ? 0.03 : 0.35);
     set(N.sfxDuck.gain, radioOn ? 0.7 : 1, radioOn ? 0.03 : 0.3);
     return jamDip;
@@ -731,6 +822,7 @@ export function createAudio(game, options = {}) {
       if (has) continue;
       for (const v of voices) if (!v.enemy) { v.enemy = near[i]; cache.delete(v.a.frequency); cache.delete(v.fmD.gain); break; }
     }
+    nearest = 1e9;
     for (const v of voices) {
       const e = v.enemy;
       if (!e) { set(v.g.gain, 0, 0.06); continue; }
@@ -757,24 +849,31 @@ export function createAudio(game, options = {}) {
       set(v.fmD.gain, f * R.fm[1], 0.2);
       set(v.amD.gain, R.am[1] * 0.5, 0.2); set(v.amG.gain, 1 - R.am[1] * 0.5, 0.2);
       if (v.pan) set(v.pan.pan, sp.pan, 0.06);
-      set(v.g.gain, 0.25 * R.lvl * Math.pow(1 / (1 + sp.dist / 22), 1.4), 0.08);
+      const floor = (e.type === 'hunter' || e.type === 'kamikaze' || e.type === 'heavy') && sp.dist < 60 ? 1.5 : 1;
+      if (sp.dist < nearest) nearest = sp.dist;
+      set(v.g.gain, 0.38 * R.lvl * floor * Math.pow(1 / (1 + sp.dist / 35), 1.2), 0.08);
     }
   }
+
+  function postPresence() { set(N.engDip.gain, nearest < 40 ? -4 : 0, 0.3); }
 
   function update(dt) {
     if (!built) return;
     try {
       applyMaster();
-      set(N.sfx.gain, T.sfx, 0.05); set(N.alarm.gain, T.alarms, 0.05); set(N.static.gain, T.static, 0.05); set(N.radio.gain, T.radio, 0.05);
+      const paused = game.state === 'paused';
+      set(N.sfx.gain, T.sfx, 0.05); set(N.alarm.gain, T.alarms, 0.05); set(N.static.gain, T.static, 0.05);
+      set(N.radio.gain, paused ? 0 : T.radio, 0.03); set(N.thunderG.gain, paused ? 0 : 1, 0.03);
       if (!offline && ctx.state !== 'running') return;
-      if (game.state !== 'playing') { if (layersOn) silenceLayers(); return; }
+      if (game.state !== 'playing') { if (paused) { muteLayers(); wasPaused = true; } else if (layersOn) silenceLayers(); return; }
+      if (wasPaused) { wasPaused = false; fastUntil = ctx.currentTime + 0.4; }   // snap back quickly after a pause
       layersOn = true;
       const hit = game.time && game.time.scale < 0.98;
       const pl = game.player;
       const dip = updatePlayerLayers(dt || 0.016, pl);
       set(N.duckG.gain, (hit ? 0.45 : 1) * (dip || 1), hit || dip < 1 ? 0.01 : 0.12);
       set(N.duckF.frequency, hit ? 800 : (game.systems && game.systems.signal && game.systems.signal.jammed > 0.3 ? 9000 - game.systems.signal.jammed * 5000 : 20000), hit ? 0.01 : 0.1);
-      updatePresence(pl);
+      updatePresence(pl); postPresence();
       const w = game.systems && game.systems.waves;
       if (w && w.state === 'countdown' && typeof w.countdown === 'number') tickFor(w.countdown);
     } catch (e) { if (options.onError) options.onError(e); /* audio must never break the frame */ }
@@ -810,7 +909,7 @@ export function createAudio(game, options = {}) {
     /** Radio line as if from mission:comms (audition page) */
     radio(p) { playRadio(p || {}); },
     dispose() { unsub.forEach(f => f && f()); unsub.length = 0; try { ctx && !offline && ctx.close(); } catch (e) { /* ignore */ } built = false; },
-    stats() { return { spool, shots: live.length, locks: locks.size }; },
+    stats() { return { spool, shots: live.length, locks: locks.size, splitPitch: splitP, splitRoll: splitR, hunt, played }; },
     get muted() { return muted; },
     get volume() { return userVol; },
     get ctx() { return ctx; },

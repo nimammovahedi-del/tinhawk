@@ -17,6 +17,7 @@
 <!--
   HUD + menu sandbox. Query options:
     theme=A|B|C|D
+    aim=1 (aim point), tele=dive|bombrun|split, limit=<s> (TIME LEFT), scale=<hudScale>, nolock=1 (CLICK TO CAPTURE MOUSE)
     state=flying (default) | ready | armed | landed | flipped | selecting | launching | dead
           | title | missions | briefing | pause | debrief | debrieffail | debriefcc | gameover | settings
     mission=0          endless mock (waves) instead of the campaign mock (objectives, markers, timer, radio)
@@ -70,7 +71,7 @@ const world = {
 
 const startPad = pads[0];
 const pos = ground ? new THREE.Vector3(startPad.pos.x, startPad.pos.y + 0.4, startPad.pos.z) : new THREE.Vector3(-120, 95, 160);
-const flight = { throttle: 0.64, thrust: 0.6, pitch: 0, roll: 0, yaw: 0, mode: flag('acro') ? 'acro' : 'angle', armed: STATE !== 'ready', grounded: ground, gLoad: 1.6, airspeed: 30, forward: new THREE.Vector3(0, 0, -1) };
+const flight = { throttle: 0.64, thrust: 0.6, pitch: 0, roll: 0, yaw: 0, mode: flag('acro') ? 'acro' : 'angle', armed: STATE !== 'ready', grounded: ground, gLoad: 1.6, airspeed: 30, forward: new THREE.Vector3(0, 0, -1), aimYaw: q.get('aim') ? -0.12 : 0, aimPitch: q.get('aim') ? 0.06 : 0 };
 const player = {
   pos, vel: ground ? new THREE.Vector3() : new THREE.Vector3(2, 0, -34), flight,
   state: ground ? (STATE === 'landed' ? 'landed' : STATE === 'flipped' ? 'flipped' : 'ready') : ['selecting', 'launching', 'dead'].includes(STATE) ? STATE : 'flying',
@@ -97,6 +98,7 @@ const mission = {
   ] : [],
   markers: [],
   timer: CAMPAIGN ? { label: 'Convoy ETA', seconds: 151, warn: 30 } : null,
+  limit: q.get('limit') ? 312 + Number(q.get('limit')) : undefined,   // ?limit=15 -> TIME LEFT 0:15
   comms: [], intensity: 0.5,
 };
 if (CAMPAIGN) {
@@ -118,7 +120,7 @@ const game = {
   theme: THEMES[THEME] || THEMES.B, settings,
   world, player, mission,
   campaign: { list: () => campaignData, isUnlocked: id => !!campaignData.find(m => m.id === id)?.unlocked, next: id => { const i = MISSIONS.findIndex(m => m.id === id); return MISSIONS[i + 1]?.id || null; } },
-  input: { controls: { device: q.get('device') || 'keyboard' } },
+  input: { controls: { device: q.get('device') || 'keyboard' }, hasPointerLock: !q.get('nolock') },
   enemies: { list: [] },
   combat: { lock: null, ramMinSpeed: 20 },
   systems: {
@@ -137,7 +139,7 @@ const DEFS = {
   scout: { hp: 1, r: 1.2, label: 'SCT', threat: 1 }, kamikaze: { hp: 1, r: 1.6, label: 'KMK', threat: 3 }, bomber: { hp: 2, r: 3, label: 'BMB', threat: 3 },
   splitter: { hp: 2, r: 3, label: 'SPL', threat: 2 }, swarmlet: { hp: 1, r: 0.8, label: 'SWM', threat: 1 }, carrier: { hp: 4, r: 14, label: 'BOSS', threat: 3 }, carrierPod: { hp: 2, r: 4, label: 'POD', threat: 2 },
   jammer: { hp: 2, r: 2, label: 'JAM', threat: 2, jam: { radius: 260, strength: 0.8 } }, hunter: { hp: 1, r: 1.4, label: 'HNT', threat: 3 },
-  courier: { hp: 1, r: 1.3, label: 'CUR', threat: 2 }, heavy: { hp: 3, r: 3.2, label: 'HVY', threat: 3, armorSpeed: 42 },
+  courier: { hp: 1, r: 1.3, label: 'CUR', threat: 2 }, heavy: { hp: 3, r: 3.2, label: 'HVY', threat: 3, armorSpeed: 42, armorCone: 0.87, weakSpot: 0.65 },
 };
 let nid = 1;
 function mk(type, extra = {}) {
@@ -190,6 +192,8 @@ function stepWorld(dt) {
   player.boost = 0.4 + 0.3 * Math.sin(T * 0.5);
   game.systems.score.comboTimer = 1 - ((T % 4) / 4);
   if (mission.timer) mission.timer.seconds = Math.max(0, 151 - T);
+  if (q.get('limit')) mission.time = 312 + T;
+  if (q.get('scale')) game.settings.hudScale = Number(q.get('scale'));
   if (!CAMPAIGN) game.systems.waves.remaining = Math.max(1, 11 - Math.floor(T / 3));
 }
 
@@ -219,6 +223,7 @@ const script = [ // [time, fn]
   [1.5, () => CAMPAIGN && E.emit('mission:objective', { objective: mission.objectives[3] })],
   [1.0, () => LOCKON && hunter && E.emit('enemy:lockon', { enemy: hunter })],
   [1.7, () => DEFLECT && E.emit('ram:deflect', { enemy: lockE, speed: 31, need: 42, weak: 31.5 })],
+  [1.4, () => q.get('tele') && lockE && E.emit('enemy:telegraph', { id: lockE.id, type: q.get('tele'), enemy: lockE, time: 3 })],
   [1.0, () => STATE === 'landed' && E.emit('player:landed', { pad: startPad, speed: 1.2, quality: 0.9 })],
   [1.75, () => !CAMPAIGN && hud.toast('Kessler substation destroyed', 'bad')],
 ];
@@ -232,7 +237,7 @@ if (STATE === 'selecting' || STATE === 'dead') E.emit('player:destroyed', { caus
 for (let i = 0; i < 120; i++) { stepWorld(1 / 60); runScript(); hud.update(1 / 60); }
 
 const result = (success) => ({
-  missionId: 'm3', success, reason: success ? null : 'convoy', reasonText: success ? 'Mission complete.' : 'Mission failed.', score: success ? 14820 : 6210, medal: success ? 'silver' : null, time: success ? 512 : 388,
+  missionId: 'm3', success, reason: success ? null : 'convoy', reasonText: success ? 'Mission complete.' : 'Mission failed.', tip: success ? null : 'Stay within 150 m of the lead truck: it only rolls with you close.', missed: success ? [{ part: 'time', have: 512, need: 420, tip: 'skip the second lap' }, { part: 'sites', have: 0.64, need: 0.8 }] : null, assist: !success, score: success ? 14820 : 6210, medal: success ? 'silver' : null, time: success ? 512 : 388,
   integrity: { convoy: success ? 0.82 : 0, bridge: 0.64, village: 0.95 },
   objectives: mission.objectives.map(o => ({ ...o, state: success ? (o.state === 'failed' ? 'failed' : 'done') : o.id === 'escort' ? 'failed' : o.state })),
   stats: { byType: { scout: 12, kamikaze: 4, bomber: 3, hunter: 2, heavy: 1, swarmlet: 9 }, rams: 31, boostedRams: 9, lostDrones: success ? 1 : 3, time: 512,

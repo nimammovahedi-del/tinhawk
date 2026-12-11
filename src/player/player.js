@@ -79,15 +79,37 @@ export function createPlayer(game, flight) {
     onPad: null, padIndex: -1, pitMult: 1, pitting: false,
     landedT: 0, flippedT: 0, turtleT: 0, lastLanding: null,
     touch: null,             // { sink, speed, tilt } of the first contact of a touchdown
+    layoutNote: '',          // non-empty when a camera choice brings its own control layout (HUD shows it)
   };
   const emit = (n, p) => game.events.emit(n, p);
   let softCd = 0, pitTick = 0, onRail = false;
+  // the top of whatever a drone at height refY would hit at x, z: terrain, obstacles (not ones it passes
+  // under, like a bridge deck above it) and buildings. Used by the flight model's climb-out and its
+  // terrain-ahead altitude floor.
+  const _gq = [];
+  flight.groundTop = (x, z, refY) => {
+    const w = game.world;
+    let h = (w.surfaceAt || w.heightAt)(x, z);
+    const ob = w.obstacles;
+    if (ob?.query) {
+      const l = ob.query(x, z, 10, _gq);
+      for (let i = 0; i < l.length; i++) { const o = l[i]; if (o.y1 > h && o.y0 < refY + 2) h = o.y1; }
+    }
+    const tg = w.targets;
+    if (tg) for (let i = 0; i < tg.length; i++) {
+      const t = tg[i];
+      if (!t.alive || t.kind === 'bridge' || t.site === 'bridge') continue;
+      const dx = x - t.pos.x, dz = z - t.pos.z, r = (t.radius || 0) + 10;
+      if (dx * dx + dz * dz < r * r) { const top = t.pos.y + (t.height || 0); if (top > h) h = top; }
+    }
+    return h;
+  };
 
   // airframes: Infinity unless the mission director sets them (after game:start, before beginRun)
   game.events.on('game:start', () => { player.airframes = Infinity; player.out = false; });
 
   // ------------------------------------------------------------------ settings
-  let sMode, sRigid, sRates, sUptilt, sSig, sFov;
+  let sMode, sRigid, sRates, sUptilt, sSig, sFov, sPadMap;
   function syncSettings() {
     const s = game.settings;
     if (!s) return;
@@ -101,7 +123,9 @@ export function createPlayer(game, flight) {
     flight.acroMouseRoll = !!s.acroMouseRoll;
     if (s.uptilt !== sUptilt) { sUptilt = s.uptilt; flight.camTiltDeg = typeof s.uptilt === 'number' ? s.uptilt : null; }
     const sig = `${s.flightMode}|${s.rigidCam}|${s.sensitivity}|${s.invertY}|${s.expo}|${s.throttleMode}`;
-    if (sig !== sSig) { sSig = sig; game.input?.setOptions?.(s); }
+    if (sig !== sSig || s.padMap !== sPadMap) { sSig = sig; sPadMap = s.padMap; game.input?.setOptions?.(s); }
+    // the rigid camera is a camera choice; in angle mode it flies on the stick (rate) layout: say so
+    player.layoutNote = flight.mode === 'angle' && flight.rigid ? 'RIGID CAMERA: STICK CONTROLS (W/S THROTTLE, A/D ROLL, ARROWS PITCH + YAW)' : '';
     // mouse sensitivity follows the field of view (it widens with speed)
     const fov = game.camera?.fov;
     if (typeof fov === 'number' && fov !== sFov) { sFov = fov; game.input?.setFov?.(fov); }
@@ -210,7 +234,7 @@ export function createPlayer(game, flight) {
 
   // ------------------------------------------------------------------ helpers
   function throttleUp(c) {
-    if (flight.mode === 'angle' && !flight.rigid) return (c.forward || 0) > 0.2 || !!c.boost;
+    if (flight.mode === 'angle' && !flight.rigid) return !!c.boost;       // W does not lift off (Space does)
     const t = typeof c.throttle === 'number' && c.throttle >= 0 ? c.throttle : flight.collective;
     return t > T.armMaxThrottle;
   }
@@ -237,8 +261,8 @@ export function createPlayer(game, flight) {
     player.touch = null; player.pitting = false;
     if (fromPad) {
       player.state = 'launching'; player.launchT = T.launchTime;
-      // a newcomer holding W climbs out: the altitude hold aims for pad height + launchHold
-      flight.holdAltitude?.(fromPad.pos.y + T.padTop + FLIGHT.launchHold, FLIGHT.launchClimb);
+      // climb-out: the altitude hold takes it clear of the pad, the terrain and the buildings ahead
+      if (flight.startClimbOut) { _p.copy(fromPad.pos); _p.y += T.padTop; flight.startClimbOut(_p); }
     } else player.state = 'flying';
     player.onPad = null;
     emit('player:takeoff', { pad: fromPad });
@@ -248,7 +272,8 @@ export function createPlayer(game, flight) {
     const t = player.touch || { sink: 0, speed: 0, tilt: 0 };
     const pad = padAt(flight.pos);
     const butter = t.sink < T.butterSink && t.speed < T.butterSpeed && t.tilt < T.butterTiltDeg * DEG;
-    const quality = clamp01(1 - t.sink / T.bounceSink) * clamp01(1 - t.speed / (T.tipSpeed * 1.5)) * clamp01(1 - t.tilt / (T.tipTiltDeg * DEG));
+    // gentle on small errors, harsh on big ones: a feathered C landing with small corrections scores 0.8+
+    const quality = clamp01(1 - (t.sink / T.bounceSink) ** 1.5) * clamp01(1 - (t.speed / (T.tipSpeed * 1.5)) ** 2) * clamp01(1 - (t.tilt / (T.tipTiltDeg * DEG)) ** 2);
     player.state = 'landed'; player.onPad = pad; player.landedT = 0;
     player.pitMult = butter ? T.butterPit : 1;
     player.lastLanding = { sink: t.sink, speed: t.speed, quality, butter, pad };

@@ -49,7 +49,10 @@ const CSS = `
 
 export function createDebugPanel(game) {
   const hasDom = typeof document !== 'undefined';
-  const store = hasDom ? loadStore() : {};
+  // The tuning panel is a development tool: without ?dev=1 it stays closed and stored tuning is ignored,
+  // so a player can never break the game with a stray value.
+  const dev = !!game.dev;
+  const store = hasDom && dev ? loadStore() : {};
   const defaults = {};          // section -> { key: default value } captured when first seen
   const rows = {};              // section -> { key: { range, box, check, row } }
   const extra = {};             // setReadout values
@@ -61,7 +64,7 @@ export function createDebugPanel(game) {
     visible: false,
     get el() { return el; },
     toggle(force) {
-      panel.visible = typeof force === 'boolean' ? force : !panel.visible;
+      panel.visible = dev && (typeof force === 'boolean' ? force : !panel.visible);
       if (!el) return panel.visible;
       el.style.display = panel.visible ? '' : 'none';
       if (!panel.visible) setInputSuppressed(SUPPRESS_ID, false);
@@ -177,7 +180,10 @@ export function createDebugPanel(game) {
         box.addEventListener('change', () => {
           const x = Number(box.value);
           if (!Number.isFinite(x)) { box.value = fmt(TUNING[s][k], m.step); return; }
-          range.value = x; setValue(s, k, x);   // the box may go outside the slider range on purpose
+          // the box may go a little outside the slider range on purpose, but never to a value that cannot work
+          const lo = Number(m.min), hi = Number(m.max), span = Math.max(1e-9, hi - lo);
+          const y = Number.isFinite(lo) && Number.isFinite(hi) ? Math.min(hi + span, Math.max(lo > 0 ? lo * 0.25 : lo - span, x)) : x;
+          box.value = fmt(y, m.step); range.value = y; setValue(s, k, y);
         });
         row.appendChild(range); row.appendChild(box);
         r.range = range; r.box = box; r.step = m.step;

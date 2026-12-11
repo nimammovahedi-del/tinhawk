@@ -91,10 +91,15 @@ test('damage: multi-hp enemies survive one hit; returns true on death', () => {
   assert.equal(events(game, 'enemy:killed').length, 1);
 });
 
-test('splitter bursts into 4 on a ram kill, not on despawn', () => {
+test('splitter: a ram kill spawns nothing; its own split bursts into 4; despawn spawns nothing', () => {
   const { E, game } = makeSim();
+  const r = E.spawn('splitter', new THREE.Vector3(700, 150, 300));
+  E.damage(r, 2, 'ram');
+  assert.equal(r.alive, false);
+  assert.equal(events(game, 'enemy:split').length, 0, 'killed early: nothing');
+  assert.equal(E.aliveCount, 0);
   const s = E.spawn('splitter', new THREE.Vector3(700, 150, 100));
-  E.damage(s, 2, 'ram');
+  E.kill(s, 'split');
   const sp = events(game, 'enemy:split');
   assert.equal(sp.length, 1);
   assert.equal(sp[0].enemy, s);
@@ -307,4 +312,57 @@ test('long mixed simulation with every type, squads, routes and a flying player:
   // only hunters on a run, kamikazes on a dive or heavies ramming may meet the ground
   const crashes = events(game, 'enemy:killed').filter(k => k.cause === 'crash' && !['kamikaze', 'hunter', 'heavy'].includes(k.enemy.type));
   assert.equal(crashes.length, 0, crashes.map(c => c.enemy.type).join());
+});
+
+// ------------------------------------------------------------------ player reference vs the real flight model
+import { addRealWorld } from './helpers.js';
+import { createFlight } from '../../src/player/flight.js';
+import { createPlayer } from '../../src/player/player.js';
+import { createBattery } from '../../src/systems/battery.js';
+import { surfaceAt as _surfaceAt } from '../../src/world/terrain.js';
+import { playerRef } from '../../src/enemies/ai.js';
+
+/** Measure level cruise, boost top speed and sustained turn accel of the real angle-mode flight model. */
+export function measurePlayer() {
+  const DT = 1 / 90;
+  const make = (speed) => {
+    const game = makeTestGame();
+    addRealWorld(game);
+    game.settings = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: false, assist: 1, rates: 1, uptilt: 25, expo: 0.3 };
+    const flight = createFlight({ heightAt: _surfaceAt });
+    const player = createPlayer(game, flight);
+    game.player = player;
+    game.systems.battery = createBattery(game);
+    const pos = new THREE.Vector3(0, 250, 300);
+    flight.reset({ pos, yaw: 0, vel: new THREE.Vector3(0, 0, -speed) });
+    player.prevPos.copy(flight.pos); player.alive = true; player.state = 'flying'; player.hull = 100; player.signal = 1;
+    const step = c => { game.time.dt = DT; game.time.now += DT; player.update(DT, c); game.systems.battery.update?.(DT); };
+    return { game, flight, player, step };
+  };
+  // level cruise: full forward until steady
+  const a = make(0);
+  for (let t = 0; t < 6; t += DT) a.step({ forward: 1 });
+  const cruise = Math.hypot(a.player.vel.x, a.player.vel.z);
+  // boost top speed: the highest steady speed while the boost lasts
+  let boost = 0;
+  for (let t = 0; t < 4.5; t += DT) { a.step({ forward: 1, boost: true }); boost = Math.max(boost, Math.hypot(a.player.vel.x, a.player.vel.z)); }
+  // sustained turn at cruise: a full-rate 180 degree turn, accel = mean speed x turn rate
+  const b = make(40);
+  for (let t = 0; t < 4; t += DT) b.step({ forward: 1 });
+  let prev = Math.atan2(b.player.vel.x, b.player.vel.z), turned = 0, tt = 0, vs = 0, n = 0;
+  for (; tt < 10 && Math.abs(turned) < Math.PI; tt += DT) {
+    b.step({ forward: 1, lookYaw: -6 * DT });
+    const h = Math.atan2(b.player.vel.x, b.player.vel.z);
+    let d = h - prev; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+    turned += d; prev = h; vs += Math.hypot(b.player.vel.x, b.player.vel.z); n++;
+  }
+  const lat = (vs / n) * (Math.abs(turned) / tt);
+  return { cruise, boost, lat };
+}
+
+test('playerRef matches the real flight model (level cruise, boost, sustained turn accel) within 4%', () => {
+  const m = measurePlayer(), R = playerRef();
+  const msg = `measured cruise ${m.cruise.toFixed(1)} boost ${m.boost.toFixed(1)} lat ${m.lat.toFixed(1)} | playerRef ${JSON.stringify(R)}`;
+  console.log(msg);
+  for (const k of ['cruise', 'boost', 'lat']) assert.ok(Math.abs(R[k] - m[k]) <= m[k] * 0.04, `${k}: ${msg}`);
 });

@@ -384,11 +384,91 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
   for (const b of plan.veg.bushes) disc(b[0], b[2], 1.2 * b[3]);
   shadowOff();
 
+  // ---------- village road furniture: drain covers and worn patches at the kerbs ----------
+  if (!theme.toon) {
+    const V = plan.village;
+    for (const r of plan.roads) {
+      if (r.kind !== 'main' && r.kind !== 'lane') continue;
+      for (let i = 2; i < r.pts.length - 1; i += 3) {
+        const a = r.pts[i - 1], b = r.pts[i]; if (Math.hypot(b[0] - V.x, b[1] - V.z) > V.radius + 10) continue;
+        const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, side = (i % 2) ? 1 : -1, o = r.width / 2 - 0.45;
+        const x = b[0] - dz / l * o * side, z = b[1] + dx / l * o * side;
+        rotRect(x, z, Math.atan2(-dz, dx), () => { ctx.fillStyle = 'rgba(24,24,26,0.85)'; ctx.fillRect(-0.35, -0.25, 0.7, 0.5); ctx.strokeStyle = 'rgba(120,120,118,0.6)'; ctx.lineWidth = 0.06; ctx.strokeRect(-0.35, -0.25, 0.7, 0.5); });
+        if (rng() < 0.4) { ctx.fillStyle = `rgba(0,0,0,${0.05 + rng() * 0.06})`; ctx.beginPath(); ctx.ellipse(b[0] + (rng() - 0.5) * r.width * 0.6, b[1] + (rng() - 0.5) * r.width * 0.6, 0.8 + rng() * 1.6, 0.5 + rng(), rng() * 3, 0, 6.2832); ctx.fill(); }
+      }
+    }
+  }
+
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.premultiplyAlpha = true;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping; tex.anisotropy = maxAniso;
   tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  tex.userData.classMap = theme.flat || theme.toon ? null : paintClassMap(plan, targets, pads, 2048, maxAniso);
+  return tex;
+}
+
+/**
+ * Ground class map for the close-range terrain detail and the near-field clutter (same extent as the
+ * painted map). Channels: R road surface (1 asphalt, 0.78 concrete), G loose surface (1 village
+ * cobbles, 0.78 gravel lanes and yards, 0.51 dirt tracks), B fields: 0.25 / 0.44 bare soil with
+ * furrows along field u / v, 0.69 / 0.94 crop rows along field u / v. Black is grass. Opaque.
+ */
+export function paintClassMap(plan, targets, pads, S = 2048, maxAniso = 8) {
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = S;
+  const ctx = canvas.getContext('2d'), k = S / (2 * MACRO_EXT), world = () => ctx.setTransform(k, 0, 0, k, S / 2, S / 2);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
+  // fields
+  world(); ctx.transform(FIELD.c, FIELD.s, -FIELD.s, FIELD.c, 0, 0);
+  const code = (type, dir) => type === CROP.GREEN ? (dir ? 240 : 176) : (type === CROP.PLOWED || type === CROP.DARK || type === CROP.STUBBLE) ? (dir ? 112 : 64) : 0;
+  const parcel = (u0, v0, u1, v1, type, dir) => { const c = code(type, dir); if (!c) return; ctx.fillStyle = `rgb(0,0,${c})`; ctx.fillRect(u0, v0, u1 - u0, v1 - v0); };
+  const span = Math.ceil((MACRO_EXT * 1.45) / FIELD.V), m = FIELD.margin;
+  for (let iu = -span; iu <= span; iu++) for (let iv = -span; iv <= span; iv++) {
+    const u0 = iu * FIELD.U, v0 = iv * FIELD.V, cx = fieldX(u0 + FIELD.U / 2, v0 + FIELD.V / 2), cz = fieldZ(u0 + FIELD.U / 2, v0 + FIELD.V / 2);
+    if (Math.abs(cx) > MACRO_EXT + 90 || Math.abs(cz) > MACRO_EXT + 90) continue;
+    const cell = fieldCell(iu, iv), U0 = u0 + m, V0 = v0 + m, U1 = u0 + FIELD.U - m, V1 = v0 + FIELD.V - m;
+    if (cell.type === CROP.WOOD || cell.split === 0) parcel(U0, V0, U1, V1, cell.type, cell.dir);
+    else if (cell.split === 1) { const mid = u0 + FIELD.U * (0.4 + hash2(iu + 5, iv) * 0.2); parcel(U0, V0, mid - 0.6, V1, cell.type, cell.dir); parcel(mid + 0.6, V0, U1, V1, cell.type2, 1 - cell.dir); }
+    else { const a = v0 + FIELD.V / 3, b = v0 + FIELD.V * 2 / 3; parcel(U0, V0, U1, a - 0.5, cell.type, 0); parcel(U0, a + 0.5, U1, b - 0.5, cell.type2, 0); parcel(U0, b + 0.5, U1, V1, (cell.type2 + 2) % 5, 0); }
+  }
+  { // fields only where the valley floor is cultivated
+    const M = 360, mc = document.createElement('canvas'); mc.width = mc.height = M;
+    const mx = mc.getContext('2d'), img = mx.createImageData(M, M);
+    for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) img.data[(j * M + i) * 4 + 3] = plan.fieldness((i + 0.5) / M * 2 * MACRO_EXT - MACRO_EXT, (j + 0.5) / M * 2 * MACRO_EXT - MACRO_EXT) > 0.5 ? 255 : 0;
+    mx.putImageData(img, 0, 0);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'destination-in'; ctx.imageSmoothingEnabled = false; ctx.drawImage(mc, 0, 0, S, S);
+    ctx.globalCompositeOperation = 'destination-over'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S); ctx.globalCompositeOperation = 'source-over';
+  }
+  world();
+  const rr = (x, y, w, h) => ctx.fillRect(x, y, w, h);
+  // yards, steadings, village square, apron, pads, forward sites
+  ctx.fillStyle = 'rgb(0,200,0)';
+  for (const y of plan.yards) { ctx.save(); ctx.translate(y.x, y.z); ctx.rotate(-y.rot); if (y.kind === 2) rr(-y.hw, -y.hd, y.hw * 2, y.hd * 2); ctx.restore(); }
+  for (const s of plan.steads) { ctx.save(); ctx.translate(s.x, s.z); ctx.rotate(FIELD.angle); rr(-s.half[0] * 0.72, -s.half[1] * 0.62, s.half[0] * 1.44, s.half[1] * 1.24); ctx.restore(); }
+  if (plan.sites?.post) { ctx.beginPath(); ctx.ellipse(plan.sites.post.x, plan.sites.post.z, 30, 27, 0.3, 0, 6.2832); ctx.fill(); }
+  if (plan.sites?.lakeside) { ctx.beginPath(); ctx.ellipse(plan.sites.lakeside.x - 12, plan.sites.lakeside.z, 34, 30, 0, 0, 6.2832); ctx.fill(); }
+  const ch = targets.find(t => t.kind === 'church');
+  ctx.fillStyle = 'rgb(0,255,0)';
+  if (ch) { ctx.save(); ctx.translate(ch.pos.x, ch.pos.z); ctx.rotate(-(ch.dims.rotY || 0)); rr(-13, -24, 26, 46); ctx.restore(); }
+  ctx.fillStyle = 'rgb(200,0,0)';
+  { const P = plan.plant, A = plan.APRON; ctx.save(); ctx.translate(P.x, P.z); ctx.rotate(-P.rot); rr(A.x0, A.z0, A.x1 - A.x0, A.z1 - A.z0); ctx.restore();
+    const cp = plan.carPark.corners; ctx.fillStyle = 'rgb(255,0,0)'; ctx.beginPath(); cp.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill(); }
+  ctx.fillStyle = 'rgb(200,0,0)'; for (const p of pads) { ctx.beginPath(); ctx.arc(p.x, p.z, 15, 0, 6.2832); ctx.fill(); }
+  // roads (bridge spans are not on the ground)
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  const V = plan.village;
+  const stroke = (r, style, w) => { const skip = r.onBridge; ctx.beginPath(); let pen = false; for (let i = 0; i < r.pts.length; i++) { if (skip && skip[i]) { pen = false; continue; } if (pen) ctx.lineTo(r.pts[i][0], r.pts[i][1]); else { ctx.moveTo(r.pts[i][0], r.pts[i][1]); pen = true; } } ctx.strokeStyle = style; ctx.lineWidth = w; ctx.stroke(); };
+  for (const r of plan.roads) if (r.kind === 'track') stroke(r, 'rgb(0,130,0)', r.width);
+  for (const r of plan.roads) if (r.kind === 'lane') stroke(r, 'rgb(0,200,0)', r.width);
+  ctx.save(); ctx.beginPath(); ctx.ellipse(V.x, V.z, (V.radius + 15) * 1.12, (V.radius + 15) * 0.86, 0, 0, 6.2832); ctx.clip();
+  for (const r of plan.roads) if (r.kind === 'lane') stroke(r, 'rgb(0,255,0)', r.width);
+  ctx.restore();
+  for (const r of plan.roads) if (r.kind === 'main' || r.kind === 'service') stroke(r, 'rgb(255,0,0)', r.width);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace; tex.flipY = false; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.anisotropy = maxAniso;
   tex.needsUpdate = true;
   return tex;
 }

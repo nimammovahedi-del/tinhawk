@@ -597,3 +597,154 @@ test('storm lightning is called 2 s ahead and only hurts a drone high in the ope
   assert.equal(hit(80), true, 'high in the open');
   assert.equal(hit(15), false, 'low is safe');
 });
+
+// ------------------------------------------------------------------ fix round 2
+// TODO for the world / layout owners (not missions files): at +10 m pad-a's rail clips House 17 and House 26
+// (11-12 m tall, 77 m and 121 m out), pad-b's (yaw 3pi/4) runs into a pylon, pad-e's into rising terrain.
+test('launch rails: every mission start pad is clear of hard obstacles, buildings and terrain for 150 m at +10 m', { todo: 'pad-a houses, pad-b pylon, pad-e terrain: world/layout owners' }, async () => {
+  const { gateLineHits } = await import('../../src/missions/routes.js');
+  const game = makeTestGame({ mode: 'campaign' }); addRealWorld(game);
+  for (const m of MISSIONS) {
+    const pad = (game.world.allPads || game.world.pads).find(p => p.id === m.pads[0]);
+    assert.ok(pad, `${m.id} start pad ${m.pads[0]}`);
+    // the rail points along (-sin yaw, -cos yaw): the gate-line check runs along (sin, cos) both ways
+    const fx = -Math.sin(pad.yaw), fz = -Math.cos(pad.yaw);
+    const mid = new THREE.Vector3(pad.pos.x + fx * 85, pad.pos.y + 10, pad.pos.z + fz * 85);
+    const hits = gateLineHits(game.world, mid, pad.yaw, 70).filter(h => h.name !== pad.name);
+    assert.deepEqual(hits, [], `${m.id} ${pad.id} rail: ${JSON.stringify(hits)}`);
+  }
+});
+
+test('rating: the best reachable rating clears gold by 5 %; hidden primaries are outside the maximum', () => {
+  for (const m of MISSIONS) {
+    const prim = m.objectives.filter(o => o.kind === 'primary' && !o.hidden).length, bonus = m.objectives.filter(o => o.kind === 'bonus').length;
+    const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
+    assert.equal(m.ratingMax, max, m.id);
+    assert.ok(max >= m.medals.gold * 1.05, `${m.id} max ${max} gold ${m.medals.gold}`);
+    assert.ok(m.medals.bronze < m.medals.silver && m.medals.silver < m.medals.gold, m.id);
+  }
+  // M5: no airframe bonus counted twice, lights and restart never both reachable
+  const m5 = missionById('m5');
+  assert.ok(!m5.objectives.some(o => o.id === 'noloss'));
+  assert.ok(m5.objectives.find(o => o.id === 'restart').hidden);
+});
+
+test('escalation: never in timed phases or under a mission clock, only when the pilot makes no progress', () => {
+  // M5's shift runs under the DAWN clock: no escalation in 330 s of a pilot doing nothing
+  const a = setup('m5', 7);
+  a.game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 3300 && a.mission.state === 'active'; i++) a.mission.update(0.1);
+  assert.equal(a.mission.events.filter(e => e.id === 'escalation').length, 0, 'm5 escalated');
+  // M3's road and bridge phases are off too
+  assert.equal(missionById('m3').phases.find(p => p.id === 'road').escalate, false);
+  assert.equal(missionById('m3').phases.find(p => p.id === 'bridge').escalate, false);
+  // a player-driven phase with no progress escalates; one with kills does not
+  const b = setup('m2', 7);
+  b.game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 2000 && b.mission.phase?.id !== 'raid1'; i++) b.mission.update(0.1);
+  b.mission.script.vars.noEnd = true;
+  const ph = b.mission.def.phases[0]; const keep = ph.done; ph.done = () => false;
+  for (let i = 0; i < 1900; i++) b.mission.update(0.1);
+  const idle = b.mission.events.filter(e => e.id === 'escalation').length;
+  ph.done = keep;
+  assert.ok(idle >= 1, `idle pilot: ${idle} escalations`);
+  assert.ok(b.mission.adaptLog.some(x => x.kind === 'escalation'));
+});
+
+test('split children carry their parent tag and run, so a raid is not cleared with its swarmlets inbound', () => {
+  const { game, mission } = setup('m2', 3);
+  game.events.emit('player:takeoff', {});
+  const parent = mission.script.spawnNow('splitter', new THREE.Vector3(0, 80, 0), { tag: 'r9' });
+  assert.ok(parent);
+  const kids = [game.enemies.spawn('swarmlet', new THREE.Vector3(1, 80, 0), {}), game.enemies.spawn('swarmlet', new THREE.Vector3(-1, 80, 0), {})];
+  game.events.emit('enemy:split', { enemy: parent, children: kids });
+  game.enemies.kill(parent, 'ram');
+  assert.equal(mission.script.cleared('r9'), false, 'swarmlets still up');
+  assert.ok(kids.every(k => k.tag === 'r9'));
+  for (const k of kids) game.enemies.kill(k, 'ram');
+  assert.equal(mission.script.cleared('r9'), true);
+});
+
+test('M5: a plant still dark at dawn is a loss, never a completed restart', () => {
+  const { game, mission } = setup('m5', 5, { real: true });
+  game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 100; i++) mission.update(0.1);
+  const sub = game.world.targets.find(t => t.id === 'plant-substation');
+  game.systems.defense.damageTarget(sub, 1, null, 'test');
+  assert.ok(mission.script.vars.dark);
+  // hold the plant up so only the dark rule can end it
+  for (let i = 0; i < 6000 && mission.state === 'active'; i++) { for (const t of game.world.targets) if (t.site === 'plant') t.hp = t.maxHp; mission.update(0.1); }
+  assert.equal(mission.state, 'failed');
+  assert.notEqual(mission.result.objectives.find(o => o.id === 'restart').state, 'done');
+  assert.ok(mission.result.tip && mission.result.tip.length > 20);
+});
+
+test('M5: a dark plant cannot outlast six minutes on its own', () => {
+  const { game, mission } = setup('m5', 5, { real: true });
+  game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 50; i++) mission.update(0.1);
+  game.systems.defense.damageTarget(game.world.targets.find(t => t.id === 'plant-substation'), 1, null, 'test');
+  let t = 0;
+  for (; t < 360 && mission.state === 'active'; t += 0.1) mission.update(0.1);
+  assert.equal(mission.state, 'failed');
+  assert.ok(t < 300, `dark plant lasted ${t.toFixed(0)} s`);
+});
+
+test('M7: a heavy reaching the end of its lake route gets through: escaped, gone, a modest hit on the mast', () => {
+  const { game, mission } = setup('m7', 4, { real: true });
+  game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 300 && !mission.script.tagged('heavy').length; i++) mission.update(0.1);
+  const h = mission.script.tagged('heavy')[0];
+  assert.ok(h && h.__end, 'teaching heavy up');
+  h.pos.set(h.__end.x, h.__end.y, h.__end.z);
+  const before = mission.script.integrity('relay');
+  mission.update(0.1);
+  assert.equal(h.alive, false);
+  assert.ok(evs(game, 'enemy:escaped').some(p => p.enemy === h));
+  const cost = before - mission.script.integrity('relay');
+  assert.ok(cost > 0 && cost <= 0.08, `teaching heavy cost ${(cost * 100).toFixed(1)} %`);
+  assert.equal(mission.state, 'active');
+});
+
+test('result: next-medal gaps and a concrete tip on failure', () => {
+  const { game, mission } = setup('m4', 2);
+  game.events.emit('player:takeoff', {});
+  mission.script.fail('relay', 'The relay mast is down.');
+  const r = mission.result;
+  assert.ok(typeof r.tip === 'string' && r.tip.length > 30 && r.tip !== 'Mission failed.');
+  const w = setup('m1', 2);
+  w.game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 40; i++) w.mission.skipPhase();
+  assert.equal(w.mission.state, 'complete');
+  for (const x of w.mission.result.missed) assert.ok(x.part && x.need > x.have && x.tip, JSON.stringify(x));
+});
+
+test('campaign: three failures open the next mission and offer reduced threat; assist caps the medal and thins the enemy', () => {
+  const store = new Map(), storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const c = createCampaign({ storage });
+  assert.equal(c.isUnlocked('m3'), false);
+  for (let i = 0; i < 3; i++) c.record({ missionId: 'm2', success: false });
+  // m2 is locked behind m1, but its three failures still open m3 and offer assist on m2
+  assert.equal(c.attempts('m2'), 3);
+  assert.equal(c.isUnlocked('m3'), true);
+  assert.equal(c.offerAssist('m2'), true);
+  const { game, mission } = setup('m1', 2);
+  game.campaign = { assist: true };
+  mission.start('m1', { seed: 2 });
+  assert.equal(mission.assist, true);
+  assert.equal(game.systems.defense.damageScale, 0.75);
+  game.events.emit('player:takeoff', {});
+  for (let i = 0; i < 40; i++) mission.skipPhase();
+  assert.notEqual(mission.result.medal, 'gold');
+  assert.ok(mission.result.assist && /silver/.test(mission.result.assistText));
+  assert.equal(game.systems.defense.damageScale, 1);
+});
+
+test('the pass gate carries a permanent repeater in every mission and in Long Watch', () => {
+  for (const id of [...MISSIONS.map(m => m.id), 'endless']) {
+    const { game } = setup(id, 1, { real: true });
+    const names = (game.systems.signal.sources || []).map(s => s.name);
+    if (!game.world.landmarks?.passGate) continue;
+    assert.ok(names.includes('Pass repeater'), `${id}: ${names.join(', ')}`);
+  }
+});

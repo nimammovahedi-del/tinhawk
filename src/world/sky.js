@@ -29,7 +29,7 @@ export function createSky(game, theme) {
   const sun = new THREE.DirectionalLight(cur.dir, cur.dirI);
   group.add(hemi, sun, sun.target);
   // Real-time shadows: one shadow map that follows the camera (themes with `shadows`, setting on).
-  const SH = { on: !!(theme.shadows && game.renderer && game.settings?.shadows !== false), R: 190, size: game.settings?.quality === 'low' ? 1024 : 2048 };
+  const SH = { on: !!(theme.shadows && game.renderer && game.settings?.shadows !== false && game.settings?.quality !== 'low'), R: 190, size: game.settings?.quality === 'low' ? 1024 : 2048 };
   const sRight = new THREE.Vector3(), sUp = new THREE.Vector3(), sDir = new THREE.Vector3(), sFocus = new THREE.Vector3(), sFwd = new THREE.Vector3();
   if (SH.on) {
     sun.castShadow = true;
@@ -169,9 +169,10 @@ export function createSky(game, theme) {
   }
 
   /** Lightning: light the sky and the ground for a moment. amount 0..1. */
-  function flash(amount = 1) { flashV = Math.max(flashV, amount); }
+  function flash(amount = 1) { flashV = Math.max(flashV, amount * api.flashScale); }
   /** Scale the mood's fog distances (weather visibility). */
   function setVisibility(v) { if (v !== vis) { vis = v; fog.near = cur.fogNear * vis; fog.far = cur.fogFar * vis; } }
 
-  return { group, fog, mood: cur, moods, setMood, update, dispose, flash, setVisibility, get flashLevel() { return flashV; }, get moodIndex() { return moodIndex; } };
+  const api = { group, fog, mood: cur, moods, setMood, update, dispose, flash, setVisibility, flashScale: 1, get flashLevel() { return flashV; }, get moodIndex() { return moodIndex; } };
+  return api;
 }

@@ -18,6 +18,7 @@ import { createSignal } from './systems/signal.js';
 import { createScore } from './systems/score.js';
 import { createSkill } from './systems/skill.js';
 import { createMissionDirector } from './missions/director.js';
+import { missionById } from './missions/missions.js';
 import { createCampaign } from './missions/campaign.js';
 import { createFx } from './fx/effects.js';
 import { createPost } from './fx/post.js';
@@ -51,11 +52,15 @@ const game = {
   tuning: TUNING,
   perf: { fps: 0, ms: 0, worst: 0, frames: 0, log: [] },
   bot: Q.get('bot') === '1',
+  dev: Q.get('dev') === '1',
   mode: 'endless',          // 'campaign' | 'endless'
   // player options (persisted). Read them live: game.settings.flightMode etc.
-  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false },
+  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false,
+    shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1 },   // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
 };
 try { Object.assign(game.settings, JSON.parse(store.get('fpv-interceptor-settings', '{}')) || {}); } catch { /* corrupt settings */ }
+// a system that asks for reduced motion gets gentler defaults (the player can still change them)
+try { if (!store.get('fpv-interceptor-settings', '') && matchMedia('(prefers-reduced-motion: reduce)').matches) Object.assign(game.settings, { shake: 0.3, flashes: 'reduced' }); } catch { /* no matchMedia */ }
 for (const k of Object.keys(game.settings)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v); }
 window.__game = game;
 
@@ -108,7 +113,8 @@ camera.add(rotors);
 
 // ------------------------------------------------------------ sizing
 function resize() {
-  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, Number(Q.get('pr')) || G.pixelRatioCap);
+  const qpr = Number(Q.get('pr'));
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = Math.min(devicePixelRatio || 1, qpr > 0 ? Math.min(3, Math.max(0.25, qpr)) : G.pixelRatioCap);
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   game.post.resize(w, h, pr);
@@ -122,7 +128,9 @@ const E = game.events;
 let lastMissionId = 'endless';
 /** Start a mission ('m1'..'m8') or the endless mode ('endless'). Every run starts on the ground at a launch pad. */
 function startMission(id = lastMissionId) {
-  lastMissionId = id || 'endless';
+  id = String(id || 'endless').toLowerCase();
+  lastMissionId = id === 'endless' || missionById(id) ? id : 'endless';      // an unknown id plays the endless mode, as endless
+  if (pendingRebuild) { pendingRebuild = false; world.rebuild(); applyComfort(); }
   game.mode = lastMissionId === 'endless' ? 'endless' : 'campaign';
   world.reset();
   game.enemies.clear(); game.combat.reset?.();
@@ -147,18 +155,46 @@ function resume() {
   game.state = 'playing'; game.menus.hide(); E.emit('game:resume', {});
   if (!game.bot) game.input.requestPointerLock();
 }
-function toMenu(which = 'title') { game.state = 'menu'; game.player.idle(); game.menus.show(which); }
+let pendingRebuild = false;
+function toMenu(which = 'title', data) {
+  game.state = 'menu'; game.player.idle();
+  // leave nothing of the last mission behind the menu
+  game.enemies.clear(); game.combat.reset?.(); game.mission.reset(); game.fx.reset(); world.reset();
+  if (pendingRebuild) { pendingRebuild = false; world.rebuild(); applyComfort(); }
+  game.menus.show(which, data);
+}
 
 E.on('ui:start', () => { game.audio.unlock(); startMission('endless'); });
 E.on('ui:restart', () => { game.audio.unlock(); startMission(lastMissionId); });
 E.on('ui:retry', () => { game.audio.unlock(); startMission(lastMissionId); });
 E.on('ui:launch', p => { game.audio.unlock(); startMission(p?.id || 'm1'); });
-E.on('ui:next', () => { game.audio.unlock(); const n = game.campaign.next?.(lastMissionId); if (n) startMission(n); else toMenu('missions'); });
+// next mission goes through its briefing: that is where each mission's new idea is written down
+E.on('ui:next', () => {
+  game.audio.unlock();
+  const n = game.campaign.next?.(lastMissionId);
+  if (n) toMenu('briefing', { id: n }); else toMenu('missions');
+});
 E.on('ui:menu', p => toMenu(p?.menu || 'title'));
-E.on('settings:changed', () => game.input.setOptions?.(game.settings));
+// comfort settings drive the feed effects, flashes and camera shake
+function applyComfort() {
+  const s = game.settings, P = TUNING.post;
+  const k = s.feedFx === 'off' ? 0 : s.feedFx === 'light' ? 0.45 : 1;
+  if (P) { P.grainScale = k; P.distortionScale = k; P.staticScale = 0.35 + 0.65 * k; P.flashScale = s.flashes === 'reduced' ? 0.25 : 1; }
+  if (world.sky) world.sky.flashScale = s.flashes === 'reduced' ? 0.3 : 1;
+}
+E.on('settings:changed', p => {
+  game.input.setOptions?.(game.settings); applyComfort();
+  // quality and shadows need the world rebuilt: at once in the menus, otherwise before the next mission
+  if (p && (p.key === 'quality' || p.key === 'shadows')) { if (game.state === 'menu') { world.rebuild(); applyComfort(); } else pendingRebuild = true; }
+});
+E.on('theme:changed', applyComfort);
+applyComfort();
 E.on('ui:setting', p => { if (!p || !(p.key in game.settings)) return; game.settings[p.key] = p.value; store.set('fpv-interceptor-settings', JSON.stringify(game.settings)); E.emit('settings:changed', { key: p.key, value: p.value }); });
 E.on('ui:resume', resume);
-E.on('ui:theme', p => { if (p && THEMES[p.id]) { world.setTheme(p.id); store.set('fpv-interceptor-look', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
+E.on('ui:theme', p => {
+  // the look can only change between missions: a rebuild would drop the mission's vehicles and props
+  if (game.state !== 'menu') { E.emit('ui:toast', { text: 'Change the look from the main menu', kind: 'info' }); return; }
+  if (p && THEMES[p.id]) { world.setTheme(p.id); applyComfort(); store.set('fpv-interceptor-look', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
 E.on('ui:volume', p => { game.settings.volume = p?.value ?? 0.8; game.audio.setVolume?.(game.settings.volume); });
 let lastMenuData;
 E.on('game:over', p => {
@@ -218,8 +254,9 @@ function frame(nowMs) {
   let simDt = 0;
   if (game.state === 'playing') {
     game.time.scale = game.fx.timeScale;
-    simDt = Math.min(real, 1 / 30) * game.time.scale;
-    const steps = Math.max(1, Math.ceil(simDt / G.simStep)), h = simDt / steps;
+    simDt = Math.min(real, 1 / 15) * game.time.scale;                 // down to 15 fps the simulation keeps real time with extra steps
+    const step = Math.min(0.05, Math.max(1 / 480, Number(G.simStep) || 1 / 120));
+    const steps = Math.min(16, Math.max(1, Math.ceil(simDt / step))), h = simDt / steps;
     for (let i = 0; i < steps; i++) {
       game.time.dt = h; game.time.now += h;
       game.player.update(h, controls);
@@ -242,7 +279,7 @@ function frame(nowMs) {
     rotors.visible = false;
   } else if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
     camera.up.set(0, 1, 0);
-    rig.update(real, flight, { shake: game.fx.trauma, fovPunch: game.fx.fovPunch });
+    rig.update(real, flight, { shake: game.fx.trauma * (game.settings.shake ?? 1), fovPunch: game.fx.fovPunch * (0.4 + 0.6 * (game.settings.shake ?? 1)) });
     rotors.visible = p.alive; placeRotors();
     rotorMat.opacity = 0.28 + 0.16 * Math.sin(game.time.real * 90);
   } else {
@@ -278,7 +315,7 @@ if (Q.get('mission')) startMission(Q.get('mission'));
 else if (Q.get('autostart') === '1' || game.bot) startRun();
 if (Q.get('wave')) { const n = Number(Q.get('wave')); for (let i = 1; i < n; i++) game.systems.waves.skip?.(); }
 // ?cam=x,y,z,yaw,pitch[,fov] parks a free camera there (yaw 0 looks north / -Z, positive yaw turns left); ?hud=0 hides the HUD
-if (Q.get('cam')) { const [x, y, z, yaw, pitch, fov] = Q.get('cam').split(',').map(Number); game.freeCam = { x, y, z, yaw: yaw || 0, pitch: pitch || 0, fov: fov || 82 }; }
+if (Q.get('cam')) { const [x, y, z, yaw, pitch, fov] = Q.get('cam').split(',').map(v => { const n = Number(v); return Number.isFinite(n) ? n : 0; }); game.freeCam = { x: x || 0, y: y ?? 60, z: z || 0, yaw: yaw || 0, pitch: pitch || 0, fov: Math.min(150, Math.max(10, fov || 82)) }; }
 if (Q.get('hud') === '0') { game.hideHud = true; if (game.menus.root) game.menus.root.style.display = 'none'; for (const c of document.querySelectorAll('canvas')) if (c !== canvas) c.style.display = 'none'; }
 if (Q.get('conditions')) world.setConditions(Q.get('conditions'), 0);
 requestAnimationFrame(frame);

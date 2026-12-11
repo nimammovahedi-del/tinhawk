@@ -548,6 +548,100 @@ function getModel(typeId) {
   return cache.get(key);
 }
 
+// ---------------------------------------------------------------- running-light beacons (range readability)
+// Each type carries a distinct running light: colour + blink pattern, drawn as a camera-facing sprite
+// that never shrinks below about BEACON_PX pixels (sized from the camera distance the manager writes
+// to mesh.userData.camDist), so types read apart at 400 m by day and by night. Between SIL_NEAR and
+// SIL_FAR m the whole model is also scaled up toward SIL_MAX (silhouette exaggeration).
+// Telegraphs drive it too: e.strobe (kamikaze wind-up), e.bayOpen (bomber run-in), e.splitOpen
+// (splitter about to burst: the body opens, fast strobe).
+const BEACON_PX = 9, PX_PER_M = 2 * Math.tan(37.5 * Math.PI / 180) / 720;   // world size of 1 px at 1 m (720p, ~75 deg fov)
+const SIL_NEAR = 150, SIL_FAR = 500, SIL_MAX = 1.6;
+/** Pattern per type: colours a / b (b = alternate colour or null), wave(t) 0..1, pair = two wingtip lights. */
+export const BEACONS = {
+  scout:      { a: '#ffffff', b: null, pattern: 'steady' },
+  kamikaze:   { a: '#ff2414', b: null, pattern: 'fast' },
+  bomber:     { a: '#ffae2a', b: null, pattern: 'slow', pair: 1.6 },
+  splitter:   { a: '#39ff5c', b: null, pattern: 'double' },
+  swarmlet:   { a: '#c8ff6a', b: null, pattern: 'steady', size: 0.7 },
+  hunter:     { a: '#ff2414', b: '#ffffff', pattern: 'alt' },
+  courier:    { a: '#3a8cff', b: null, pattern: 'steady' },
+  heavy:      { a: '#ff5a00', b: null, pattern: 'slowpulse', size: 1.2 },
+  jammer:     { a: '#b04dff', b: null, pattern: 'pulse' },
+  carrier:    { a: '#ffffff', b: null, pattern: 'slow', size: 1.6 },
+  carrierPod: { a: '#ffae2a', b: null, pattern: 'steady' },
+};
+function wave(pattern, t) {
+  switch (pattern) {
+    case 'fast': return (t * 4) % 1 < 0.35 ? 1 : 0.08;                      // fast strobe, 4 Hz
+    case 'slow': return (t * 0.8) % 1 < 0.45 ? 1 : 0.1;                     // slow blink
+    case 'double': { const p = (t * 0.8) % 1; return p < 0.09 || (p > 0.18 && p < 0.27) ? 1 : 0.08; }
+    case 'alt': return 1;                                                     // colour alternates instead
+    case 'slowpulse': return 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * Math.PI));   // 0.5 Hz
+    case 'pulse': return 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2 * Math.PI));     // 1 Hz
+    default: return 1;
+  }
+}
+let _beaconTex = null;
+function beaconTexture() {
+  if (_beaconTex) return _beaconTex;
+  const N = 32, data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1, r = Math.sqrt(dx * dx + dy * dy);
+    // bright solid core, then a dark rim so it also reads against a bright day sky, then nothing
+    const core = r < 0.5, rim = !core && r < 0.78;
+    const a = core ? 1 : rim ? 0.75 : Math.max(0, 1 - (r - 0.78) / 0.1) * 0.4;
+    const v = core ? 255 : 0;
+    const i = (y * N + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = Math.round(a * 255);
+  }
+  _beaconTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  _beaconTex.magFilter = THREE.LinearFilter; _beaconTex.minFilter = THREE.LinearFilter;
+  _beaconTex.needsUpdate = true;
+  return _beaconTex;
+}
+const _ca = new THREE.Color(), _cb = new THREE.Color(), _red = new THREE.Color('#ff1a0a'), _amber = new THREE.Color('#ffb030'), _green = new THREE.Color('#39ff5c');
+/** Adds beacon sprites to group g and returns a tick(dt, e) that animates them and the distance scale. */
+function addBeacons(g, typeId, model, body) {
+  const B = BEACONS[typeId];
+  if (!B) return null;
+  const top = model.radius * 0.55, base = (B.size ?? 1) * Math.max(0.5, model.radius * 0.35);
+  const sprites = [];
+  const offs = B.pair ? [-B.pair * model.radius * 0.45, B.pair * model.radius * 0.45] : [0];
+  for (const ox of offs) {
+    const mat = new THREE.SpriteMaterial({ map: beaconTexture(), color: B.a, transparent: true, depthWrite: false, toneMapped: false, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(ox, top, 0); sp.name = 'beacon'; sp.renderOrder = 3;
+    g.add(sp); sprites.push(sp);
+  }
+  const ca = new THREE.Color(B.a), cb = B.b ? new THREE.Color(B.b) : null;
+  const phase = Math.random();
+  return (dt, e) => {
+    const t = U.uTime.value + phase;
+    const d = g.userData.camDist ?? 0;
+    // silhouette exaggeration with distance
+    const k = d > SIL_NEAR ? 1 + (SIL_MAX - 1) * Math.min(1, (d - SIL_NEAR) / (SIL_FAR - SIL_NEAR)) : 1;
+    g.scale.setScalar(k);
+    let lv = wave(B.pattern, t);
+    let col = ca, size = base;
+    if (cb && (t * 1.5) % 1 < 0.5) col = cb;
+    if (e) {
+      if (e.strobe) { col = _red; lv = (t * 8) % 1 < 0.5 ? 1 : 0.1; size *= 1.6; }
+      else if (e.splitOpen > 0) { col = _green; lv = (t * 10) % 1 < 0.5 ? 1 : 0.15; size *= 1 + e.splitOpen; }
+      else if (e.bayOpen) { col = _amber; lv = 1; size *= 1.3; }
+      body.scale.set(1 + 0.25 * (e.splitOpen || 0), 1 - 0.1 * (e.splitOpen || 0), 1 + 0.25 * (e.splitOpen || 0));
+    }
+    // never smaller than BEACON_PX on screen (world size grows with distance; undo the group scale)
+    const world = Math.max(size, d * PX_PER_M * BEACON_PX) / k;
+    for (let i = 0; i < sprites.length; i++) {
+      const sp = sprites[i];
+      sp.scale.set(world, world, 1);
+      sp.material.color.copy(col);
+      sp.material.opacity = lv;
+    }
+  };
+}
+
 const _noop = () => {};
 function assemble(model, name) {
   const g = new THREE.Group();
@@ -569,7 +663,9 @@ function assemble(model, name) {
   g.userData.smoke = model.smoke;
   g.userData.radius = model.radius;
   g.userData.spin = Math.random() * 10;
-  g.userData.tick = spinners.length ? (dt) => { for (const s of spinners) s.rotation.y += s.userData.spin * dt; } : _noop;
+  const spin = spinners.length ? (dt) => { for (const s of spinners) s.rotation.y += s.userData.spin * dt; } : _noop;
+  const beacons = name.startsWith('enemy:') ? addBeacons(g, name.slice(6), model, body) : null;
+  g.userData.tick = beacons ? (dt, e) => { spin(dt); beacons(dt, e); } : spin;
   return g;
 }
 

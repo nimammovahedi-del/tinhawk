@@ -364,7 +364,7 @@ async function similarity() {
  * setup(game) prepares the mock state, script(t, game) runs every step (set fields, emit events).
  * Returns peak / rms overall and rms per half second after the first second.
  */
-async function scenario(name, secs, setup, script) {
+async function scenario(name, secs, setup, script, keep) {
   const ctx = new OfflineAudioContext(2, Math.ceil(secs * SR), SR);
   const g = makeGame();
   setup(g);
@@ -372,14 +372,16 @@ async function scenario(name, secs, setup, script) {
   a.unlock();
   const step = 0.05;
   const ticks = [];
+  window.__curAudio = a;
+  const trace = { maxSplit: 0, spoolMin: 9, spoolAt: [] };
   for (let tt = step; tt < secs - 0.1; tt += step) {
-    ticks.push(ctx.suspend(tt).then(() => { window.__upd = (window.__upd || 0) + 1; window.__lastSpool = a.stats().spool; if (script) script(tt, g); a.update(step); ctx.resume(); }));
+    ticks.push(ctx.suspend(tt).then(() => { window.__upd = (window.__upd || 0) + 1; const st = a.stats(); window.__lastSpool = st.spool; trace.maxSplit = Math.max(trace.maxSplit, Math.abs(st.splitRoll) + Math.abs(st.splitPitch)); trace.spoolAt.push([+tt.toFixed(2), +st.spool.toFixed(2)]); if (script) script(tt, g); a.update(step); ctx.resume(); }));
   }
   const buf = await ctx.startRendering();
   const all = analyse(buf, 0.3);
   const win = [];
   for (let s = 0.5; s + 0.5 <= secs; s += 0.5) win.push(analyse(buf, s, s + 0.5).rms);
-  return { name, secs, ...all, win, issues: verdict(all), shots: a.stats().shots, ...spectralStats(buf, 1, secs), vec: name.startsWith('enemy-') ? bandVec(buf) : undefined };
+  return { name, secs, ...all, win, issues: verdict(all), shots: a.stats().shots, ...spectralStats(buf, 1, secs), vec: name.startsWith('enemy-') ? bandVec(buf) : undefined, maxSplit: +trace.maxSplit.toFixed(1), armBeeps: a.stats().played.armBeeps || 0, spoolAt: trace.spoolAt, buf: keep ? buf : undefined };
 }
 const withEnemies = (g, types) => {
   g.enemies.list = types.map((ty, i) => { const e = mkEnemy(ty, i); e.pos.set(Math.sin(i * 1.3) * 30, 5, -25 - i * 6); e.vel.set(5, 0, -3); return e; });
@@ -394,6 +396,10 @@ const SCEN = () => [
   ['motor-roll-rate', 4, g => applyState(g, { ...REST, thrust: 0.5, speed: 25 }), (tt, g) => { g.player.flight.roll = Math.sin(tt * 3) * 0.8; g.player.flight.pitch = Math.sin(tt * 2) * 0.3; }],
   ['jam-only', 4, g => applyState(g, { ...REST, jammed: 1, signal: 0.3, thrust: 0.5 }), null],
   ['bed-intensity-1', 4, g => applyState(g, { ...REST, intensity: 1, thrust: 0, speed: 0, armed: false, grounded: true }), null],
+  ['split-angle-mode', 4, g => { applyState(g, { ...REST, thrust: 0.5, speed: 25 }); g.player.flight.rates = { x: 0, y: 0, z: 0 }; g.player.flight.mode = 'angle'; g.player.flight.pitch = 0; g.player.flight.roll = 0; g.player.flight.yaw = 0; },
+    (tt, g) => { const f = g.player.flight; f.roll = Math.sin(tt * 4) * 0.7; f.pitch = Math.sin(tt * 3) * 0.3; f.yaw = tt * 0.5; }],
+  ['pause-1s-cruise', 5, g => applyState(g, { ...REST, thrust: 0.5, speed: 30 }), (tt, g) => { g.state = tt >= 2 && tt < 3 ? 'paused' : 'playing'; }],
+  ['night-calm', 8, g => { applyState(g, { ...REST, thrust: 0.5, speed: 20 }); g.world.weather.id = 'night'; }, null],
   ['cruise-30', 4, g => applyState(g, { ...REST }), null],
   ['full-power-boost-70', 4, g => applyState(g, { ...REST, thrust: 1, speed: 70, boost: true }), null],
   ['high-g-5', 4, g => applyState(g, { ...REST, thrust: 0.85, speed: 50, gLoad: 5 }), null],
@@ -418,6 +424,35 @@ const SCEN = () => [
 const ENEMY_SCEN = ENEMY_TYPES.map(ty => [`enemy-${ty}`, 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, [ty]); }, null]);
 
 window.__scenario = scenario; window.__SCEN = SCEN; window.__REST = REST; window.__applyState = applyState;
+function bandPower(buf, from, to, f0, f1) {
+  const { pow, hz } = powerSpectrum(buf, from, to);
+  let e = 0; for (let i = Math.floor(f0 / hz); i <= Math.ceil(f1 / hz) && i < pow.length; i++) e += pow[i];
+  return e;
+}
+/** Alarm over bed: render the worst weather at boost with and without the alarm, compare power in the alarm's own octave. */
+async function alarmMargins() {
+  const worst = g => { applyState(g, { ...REST, thrust: 1, speed: 80, boost: true, gLoad: 4, wind: 22, gust: 1, rain: 1, intensity: 1, agl: 30 }); withEnemies(g, ['hunter']); };
+  const base = await scenario('base', 4, worst, null, true);
+  const out = {};
+  for (const id of ['lockOn', 'batteryLow', 'batteryCritical', 'underAttack', 'klaxon', 'signalLost', 'enemyEscaped', 'scramble', 'armFail', 'tick']) {
+    const alone = await renderBuf(id, 3);
+    const { pow, hz } = powerSpectrum(alone, 0, 3);
+    let pk = 0, pi = 0; for (let i = Math.floor(150 / hz); i < pow.length; i++) if (pow[i] > pk) { pk = pow[i]; pi = i; }
+    const fpk = pi * hz;
+    const pc = new OfflineAudioContext(1, 4096, SR);
+    const dur = SOUND_BY_ID[id].fn(pc, pc.destination, 0, SOUND_BY_ID[id].opts);
+    // alarm alone through the real engine (calm, nothing else running), and the worst-case bed reduced by the alarm duck (0.6 amplitude)
+    const solo = await scenario('solo-' + id, 3, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0, agl: 0 }); g.player.state = 'ready'; }, (tt, g) => { if (Math.abs(tt - 1) < 0.026) window.__curAudio.play(id); }, true);
+    const f0 = fpk / Math.SQRT2, f1 = fpk * Math.SQRT2, a = 1.0, b = Math.min(1.0 + Math.max(dur, 0.4), 2.9);
+    const pa = bandPower(solo.buf, a, b, f0, f1), pb = bandPower(base.buf, a, b, f0, f1) * 0.36;
+    out[id] = { peakHz: Math.round(fpk), marginDb: +(10 * Math.log10(Math.max(pa, 1e-12) / Math.max(pb, 1e-12))).toFixed(1) };
+  }
+  // lock tone (continuous)
+  const lk = await scenario('solo-lock', 4, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0, agl: 0 }); g.player.state = 'ready'; withEnemies(g, ['hunter']); }, (tt, g) => { if (Math.abs(tt - 1) < 0.026) g.events.emit('enemy:lockon', { enemy: g.enemies.list[0] }); }, true);
+  const pb = bandPower(base.buf, 1.5, 3.5, 1000, 2000) * 0.36, pw = bandPower(lk.buf, 1.5, 3.5, 1000, 2000);
+  out.lockTone = { band: '1-2 kHz', marginDb: +(10 * Math.log10(Math.max(pw, 1e-12) / Math.max(pb, 1e-12))).toFixed(1) };
+  return out;
+}
 const COMMS = ['info', 'warn', 'good', 'bad'];
 
 async function survival() {
@@ -476,10 +511,11 @@ async function survival() {
         report.scenarios.push(r);
       } catch (e) { report.problems.push(`scenario ${name} threw: ${e && e.message}`); }
     }
+    report.alarmMargins = await alarmMargins();
     report.similarity = await similarity();
     const vecOf = n => (report.scenarios.find(x => x.name === n) || {}).vec;
     report.voicePairs = [['enemy-scout', 'enemy-kamikaze'], ['enemy-heavy', 'enemy-carrier']].map(([x, y]) => ({ pair: x + '/' + y, spec: +corr(vecOf(x), vecOf(y)).toFixed(2) }));
-    for (const sc of report.scenarios) delete sc.vec;
+    for (const sc of report.scenarios) { delete sc.vec; delete sc.buf; }
     report.worstPair = report.similarity[0];
     report.survival = await survival();
     for (const [k, v] of Object.entries(report.survival)) if (v !== 'ok') report.problems.push(`survival ${k}: ${v}`);

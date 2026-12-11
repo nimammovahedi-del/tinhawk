@@ -76,3 +76,18 @@ NOT VERIFIED: <anything you could not check and why>
 
 PASS means you would ship this part as is. PASS WITH FIXES means it is sound but the listed S1/S2 defects
 must be fixed. FAIL means the part does not deliver what the owner asked for.
+
+## Notes for every judge (added for round 2)
+
+- Disk space on this machine is tight. Save screenshots at 1280x720 unless a size is the point, keep at most
+  about 40, and delete the ones you no longer need before you finish. Do not write anything else large.
+- Never read `docs/JUDGE_LOG.md` or another judge's folder under `test-output/judge-*`.
+- Useful hooks: `index.html?mission=m1..m8|endless&theme=B` starts a mission on the pad; `&bot=1` lets the
+  autopilot fly; `&hud=0` hides the HUD; `&seed=N` fixes the mission seed; `&unlock=1` unlocks the campaign;
+  `&conditions=<id>` and `&cam=x,y,z,yaw,pitch[,fov]` give a free camera. In a `--script` for `tools/shot.cjs`
+  you have `window.__game` (called `game` below: state, player, mission, enemies, world, settings, events), you can set
+  `game.scriptControls = (controls, game) => { ... }` to fly the real game with your own code every frame,
+  call `game.mission.skipPhase()`, and save frames with `await window.__shot('name')`. Sandboxes with their
+  own hooks: `dev/flight.html`, `dev/enemies.html`, `dev/world.html`, `dev/fx.html`, `dev/hud.html`,
+  `dev/audio.html` (read each file's header comment). `tests/bot.cjs` runs the autopilot and writes a report.
+  The autopilot is a weak pilot: do not take its results as what a person can do; fly your own script.

@@ -45,7 +45,7 @@ export function createFx(game) {
   const low = () => game.settings?.quality === 'low';
 
   // ---------------------------------------------------------------- render objects
-  const smoke = createSprites(2000, { near: [0.8, 4] });                  // smoke, dust, steam, explosion columns
+  const smoke = createSprites(2600, { near: [0.8, 4] });                  // smoke, dust, steam, explosion columns
   const fine = createSprites(400, { near: [0.3, 1.2] });                   // small stuff: rain splashes, leaves, wash grit, droplets
   const glow = createSprites(1800, { add: true, near: [0.4, 2] });         // fire, sparks, flashes, rings, streaks
   const halo = createSprites(900, { add: true, minPx: 2.4, maxPx: 40, near: [1.5, 4], order: 6 });
@@ -109,7 +109,9 @@ export function createFx(game) {
   }
   const hdr = (c, k) => _c2.copy(c).multiplyScalar(k);
 
+  const flashK = () => game.tuning?.post?.flashScale ?? 1;     // comfort setting: scales every flash
   function flash(pos, size, life = 0.12, strength = 1) {
+    strength *= flashK();
     const i = gl(pos.x, pos.y, pos.z, 0, 0, 0, life, size * 0.6, size, hdr(flashCol, 3 * strength), fireMid, 1, 0, 0, SHAPE.GLOW);
     glow.fadeIn[i] = 0;
     if (!low()) {
@@ -220,6 +222,38 @@ export function createFx(game) {
     if (d < r * 1.6) fx.feed.glitch = Math.max(fx.feed.glitch, (1 - d / (r * 1.6)) * 0.6);
   }
 
+  /** A bomb on the ground: a hard ground flash, a dust ring racing out to the blast radius, a dirt column,
+   *  thrown dirt clods and a crater scorch matched to the blast size. R = blast radius (m). */
+  function groundBlast(pos, R) {
+    const gy = surfaceY(pos.x, pos.z), q = low() ? 0.55 : 1;
+    if (isWater(pos.x, pos.z)) { splash(pos.x, pos.z, Math.min(10, R * 0.35)); return; }
+    _v.set(pos.x, gy + 1, pos.z);
+    flash(_v, R * 1.6, 0.16, 1.3);
+    gl(_v.x, gy + 0.5, _v.z, 0, 0, 0, 0.5, R * 0.6, R * 1.6, hdr(fireMid, 1.2 * flashK()), fireDeep, 0.6, 0, 0, SHAPE.GLOW);
+    // dust ring rolling outward along the ground
+    const nRing = Math.round(44 * q);
+    _c.copy(dustCol).lerp(smokeCol, 0.45);
+    for (let i = 0; i < nRing; i++) {
+      const a = (i / nRing) * 6.283 + rnd(0.1), sp = R * (1.2 + Math.random() * 0.5);
+      const j = sm(_v.x + Math.cos(a) * 1.5, gy + 0.8, _v.z + Math.sin(a) * 1.5, Math.cos(a) * sp, 0.5 + Math.random(), Math.sin(a) * sp,
+        2.6 + Math.random() * 1.6, R * 0.18, R * (0.5 + Math.random() * 0.2), _c, _c, 0.7, 1.4, -0.2, 0.6);
+      smoke.floor[j] = gy + 0.5;
+    }
+    // dirt column: dark puffs thrown up and falling back
+    for (let i = 0; i < Math.round(12 * q); i++) {
+      const j = sm(_v.x + rnd(R * 0.1), gy + 1, _v.z + rnd(R * 0.1), rnd(4), 12 + Math.random() * R * 1.1, rnd(4), 1.8 + Math.random() * 1.2, R * 0.14, R * (0.3 + Math.random() * 0.2), smokeDark, _c, 0.9, 0.5, 9, 0.3);
+      smoke.floor[j] = gy + 1;
+    }
+    // clods: dark chunks on ballistic arcs
+    for (let i = 0; i < Math.round(26 * q); i++) {
+      const a = Math.random() * 6.283, out = R * (0.3 + Math.random() * 0.7), up = 8 + Math.random() * R * 0.9;
+      const j = fine.spawn(_v.x, gy + 0.6, _v.z, Math.cos(a) * out, up, Math.sin(a) * out, 1.4 + Math.random(), 0.45 + Math.random() * 0.5, 0.35, SHAPE.CHUNK);
+      fine.color(j, smokeDark, dustCol, 1, 0.9); fine.motion(j, 0.2, 14, 0); fine.floor[j] = gy + 0.05; fine.fadeIn[j] = 0;
+    }
+    decals.add(DECAL.CRATER, pos.x, gy, pos.z, R * 0.9, 120, 1);
+    decals.add(DECAL.SCORCH, pos.x, gy, pos.z, R * 1.5, 120, 1);
+  }
+
   // ---------------------------------------------------------------- debris (tumbling chunks, some burning)
   const DB = { x: new Float32Array(MAX_DEBRIS), y: new Float32Array(MAX_DEBRIS), z: new Float32Array(MAX_DEBRIS), vx: new Float32Array(MAX_DEBRIS), vy: new Float32Array(MAX_DEBRIS), vz: new Float32Array(MAX_DEBRIS),
     s: new Float32Array(MAX_DEBRIS), life: new Float32Array(MAX_DEBRIS), rot: new Float32Array(MAX_DEBRIS), spin: new Float32Array(MAX_DEBRIS), ax: new Float32Array(MAX_DEBRIS * 3), burn: new Uint8Array(MAX_DEBRIS), acc: new Float32Array(MAX_DEBRIS) };
@@ -252,7 +286,7 @@ export function createFx(game) {
         while (DB.acc[i] >= 1) {
           DB.acc[i] -= 1;
           if (Math.random() < 0.6) gl(DB.x[i], DB.y[i], DB.z[i], 0, 1, 0, 0.25 + Math.random() * 0.2, DB.s[i] * 2.2, DB.s[i] * 0.8, hdr(fireMid, T.fireBright), fireDeep, 0.9, 2, -2);
-          sm(DB.x[i], DB.y[i], DB.z[i], 0, 0.8, 0, 1.4 + Math.random(), DB.s[i] * 2, DB.s[i] * 9, smokeDark, smokeCol, 0.3, 1.2, -1.2, 1);
+          if (Math.random() < 0.45) sm(DB.x[i], DB.y[i], DB.z[i], 0, 0.8, 0, 1.4 + Math.random(), DB.s[i] * 2.4, DB.s[i] * 11, smokeDark, smokeCol, 0.32, 1.2, -1.2, 1);
         }
       }
       const t = DB.life[i];
@@ -305,7 +339,8 @@ export function createFx(game) {
           w.acc -= 1;
           const j = gl(p.x + rnd(w.r * 0.4), p.y + rnd(w.r * 0.3), p.z + rnd(w.r * 0.4), w.vel.x * 0.2, w.vel.y * 0.2 + 1, w.vel.z * 0.2, 0.3 + Math.random() * 0.3, w.r * 0.7, w.r * 0.3, hdr(fireHot, T.fireBright), fireDeep, 0.9, 2, -3);
           glow.r1[j] *= 1.5; glow.g1[j] *= 1.5;
-          sm(p.x, p.y, p.z, w.vel.x * 0.1 + rnd(0.6), w.vel.y * 0.1 + 0.5, w.vel.z * 0.1 + rnd(0.6), 2.5 + Math.random() * 2.5, w.r * 0.5, w.r * (2 + Math.random()), smokeDark, smokeCol, 0.7, 0.8, -0.8, 1);
+          // smoke every third tick (bigger puffs): a dozen falling wrecks must not drain the pool
+          if ((w.n = (w.n || 0) + 1) % 3 === 0 && camDist(p) < 900) sm(p.x, p.y, p.z, w.vel.x * 0.1 + rnd(0.6), w.vel.y * 0.1 + 0.5, w.vel.z * 0.1 + rnd(0.6), 2.5 + Math.random() * 2.5, w.r * 0.7, w.r * (2.6 + Math.random()), smokeDark, smokeCol, 0.75, 0.8, -0.8, 1);
         }
         if (w.big && (w.boomT -= dt) <= 0) { w.boomT = 0.7 + Math.random() * 1.1; _v.set(p.x + rnd(w.r), p.y + rnd(w.r * 0.4), p.z + rnd(w.r)); explosion(_v, w.r * 0.35, { debris: true }); }
         const g = surfaceY(p.x, p.z);
@@ -362,6 +397,24 @@ export function createFx(game) {
           if (Math.random() < 0.15) { const s = gl(em.x, em.y, em.z, rnd(2), 4 + Math.random() * 5, rnd(2), 1 + Math.random(), 0.06, 0.04, hdr(sparkCol, 2), fireMid, 1, 0.6, 1, SHAPE.DOT); glow.fadeIn[s] = 0; }
         }
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- the weir: a standing veil of spray off the crest
+  let weirAcc = 0;
+  function weirSpray(dt) {
+    const w = world()?.plan?.water?.weir, cam = game.camera; if (!w || !cam || dt <= 0) return;
+    const d = Math.hypot(cam.position.x - w.x, cam.position.z - w.z); if (d > 700) return;
+    const lm = world()?.landmarks?.weir, crest = lm?.crestY ?? lm?.crest ?? ((lm?.pos?.y ?? (world()?.waterLevel ?? -11)) + 1.6);
+    const base = world()?.waterLevel ?? -11;
+    weirAcc += dt * (low() ? 6 : 14);
+    while (weirAcc >= 1) {
+      weirAcc -= 1;
+      const o = rnd(w.half - 8), down = 1 + Math.random() * 4;
+      const x = w.x - w.dz * o + w.dx * down, z = w.z + w.dx * o + w.dz * down;
+      const j = sm(x, base + 0.6 + Math.random() * (crest - base), z, w.dx * 2 + fx.wind.x * 0.4, 0.6 + Math.random() * 0.8, w.dz * 2 + fx.wind.z * 0.4,
+        2.5 + Math.random() * 2, 1.2, 4 + Math.random() * 3, white, steamCol, 0.22, 0.8, -0.15, 1);
+      smoke.fadeIn[j] = 0.25;
     }
   }
 
@@ -502,8 +555,9 @@ export function createFx(game) {
   });
   on('bomb:explode', p => {
     if (!p?.pos) return;
-    const k = (p.radius || 18) * 0.32;
-    explosion(p.pos, k, { debris: false, ground: true, crater: true });
+    const R0 = p.radius || 18, k = R0 * 0.32;
+    explosion(p.pos, k, { debris: false, ground: true, crater: false, scorch: false });
+    groundBlast(p.pos, R0);
     const d = camDist(p.pos); fx.trauma = Math.min(1, fx.trauma + clamp(60 / (d + 30), 0, 0.6));
   });
   on('target:damaged', p => {
@@ -556,6 +610,32 @@ export function createFx(game) {
     // armour and hull plates blowing off as the carrier changes phase
     for (let i = 0; i < 3; i++) { _v.set(e.pos.x + rnd(r), e.pos.y + rnd(r * 0.4), e.pos.z + rnd(r)); explosion(_v, r * 0.28, { vel: e.vel, scorch: false }); }
     const d = camDist(e.pos); fx.trauma = Math.min(1, fx.trauma + clamp(r * 8 / (d + 40), 0, 0.4));
+  });
+  // telegraphs: a hard strobe and a short streak at the enemy that is about to commit
+  on('enemy:telegraph', p => {
+    const e = p?.enemy || game.enemies?.list?.find?.(x => x.id === p?.id); if (!e?.pos) return;
+    const col = p.type === 'split' ? jamCol : sparkCol;
+    flash(e.pos, (e.radius || 2) * 3, 0.09, 1.1);
+    _v2.copy(e.vel || _v2.set(0, -1, 0)); if (_v2.lengthSq() < 0.01) _v2.set(0, -1, 0); _v2.normalize();
+    for (let i = 0; i < 6; i++) { const j = gl(e.pos.x, e.pos.y, e.pos.z, _v2.x * 30 + rnd(3), _v2.y * 30 + rnd(3), _v2.z * 30 + rnd(3), 0.25, 0.12, 0.08, hdr(col, 2.5), fireMid, 1, 1, 0, SHAPE.STREAK); glow.stretch[j] = 0.05; }
+    ring(e.pos, (e.radius || 2) * 4, 0.25, hdr(col, 1.4 * flashK()), 0.5);
+  });
+  // the carrier is shielded while its pods live: a ripple of light at the contact point
+  on('enemy:immune', p => {
+    const e = p?.enemy; if (!e?.pos) return;
+    _v.copy(game.player?.pos || e.pos); _v.lerp(e.pos, 0.35);
+    ring(_v, 8, 0.35, hdr(jamCol, 1.6 * flashK()), 0.7); ring(_v, 14, 0.5, hdr(jamCol, 0.8 * flashK()), 0.4);
+    sparkBurst(_v, 20, 14, null, { life: 0.4 });
+    fx.feed.glitch = Math.max(fx.feed.glitch, 0.35);
+  });
+  // the shield collapses
+  on('boss:exposed', p => {
+    const e = p?.enemy; if (!e?.pos) return;
+    const r = e.radius || 12;
+    ring(e.pos, r * 3.5, 0.6, hdr(jamCol, 2 * flashK()), 0.8); ring(e.pos, r * 2, 0.4, hdr(white, 1.5 * flashK()), 0.6);
+    flash(e.pos, r * 2.5, 0.2, 1.2);
+    for (let i = 0; i < 4; i++) { _v.set(e.pos.x + rnd(r), e.pos.y + rnd(r * 0.4), e.pos.z + rnd(r)); sparkBurst(_v, 30, 20, e.vel, { life: 0.8 }); }
+    const d = camDist(e.pos); fx.trauma = Math.min(1, fx.trauma + clamp(r * 6 / (d + 40), 0, 0.35));
   });
   on('enemy:relocate', p => { const e = p?.enemy; if (e?.pos) ring(e.pos, 30, 0.6, hdr(jamCol, 1.2), 0.5); });
   on('mission:event', p => {
@@ -613,6 +693,12 @@ export function createFx(game) {
     for (const P of [smoke, fine, glow]) { const j = P.spawn(0, -600, 0, 0, 0, 0, 0.2, 1, 1, SHAPE.SMOKE); P.color(j, white, white, 0.01, 0); }
     weather.warm?.(true);
   }
+  /** Compile everything fx can draw now (call behind a fade: briefing, mission start). Safe to call repeatedly. */
+  fx.prewarm = () => {
+    if (!game.scene) return;
+    if (!warm) { warmUp(); warmFrames = 1; }          // removed again two frames later by update()
+    try { if (game.renderer && game.camera) game.renderer.compile(game.scene, game.camera); } catch (err) { /* compile is best effort */ }
+  };
   function warmDone() {
     // keep the wreck hulls: they become the first entries of the wreck pool
     for (let i = warm.children.length - 1; i >= 0; i--) {
@@ -630,7 +716,7 @@ export function createFx(game) {
     fx.fovPunch *= Math.exp(-T.punchDecay * dtReal); if (Math.abs(fx.fovPunch) < 0.01) fx.fovPunch = 0;
     fx.clock += dt;
     setEnemyTime(fx.clock);
-    if (warmFrames < 3 && game.scene) { if (warmFrames === 0) warmUp(); else if (warmFrames === 2) warmDone(); warmFrames++; }
+    if (warmFrames < 3 && game.scene) { if (warmFrames === 0) warmUp(); else if (warmFrames === 2 && warm) warmDone(); warmFrames++; }
 
     const cam = game.camera, w = world();
     if (cam && w?.windAt) w.windAt(cam.position, fx.wind); else if (w?.wind) fx.wind.copy(w.wind); else fx.wind.set(0, 0, 0);
@@ -639,6 +725,7 @@ export function createFx(game) {
     const night = w?.sky?.mood?.night ?? 0;
 
     updateEmitters(dt);
+    weirSpray(dt);
     enemyTrails(dt);
     updateWrecks(dt);
     updateDebris(dt);
@@ -653,6 +740,8 @@ export function createFx(game) {
     glow.update(dt, fx.wind, fx.camVel, fx.clock, null);
     writeHalos(night);
     writeContacts(night);
+    // lit pools (smoke, dust, spray) darken at night and catch lightning; contacts keep their own darkness
+    smoke.uniforms.uLight.value = fine.uniforms.uLight.value = (1 - night * 0.72) + (fx.lightning || 0) * 0.8;
     decals.update(dt, fog);
 
     if (boomI > 0) { boomI = Math.max(0, boomI - boomMax * dt * 5); boomLight.intensity = boomI; } else boomLight.intensity = 0;

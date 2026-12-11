@@ -96,7 +96,7 @@ export function createHud(game) {
   }
 
   // ---- layout state ----
-  let W = 1, Hh = 1, dpr = 1, u = 1, cx = 0, cy = 0, fs = 16;
+  let W = 1, Hh = 1, dpr = 1, u = 1, cx = 0, cy = 0, fs = 16, hudScale = 1;
   let flashRed = null, flashWhite = null;
   let lastFontKey = '', curFont = '';
 
@@ -130,6 +130,10 @@ export function createHud(game) {
   let armFailT = -99, armFailReason = '';
   // per-frame placed label rectangles (x, y, w, h), so labels nudge or drop instead of piling up
   const LBL = 64, lblR = new Float32Array(LBL * 4); let nLbl = 0;
+  // off-screen edge markers (enemy chevrons + mission markers), merged by type within 8 degrees, at most 6
+  const EDGE = 40, EDGE_MAX = 6, edgeAng = new Float32Array(EDGE), edgePri = new Float32Array(EDGE), edgeAx = new Float32Array(EDGE), edgeAy = new Float32Array(EDGE);
+  const edgeSrc = new Int16Array(EDGE), edgeRef = new Int16Array(EDGE), edgeCnt = new Int16Array(EDGE), edgeOrd = new Int16Array(EDGE), edgeDr = new Float32Array(EDGE);
+  const edgeKey = new Array(EDGE).fill(''); let nEdge = 0;
   // strings cached by value, rebuilt only when the number changes (no per-frame string garbage)
   const strN = new Float64Array(600).fill(NaN), strS = new Array(600).fill('');
   // site attack edges: the UNDER ATTACK warning shows for 2.5 s after a site comes under attack
@@ -239,6 +243,22 @@ export function createHud(game) {
   on('enemy:lockoff', dropHunter);
   on('enemy:killed', dropHunter);
   on('enemy:escaped', e => { dropHunter(e); toast('RUNNER ESCAPED', 'bad'); });
+  // enemy wind-ups: flash the bracket and tag it for the telegraph time
+  const TELE = 12, teleE = new Array(TELE).fill(null), teleT = new Float32Array(TELE), teleW = ['', '', '', '', '', '', '', '', '', '', '', ''];
+  const TELE_WORD = { dive: 'DIVING', bombrun: 'BOMB RUN', split: 'SPLITTING' };
+  on('enemy:telegraph', e => {
+    const en = e && (e.enemy || (e.id != null && game.enemies && game.enemies.list && game.enemies.list.find(x => x && x.id === e.id)));
+    if (!en) return;
+    let k = teleE.indexOf(en); if (k < 0) { k = 0; for (let j = 1; j < TELE; j++) if (teleT[j] < teleT[k]) k = j; }
+    teleE[k] = en; teleT[k] = Math.max(0.6, Math.min(6, +e.time || 1.2)); teleW[k] = TELE_WORD[e.type] || 'WARNING';
+  });
+  function teleOf(e) { for (let k = 0; k < TELE; k++) if (teleE[k] === e && teleT[k] > 0) return k; return -1; }
+  function teleDraw(e, x, y, s, osd) {
+    const k = teleOf(e); if (k < 0) return;
+    const c = osd ? OSD_HOT : H.enemy, on2 = blinkOn(5);
+    if (on2) { bracketPath(x, y, s * 1.25, false); osd ? ol(c, Math.max(2, 2.4 * u)) : stk(c, lwu() + 1.5 * u); }
+    tx(teleW[k], x, y - s * 1.25 - (hunting(e) || (game.combat && game.combat.lock === e) ? 30 : 12) * u, c, 'center', Math.max(12, Math.round(fs * 0.78))); // above: the ram cue sits below
+  }
   on('ram:deflect', e => {
     deflect.age = 0; deflect.speed = e && e.speed != null ? e.speed : 0;
     deflect.need = e && e.need != null ? e.need : (e && e.enemy && e.enemy.def && e.enemy.def.armorSpeed) || 0;
@@ -325,19 +345,23 @@ export function createHud(game) {
     if (yy === yy) tx(str, x, yy, c, align, px);
   }
   /** Fixed centre cues (skill pop, deflect) claim their space before trackers and markers. */
+  function teleTick(dt) { for (let k = 0; k < TELE; k++) if (teleT[k] > 0) { teleT[k] -= dt; if (teleT[k] <= 0) teleE[k] = null; } }
   function reserveFixed() {
-    nLbl = 0;
+    nLbl = 0; nEdge = 0;
     const s = skillPops[(skillHead - 1 + SKILLS) % SKILLS];
     if (s.age <= 1.2) lblAdd(cx - 120 * u, cy - 64 * u - fs * 0.7, 240 * u, fs * 1.4);
     if (deflect.age <= 1.5) lblAdd(cx - 150 * u, cy - 132 * u, 300 * u, 66 * u);
     if (nWarns) lblAdd(cx - 160 * u, cy + 98 * u, 320 * u, 44 * u); // last frame's warning line
     const t = game.mission && game.mission.timer;
     if (t && t.seconds != null) lblAdd(cx - 140 * u, 28 * u + 58 * u, 280 * u, 26 * u);   // mission timer
+    const offT = 166 * u; // speed / altitude readouts beside the side bars
+    lblAdd(cx - offT - 64 * u, cy - 14 * u, 64 * u, 60 * u); lblAdd(cx + offT, cy - 14 * u, 64 * u, 60 * u);
     const ps = game.player && game.player.state;
     if (ps === 'ready' || ps === 'landed' || ps === 'flipped') lblAdd(cx - 170 * u, cy - 92 * u, 340 * u, 270 * u); // ground panel
   }
   function measure(str, px) {
-    if (H.osd) return str.length * px * 0.56;
+    if (H.osd) { if (px < 12 * u || px < 12) px = Math.max(12, Math.round(12 * u)); return str.length * px * 0.56; } // same floor as ot()
+    if (px < 12) px = 12;
     const key = lastFontKey + px + '|' + str;
     let w = measureCache.get(key);
     if (w === undefined) { if (measureCache.size > 300) measureCache.clear(); font(px); w = ctx.measureText(str).width; measureCache.set(key, w); }
@@ -361,7 +385,9 @@ export function createHud(game) {
     W = window.innerWidth || 1280; Hh = window.innerHeight || 720;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(Hh * dpr);
-    u = clamp(Hh / 720, 0.7, 2.4);
+    hudScale = (game.settings && +game.settings.hudScale) || 1;
+    // narrow windows shrink the layout, but not below the point where 12 px text stops fitting its rows
+    u = clamp(Math.min(Hh / 720, W / 1100), 0.88, 2.4) * hudScale;
     cx = W / 2; cy = Hh / 2; fs = Math.max(11, Math.round(16 * u));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     flashRed = edgeGradient('255,40,30'); flashWhite = edgeGradient('255,255,255');
@@ -398,6 +424,7 @@ export function createHud(game) {
   const lwu = () => H.lw * (0.6 + 0.4 * u);
 
   function text(str, x, y, c, align, px) {
+    if (px < 12) px = 12;
     font(px || fs);
     ctx.textAlign = align || 'left';
     if (H.outline) {
@@ -445,6 +472,7 @@ export function createHud(game) {
 
   // ---- per-frame model update ----
   function update(dt) {
+    teleTick(dt || 0);
     if (!(dt > 0)) dt = 0;
     clock += dt;
     redFlash = Math.max(0, redFlash - dt * 2.2);
@@ -503,7 +531,7 @@ export function createHud(game) {
       return;
     }
     api.wasHidden = false;
-    if (canvas.width !== Math.round(W * dpr) || (window.innerHeight || 0) !== Hh) resize();
+    if (canvas.width !== Math.round(W * dpr) || (window.innerHeight || 0) !== Hh || ((game.settings && +game.settings.hudScale) || 1) !== hudScale) resize();
     readTheme();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, Hh);
@@ -550,9 +578,11 @@ export function createHud(game) {
     if (live && M) {
       drawEnemies();
       drawMarkers();
+      drawEdges();
       if (piloting) drawFlightPath();
     }
-    if (live) drawReticle();
+    if (live) { drawReticle(); aimPoint(game.player); }
+    captureHint();
     if (showGame) drawScoreBlock(sys);
     objBottom = showObj ? drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u) : 112 * u;
     drawTopCentre(sys);
@@ -567,7 +597,7 @@ export function createHud(game) {
   }
 
   // ================================================================ shared campaign elements (both styles)
-  let showGame = true, showObj = true, objBottom = 300;
+  let showGame = true, showObj = true, objBottom = 300, topLeftEnd = 0, topRightStart = 1e9, flightRowY = 0, sitesRight = 0;
   function readMission() {
     const m = game.mission;
     misDef = (m && m.def) || null;
@@ -657,8 +687,23 @@ export function createHud(game) {
   }
 
   // ---- mission timer
+  function drawTimeLeft(y, px) {
+    const m = game.mission; if (!m) return false;
+    let left = m.timeLeft;
+    if (left == null) { const lim = m.limit != null ? m.limit : m.def && m.def.limit; if (lim != null && m.time != null) left = lim - m.time; }
+    if (left == null || !(left <= 90) || m.state === 'ended' || m.state === 'idle') return false;
+    left = Math.max(0, left);
+    const hot = left <= 20;
+    if (hot && !blinkOn(2)) ga(0.4);
+    tx(cf(22, Math.ceil(left), timeLeftStr), cx, y, hot ? H.hot : H.wrn, 'center', px);
+    ga(1);
+    return true;
+  }
+  const timeLeftStr = n => 'TIME LEFT ' + mmss(n);
   function drawTimer(y, px) {
-    const t = game.mission && game.mission.timer; if (!t || t.seconds == null) return false;
+    const t = game.mission && game.mission.timer;
+    if (!t || t.seconds == null) return drawTimeLeft(y, px);
+    if (drawTimeLeft(y + px * 1.3, Math.round(px * 0.85))) { /* both clocks */ }
     const warn = t.warn === true || (typeof t.warn === 'number' && t.seconds <= t.warn);
     const s = Math.max(0, t.seconds), str = (t.label ? upper(t.label) + ' ' : '') + mmss(Math.ceil(s));
     if (warn && !blinkOn(2)) ga(0.45);
@@ -784,26 +829,37 @@ export function createHud(game) {
         }
       }
       if (isGate && !nextGate) continue;
-      // off screen: clamp to an ellipse and point toward it
       let ax = vx, ay = -vy;
       if (vz > -0.5 && Math.abs(ax) < 1e-3 && Math.abs(ay) < 1e-3) ay = 1;
       const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
-      let px = cx + ax * rx, py = cy + ay * ry;
-      const ang = Math.atan2(ay * ry, ax * rx), s = 7 * u;
-      // keep the edge marker out of reserved blocks (objective list, radio, scope): slide it along the edge
-      const px0 = px, py0 = py, side = Math.abs(ax) > Math.abs(ay);
-      for (let k = 0; k < 16 && lblHit(px - 14 * u, py - 14 * u, 28 * u, 28 * u, false); k++) {
-        const o = (k % 2 ? -1 : 1) * 30 * u * Math.ceil((k + 1) / 2);
-        if (side) py = clamp(py0 + o, 40 * u, Hh - 40 * u); else px = clamp(px0 + o, 40 * u, W - 40 * u);
+      if (fol) { // a followed threat already has its enemy chevron when it ranks; queue it as a threat otherwise
+        let dup = false; for (let k = 0; k < nEdge; k++) if (edgeSrc[k] === 0 && game.enemies.list[arrowIdx[edgeRef[k]]] === fol) { dup = true; break; }
+        if (dup) continue;
       }
-      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
-      ctx.beginPath(); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, -s * 0.8); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, s * 0.8);
-      line(c, Math.max(1.6, 2 * u));
-      ctx.restore();
-      markerGlyph(kind, px, py, 5.5 * u, c);
-      ptx(kind === 'gate' ? cf(50 + i, dr, gateStr) : kind === 'land' ? cf(80 + i, dr, landStr) : dStr, px - ax * 24 * u, py - ay * 14 * u + (ay > 0.5 ? -4 * u : 6 * u), c, 'center', sm);
+      pushEdge(1, i, Math.atan2(ay, ax), kind === 'threat' ? 1 + d / 5000 : 0, kind, ax, ay, dr);
     }
     plain();
+  }
+  function drawMarkerEdge(m, i, ax, ay, dr, count) {
+    const kind = m.kind || 'waypoint', c = markerColor(kind), sm = Math.round(fs * (H.osd ? 0.68 : 0.8));
+    const rx = W * 0.36, ry = Hh * 0.38;
+    let px = cx + ax * rx, py = cy + ay * ry;
+    const ang = Math.atan2(ay * ry, ax * rx), s = 7 * u;
+    // keep the edge marker out of reserved blocks (objective list, radio, scope): slide it along the edge
+    const px0 = px, py0 = py, side = Math.abs(ax) > Math.abs(ay);
+    for (let k = 0; k < 16 && lblHit(px - 14 * u, py - 14 * u, 28 * u, 28 * u, false); k++) {
+      const o = (k % 2 ? -1 : 1) * 30 * u * Math.ceil((k + 1) / 2);
+      if (side) py = clamp(py0 + o, 40 * u, Hh - 40 * u); else px = clamp(px0 + o, 40 * u, W - 40 * u);
+    }
+    lblAdd(px - 12 * u, py - 12 * u, 24 * u, 24 * u);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, -s * 0.8); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, s * 0.8);
+    line(c, Math.max(1.6, 2 * u));
+    ctx.restore();
+    markerGlyph(kind, px, py, 5.5 * u, c);
+    const dStr = cf(20 + i, dr * (H.osd ? 1 : -1), H.osd ? distO : distL);
+    const lab = kind === 'gate' ? cf(50 + i, dr, gateStr) : kind === 'land' ? cf(80 + i, dr, landStr) : dStr;
+    ptx(count > 1 ? count + (H.osd ? 'X ' : 'x ') + lab : lab, px - ax * 24 * u, py - ay * 14 * u + (ay > 0.5 ? -4 * u : 6 * u), c, 'center', sm);
   }
   /** Markers on a radar / scope disc (centre rx, ry, radius R). */
   function radarMarkers(pp, rx, ry, R, rightX, rightZ) {
@@ -831,10 +887,25 @@ export function createHud(game) {
     const nm = upper(p.name || 'PAD'), lb = p.label ? upper(p.label) : '';
     return lb && lb !== nm ? nm + ' - ' + lb : nm;
   }
+  /** Rate layout (acro, or angle with a rigid camera): arming is its own switch and W / RT is the collective. */
+  function rateLayout(fl) {
+    const st = game.settings || {};
+    return (fl.mode || st.flightMode) === 'acro' || !!(fl.rigid || st.rigidCam);
+  }
   function liftHint(fl, pad) {
-    const acro = (fl.mode || (game.settings && game.settings.flightMode)) === 'acro';
-    if (pad) return acro ? (game.settings && game.settings.throttleMode === 'stick' ? 'LEFT STICK UP TO LIFT OFF' : 'SQUEEZE  RT  TO LIFT OFF') : 'HOLD  A  TO LIFT OFF';
-    return acro ? 'HOLD  W  OR  SPACE  TO LIFT OFF' : 'HOLD  SPACE  TO LIFT OFF';
+    const rate = rateLayout(fl);
+    if (pad) return rate ? (game.settings && game.settings.throttleMode === 'stick' ? 'LEFT STICK UP TO LIFT OFF' : 'SQUEEZE  RT  TO LIFT OFF') : 'HOLD  A  TO LIFT OFF';
+    return rate ? 'RAISE THROTTLE  (W)' : 'HOLD  SPACE  TO LIFT OFF';
+  }
+  function liftSub(fl, pad) {
+    const rate = rateLayout(fl);
+    if (pad) return rate ? 'RIGHT STICK ROLL / PITCH  -  LEFT STICK YAW' : 'LEFT STICK MOVES  -  RIGHT STICK AIMS';
+    return rate ? 'A / D ROLL  -  ARROWS PITCH AND YAW' : 'W FORWARD  -  MOUSE STEERS';
+  }
+  function armHint(fl, pad) {
+    const rate = rateLayout(fl);
+    if (pad) return rate ? 'PRESS  BACK  TO ARM' : 'PRESS  A  TO ARM';
+    return rate ? 'PRESS  E  TO ARM' : 'PRESS  E  OR  SPACE  TO ARM';
   }
   function drawGroundPanel(pl, pstate) {
     const fl = pl.flight || {}, pad = deviceIsPad();
@@ -852,12 +923,12 @@ export function createHud(game) {
       if (pn) tx(pn, cx, cy - 58 * u, H.col, 'center', md);
       if (!armed) {
         tx('DISARMED', cx, yS, H.col, 'center', big);
-        ga(0.6 + 0.4 * Math.abs(Math.sin(clock * 3))); tx(pad ? 'PRESS  BACK  TO ARM' : 'PRESS  E  TO ARM', cx, yS + 30 * u, H.hi, 'center', md); ga(1);
+        ga(0.6 + 0.4 * Math.abs(Math.sin(clock * 3))); tx(armHint(fl, pad), cx, yS + 30 * u, H.hi, 'center', md); ga(1);
       } else if (clock - armedT < 1.5 && armedT > -99) {
         if (blinkOn(3)) tx('ARMED', cx, yS, H.osd ? H.col : H.good, 'center', big);
       } else {
-        tx('THROTTLE UP', cx, yS, H.col, 'center', big);
-        tx(liftHint(fl, pad), cx, yS + 30 * u, H.hi, 'center', md);
+        tx(liftHint(fl, pad), cx, yS, H.col, 'center', Math.round(big * 0.66));
+        tx(liftSub(fl, pad), cx, yS + 28 * u, H.hi, 'center', sm);
         const thr = clamp01(fl.thrust != null ? fl.thrust : fl.throttle || 0);
         tx('THR', cx - 104 * u, yS + 54 * u, H.col, 'right', sm);
         segBar(cx - 96 * u, yS + 50 * u, 192 * u, 8 * u, thr, 16, H.col, null);
@@ -932,11 +1003,45 @@ export function createHud(game) {
     const d = t ? t.danger : e.def && e.def.threat != null ? 0.4 + e.def.threat * 0.45 : 1;
     return hunting(e) ? d * 3 : d;
   }
-  /** Ram rule for the locked target: { slow, need }. Armour (def.armorSpeed) needs closing speed. */
+  /**
+   * Armour rule, the same one combat uses (game.combat.armorCheck when present, else the identical
+   * local copy): the player's own speed counts (fully when he flies at it, else along the line),
+   * against armorSpeed, times weakSpot for a rear or top hit. Fills armr { need, front, weakNeed, have, weak, ok }.
+   */
+  const armr = { need: 0, front: 0, weakNeed: 0, have: 0, weak: false, ok: true };
+  function armourInfo(e) {
+    const def = e.def || {}, P = game.player, scale = (game.combat && game.combat.tuning && game.combat.tuning.armorScale) || 1;
+    let r = null;
+    try { r = game.combat && game.combat.armorCheck ? game.combat.armorCheck(e, P) : null; } catch (err) { r = null; }
+    const ws = def.weakSpot != null ? def.weakSpot : 1;
+    if (r) {
+      armr.need = r.need; armr.have = r.have; armr.weak = !!r.weak; armr.ok = !!r.ok;
+      armr.front = r.weak && ws ? r.need / ws : r.need; armr.weakNeed = armr.front * ws;
+      return armr;
+    }
+    const pv = P && P.vel, pp = P && P.pos;
+    let nx = 0, ny = 0, nz = -1;
+    if (pp && e.pos) { nx = e.pos.x - pp.x; ny = e.pos.y - pp.y; nz = e.pos.z - pp.z; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; }
+    const sp = pv ? Math.hypot(pv.x, pv.y, pv.z) : 0, along = pv ? pv.x * nx + pv.y * ny + pv.z * nz : 0;
+    armr.have = sp > 1 && along / sp >= Math.cos(def.armorCone != null ? def.armorCone : 0.87) ? sp : Math.max(0, along);
+    const fx = Math.sin(e.yaw || 0), fz = Math.cos(e.yaw || 0), front = -(fx * nx + fz * nz);
+    armr.weak = front < -0.3 || -ny > 0.6;
+    armr.front = (def.armorSpeed || 0) * scale; armr.weakNeed = armr.front * ws;
+    armr.need = armr.weak ? armr.weakNeed : armr.front;
+    armr.ok = !def.armorSpeed || armr.have >= armr.need;
+    return armr;
+  }
+  let armKey = -1, armStrO = '', armStrL = '';
+  function armourStr(osd) {
+    const f = kmh(armr.front), w = kmh(armr.weakNeed), k = f * 10000 + w;
+    if (k !== armKey) { armKey = k; armStrO = 'NEED ' + f + ' KM/H' + (w !== f ? ' (REAR/TOP ' + w + ')' : ''); armStrL = 'Armour: need ' + f + ' km/h' + (w !== f ? ' (rear/top ' + w + ')' : ''); }
+    return osd ? armStrO : armStrL;
+  }
+  /** Ram rule for the locked target. Armour: the shared armour rule (own speed, rear / top factor). */
   let ramNeed = 0;
   function ramSlow(e, closing, own) {
     const armor = e.def && e.def.armorSpeed;
-    if (armor) { ramNeed = armor; return closing < armor; }
+    if (armor) { const a = armourInfo(e); ramNeed = a.need; return !a.ok; }
     const minSpd = game.combat && game.combat.ramMinSpeed;
     ramNeed = minSpd || 0;
     return minSpd != null && closing < minSpd && own < minSpd;
@@ -994,7 +1099,12 @@ export function createHud(game) {
       }
     }
     // boss pointer & off-screen arrows
-    for (let k = 0; k < nArrows; k++) drawArrow(list[arrowIdx[k]], arrowIdx[k], k);
+    for (let k = 0; k < nArrows; k++) { // queued; drawEdges() merges them with mission markers
+      const e = list[arrowIdx[k]], i = arrowIdx[k];
+      let ax = arrowVX[i], ay = -arrowVY[i], l = Math.hypot(ax, ay);
+      if (l < 1e-3) { ax = 0; ay = 1; l = 1; }
+      pushEdge(0, k, Math.atan2(ay / l, ax / l), 1 + (1 - clamp01(arrowScore[k])), e.isBoss ? 'boss' : e.type || 'enemy', ax / l, ay / l, eDist[i]);
+    }
     plain();
   }
 
@@ -1061,6 +1171,7 @@ export function createHud(game) {
     const lyy = place(lx, ly, measure(lab, lpx), lpx, locked ? 2 : 1, 'left', locked);
     if (lyy === lyy) text(lab, lx, lyy, col, 'left', lpx);
     if (hunting(e) && blinkOn(3)) { ctx.beginPath(); ctx.arc(x, y, s + 12 * u, 0, 6.2832); stk(H.enemy, lwu() + u); text('HUNTING YOU', x, y - s - 18 * u, H.enemy, 'center', Math.round(small)); }
+    teleDraw(e, x, y, s, false);
     if (locked) {
       // closing speed along the line of sight
       let closing = 0;
@@ -1070,10 +1181,10 @@ export function createHud(game) {
         closing = -((ev.x - pv.x) * dx + (ev.y - pv.y) * dy + (ev.z - pv.z) * dz) / dl;
       }
       const own = game.player.vel ? Math.hypot(game.player.vel.x, game.player.vel.y, game.player.vel.z) : 0;
-      // a ram needs either our own speed or the closing speed above the threshold (armour: closing speed)
+      // a ram needs either our own speed or the closing speed above the threshold (armour: armourInfo())
       const slow = ramSlow(e, closing, own), armor = !!(e.def && e.def.armorSpeed);
       text('CLOSING ' + Math.max(0, kmh(closing)) + ' km/h', lx, ly + small * 1.25, slow ? H.warn : H.good, 'left', Math.round(small * 0.95));
-      text(slow ? (armor ? 'ARMOUR: NEED ' + kmh(ramNeed) + ' km/h' : 'TOO SLOW') : 'RAM!', x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0), slow ? H.warn : H.accent, 'center', Math.round(fs * 1.1));
+      text(armor ? (slow ? armourStr(false) : 'RAM! ' + armourStr(false)) : slow ? 'TOO SLOW' : 'RAM!', x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0), slow ? H.warn : H.accent, 'center', Math.round(fs * 1.1));
     }
     // hp pips
     if (e.maxHp > 1 && !boss) {
@@ -1087,8 +1198,38 @@ export function createHud(game) {
     ga(1); plain();
   }
 
-  function drawArrow(e, i, rank) {
-    if (H.osd) { osdArrow(e, i, rank); return; }
+  function pushEdge(src, ref, ang, pri, key, ax, ay, d) {
+    if (nEdge >= EDGE) return;
+    edgeSrc[nEdge] = src; edgeRef[nEdge] = ref; edgeAng[nEdge] = ang; edgePri[nEdge] = pri; edgeKey[nEdge] = key; edgeAx[nEdge] = ax; edgeAy[nEdge] = ay; edgeDr[nEdge] = d; edgeCnt[nEdge] = 1; nEdge++;
+  }
+  /** Draw the queued edge markers: most important first (objectives always), same type within 8 degrees merged. */
+  function drawEdges() {
+    if (!nEdge) return;
+    for (let i = 0; i < nEdge; i++) edgeOrd[i] = i;
+    for (let i = 1; i < nEdge; i++) { const v = edgeOrd[i]; let j = i - 1; while (j >= 0 && edgePri[edgeOrd[j]] > edgePri[v]) { edgeOrd[j + 1] = edgeOrd[j]; j--; } edgeOrd[j + 1] = v; }
+    let shown = 0;
+    const acc = edgeOrd; // accepted entries are compacted to the front of edgeOrd
+    for (let k = 0; k < nEdge; k++) {
+      const a = edgeOrd[k];
+      let merged = false;
+      for (let j = 0; j < shown; j++) {
+        const b = acc[j];
+        let da = Math.abs(edgeAng[a] - edgeAng[b]); if (da > Math.PI) da = 2 * Math.PI - da;
+        if (edgeKey[a] === edgeKey[b] && da < 0.14) { edgeCnt[b]++; merged = true; break; }
+      }
+      if (merged) continue;
+      if (shown < EDGE_MAX || edgePri[a] < 1) acc[shown++] = a; // objectives (priority 0) are never dropped
+    }
+    const list = game.enemies && game.enemies.list, ml = game.mission && game.mission.markers;
+    for (let j = 0; j < shown; j++) {
+      const a = acc[j];
+      if (edgeSrc[a] === 0) { const k = edgeRef[a], i = arrowIdx[k]; if (list && list[i]) drawArrow(list[i], i, k, edgeCnt[a]); }
+      else if (ml && ml[edgeRef[a]]) drawMarkerEdge(ml[edgeRef[a]], edgeRef[a], edgeAx[a], edgeAy[a], edgeDr[a], edgeCnt[a]);
+    }
+    plain();
+  }
+  function drawArrow(e, i, rank, count) {
+    if (H.osd) { osdArrow(e, i, rank, count); return; }
     let ax = arrowVX[i], ay = -arrowVY[i];
     let l = Math.hypot(ax, ay);
     if (l < 1e-3) { ax = 0; ay = 1; l = 1; } // directly behind: point down
@@ -1108,7 +1249,7 @@ export function createHud(game) {
     ga((0.6 + urg * 0.4) * pulse);
     if (rank < 3) {
       const tx = px - ax * (size + 14 * u), ty = py - ay * (size + 8 * u);
-      text(Math.round(eDist[i]) + 'm', clamp(tx, 30 * u, W - 30 * u), clamp(ty, 20 * u, Hh - 20 * u), H.enemy, 'center', Math.round(fs * 0.8));
+      ptx(count > 1 ? count + 'x ' + Math.round(eDist[i]) + 'm' : cf(170 + rank, Math.round(eDist[i]), distLm), clamp(tx, 30 * u, W - 30 * u), clamp(ty, 20 * u, Hh - 20 * u), H.enemy, 'center', Math.round(fs * 0.8));
     }
     ga(1); plain();
   }
@@ -1584,11 +1725,13 @@ export function createHud(game) {
     lblAdd(0, 0, 280 * u, objBottom + 6 * u);       // top-left block (link, mission, score, objectives) from last frame
     lblAdd(0, Hh - 150 * u, 380 * u, 150 * u);       // radio + site bars
     lblAdd(W - 140 * u, Hh - 150 * u, 140 * u, 150 * u); // scope
-    if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); layer(1); if (piloting) drawFlightPath(); }
-    if (live) osdCross();
+    if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); drawEdges(); layer(1); if (piloting) drawFlightPath(); }
+    if (live) { osdCross(); aimPoint(pl); }
+    captureHint();
     const yObj = osdLinkBlock(pl, sys, mx, my, hasPl);
     layer(0.75);
-    objBottom = pstate !== 'selecting' && showObj ? drawObjectives(mx, yObj, Math.round(fs * 0.76), 17 * u) : yObj;
+    layer(1); // pending objectives: OSD white with the full dark edge (done ones are dimmed in drawObjectives)
+    objBottom = pstate !== 'selecting' && showObj ? drawObjectives(mx, yObj, Math.round(fs * 0.76), Math.max(17 * u, Math.max(12, fs * 0.76) * 1.3)) : yObj;
     layer(1);
     osdTopCentre(pl, sys, my, flying, live);
     if (hasPl) { osdBattery(pl, sys, W - mx, my); osdFlightRow(pl, pstate); }
@@ -1608,6 +1751,36 @@ export function createHud(game) {
   }
 
   // ---- centre: crosshair, artificial horizon, pitch ladder
+  /** Angle mode: the aim point (where the pilot is steering) as a small open diamond, when it leads the nose by > 1.5 deg. */
+  function aimPoint(pl) {
+    const fl = pl && pl.flight; if (!fl || rateLayout(fl) || !M) return;
+    let dx, dy, dz;
+    const ad = fl.aimDir, ay0 = fl.aim && fl.aim.yaw != null ? fl.aim.yaw : fl.aimYaw, ap0 = fl.aim && fl.aim.pitch != null ? fl.aim.pitch : fl.aimPitch;
+    if (ad && ad.x != null) { dx = ad.x; dy = ad.y; dz = ad.z; }
+    else if (ay0 != null && ap0 != null) { const cp = Math.cos(ap0); dx = -Math.sin(ay0) * cp; dy = Math.sin(ap0); dz = -Math.cos(ay0) * cp; }
+    else return;
+    const f = fl.forward; let lead = fl.aimLead;
+    if (lead == null && f && f.x != null) { const l = Math.hypot(dx, dy, dz) || 1; lead = Math.acos(clamp((f.x * dx + f.y * dy + f.z * dz) / l, -1, 1)); }
+    if (lead == null || lead < 0.026) return;
+    const p = pl.pos || fl.pos; if (!p) return;
+    view(p.x + dx * 200, p.y + dy * 200, p.z + dz * 200);
+    if (vz > -0.5) return;
+    toScreen();
+    if (sx < 0 || sx > W || sy < 0 || sy > Hh) return;
+    const r = 7 * u, c = H.osd ? H.col : H.hi;
+    ga(0.85);
+    ctx.beginPath(); ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r, sy); ctx.closePath();
+    if (H.osd) ol(c, Math.max(1.2, 1.3 * u)); else stk(c, Math.max(1.2, 1.3 * u));
+    ga(1); plain();
+  }
+  function captureHint() {
+    const inp = game.input;
+    if (game.state !== 'playing' || game.bot || !inp || inp.hasPointerLock !== false || deviceIsPad()) return;
+    ga(0.6 + 0.4 * Math.abs(Math.sin(clock * 2.5)));
+    const ps = game.player && game.player.state, gnd = ps === 'ready' || ps === 'landed' || ps === 'flipped';
+    tx('CLICK TO CAPTURE MOUSE', cx, gnd ? cy + 192 * u : cy + 30 * u, H.col, 'center', Math.max(12, Math.round(fs * 0.85)));
+    ga(1);
+  }
   function osdCross() {
     const a = 4 * u, b = 12 * u;
     ctx.beginPath();
@@ -1718,7 +1891,9 @@ export function createHud(game) {
     if (hunting(e)) {
       if (blinkOn(3)) { ctx.beginPath(); ctx.arc(x, y, s * 1.45 + 4 * u, 0, 6.2832); ol(OSD_HOT, Math.max(1.4, 1.8 * u)); }
       ot('HUNTING', x, y - s * 1.45 - 12 * u, OSD_HOT, 'center', sm);
-    } else if (!locked && named && ty === ty && e.def && e.def.armorSpeed) ot('ARMR', lx, ty + sm * 2.3, H.col, 'left', sm);
+    }
+    teleDraw(e, x, y, s, true);
+    if (hunting(e)) { /* tagged above */ } else if (!locked && named && ty === ty && e.def && e.def.armorSpeed) ot('ARMR', lx, ty + sm * 2.3, H.col, 'left', sm);
     if (locked) {
       // tracker gate: inner ticks + LOCK tag
       const q = s * 0.38;
@@ -1736,13 +1911,14 @@ export function createHud(game) {
       }
       const own = pv ? Math.hypot(pv.x, pv.y, pv.z) : 0;
       // ram rule: own speed OR closing speed >= ramMinSpeed, otherwise it is a harmful bump;
-      // armoured types need closing speed above def.armorSpeed
+      // armoured types: the shared armour rule (own speed, rear / top factor), see armourInfo()
       const slow = ramSlow(e, closing, own), armor = !!(e.def && e.def.armorSpeed);
       ot(cs(7, Math.max(0, kmh(closing)), 'CLS ', 'KM/H'), lx, ty + sm * 2.3, slow ? OSD_HOT : H.col, 'left', sm);
       const cy2 = y + s + 13 * u + (pips ? 9 * u : 0);
       if (deflect.age <= 1.5) { /* the deflect cue says it */ }
+      else if (armor) { if (slow) ga(blinkOn(3) ? 1 : 0.4); ot(armourStr(true), x, cy2, slow ? OSD_HOT : H.col, 'center', sm); ga(1); if (!slow) oinv('RAM', x, cy2 + sm * 1.4, Math.round(fs * 0.9), H.col, '#000'); }
       else if (!slow) oinv('RAM', x, cy2, Math.round(fs * 0.9), H.col, '#000');
-      else { ga(blinkOn(3) ? 1 : 0.4); ot(cs(armor ? 8 : 9, kmh(ramNeed), armor ? 'NEED ' : 'TOO SLOW <', 'KM/H'), x, cy2, OSD_HOT, 'center', sm); ga(1); }
+      else { ga(blinkOn(3) ? 1 : 0.4); ot(cs(9, kmh(ramNeed), 'TOO SLOW <', 'KM/H'), x, cy2, OSD_HOT, 'center', sm); ga(1); }
     }
     if (pips) {
       const pw = 5 * u, gap = 3 * u, n = Math.min(e.maxHp, 8), tot = n * pw + (n - 1) * gap, py = y + s + 5 * u;
@@ -1755,7 +1931,7 @@ export function createHud(game) {
     ga(1); plain();
   }
 
-  function osdArrow(e, i, rank) {
+  function osdArrow(e, i, rank, count) {
     let ax = arrowVX[i], ay = -arrowVY[i];
     let l = Math.hypot(ax, ay);
     if (l < 1e-3) { ax = 0; ay = 1; l = 1; }
@@ -1776,7 +1952,7 @@ export function createHud(game) {
     if (rank < 3) {
       ga(a);
       const tx = px - ax * (size + 16 * u), ty = py - ay * (size + 10 * u);
-      ptx(cf(150 + rank, Math.round(eDist[i]), distO), clamp(tx, 30 * u, W - 30 * u), clamp(ty, 20 * u, Hh - 20 * u), H.col, 'center', Math.round(fs * 0.68));
+      ptx(count > 1 ? count + 'X ' + distO(Math.round(eDist[i])) : cf(150 + rank, Math.round(eDist[i]), distO), clamp(tx, 30 * u, W - 30 * u), clamp(ty, 20 * u, Hh - 20 * u), H.col, 'center', Math.round(fs * 0.68));
       ga(1);
     }
   }
@@ -1800,7 +1976,8 @@ export function createHud(game) {
       ot(cs(10, lost ? 0 : Math.round(q * 100), 'LQ ', ''), x + 36 * u, y, c, 'left', px);
       ga(1);
       if (strN[11] !== rssi * 1000 + latMs) { strN[11] = rssi * 1000 + latMs; strS[11] = 'RSSI ' + rssi + 'DBM  LAT ' + latMs + 'MS'; }
-      ot(strS[11], x, y + 19 * u, OSD_DIM, 'left', sm);
+      ot(strS[11], x, y + Math.max(19 * u, 15), OSD_DIM, 'left', sm);
+      topLeftEnd = x + measure(strS[11], Math.max(12, sm));
       const jam = jamLevel();
       if (jam > 0.03) {
         ga(jam > 0.5 && !blinkOn(3) ? 0.4 : 1);
@@ -1809,14 +1986,19 @@ export function createHud(game) {
         ga(1);
       }
     }
-    // mission
-    let yy = y + 50 * u;
+    // mission (line heights measured from the real text size, so wrapped lines push the blocks below)
+    const lhS = Math.max(14 * u, Math.max(12, sm) * 1.3), lhP = Math.max(19 * u, Math.max(12, px) * 1.25);
+    let yy = y + 50 * u, yEnd = yy + lhP;
     const wv = sys.waves;
     if (misOn) {
       const ph = game.mission && game.mission.phase;
       ot('M' + (misDef.index || '') + ' ' + upper(misDef.name || ''), x, yy, H.col, 'left', px);
-      if (ph && ph.name && ph.id !== 'prelaunch') ot(upper(ph.name), x, yy + 19 * u, OSD_DIM, 'left', sm);
-      else if (misDef.tagline && pl && pl.state === 'ready') { const tl = wrapText(misDef.tagline, 40, 2); ot(tl[0], x, yy + 19 * u, OSD_DIM, 'left', sm); if (tl[1]) ot(tl[1], x, yy + 33 * u, OSD_DIM, 'left', sm); }
+      if (ph && ph.name && ph.id !== 'prelaunch') { ot(upper(ph.name), x, yy + lhP, OSD_DIM, 'left', sm); yEnd = yy + lhP + lhS; }
+      else if (misDef.tagline && pl && pl.state === 'ready') {
+        const tl = wrapText(misDef.tagline, clamp(Math.floor((cx - 150 * u - x) / (Math.max(12, sm) * 0.56)), 16, 40), 3); // clear of the centre timer
+        for (let k = 0; k < tl.length; k++) ot(tl[k], x, yy + lhP + k * lhS, OSD_DIM, 'left', sm);
+        yEnd = yy + lhP + tl.length * lhS;
+      }
     } else if (wv && wv.index > 0) {
       if (wv.state === 'countdown' && wv.countdown > 0) {
         ot((nextBoss ? 'BOSS IN ' : 'NEXT WAVE ') + Math.ceil(wv.countdown) + 'S', x, yy, nextBoss ? OSD_HOT : H.col, 'left', px);
@@ -1827,20 +2009,20 @@ export function createHud(game) {
       }
     }
     // score (secondary game layer)
-    const sc = sys.score; if (!sc || !showGame) return y + (sc ? 100 : 150) * u;
-    yy = y + 100 * u;
+    const sc = sys.score; if (!sc || !showGame) return Math.max(y + (sc ? 100 : 150) * u, yEnd + 8 * u);
+    yy = Math.max(y + 100 * u, yEnd + lhP * 0.6);
     layer(0.75);
     ot(cf(12, sc.score || 0, scoreStr), x, yy, H.col, 'left', px);
     const combo = sc.combo || 1;
-    ot('KILLS ' + (sc.kills || 0) + (combo > 1 ? '  X' + (Number.isInteger(combo) ? combo : combo.toFixed(1)) : ''), x, yy + 19 * u, H.col, 'left', sm);
+    ot('KILLS ' + (sc.kills || 0) + (combo > 1 ? '  X' + (Number.isInteger(combo) ? combo : combo.toFixed(1)) : ''), x, yy + lhP, H.col, 'left', sm);
     if (combo > 1) {
-      const v = clamp01(sc.comboTimer == null ? 1 : sc.comboTimer), bw3 = 96 * u, by = yy + 30 * u, b = ow();
+      const v = clamp01(sc.comboTimer == null ? 1 : sc.comboTimer), bw3 = 96 * u, by = yy + lhP + lhS * 0.8, b = ow();
       plain(); ctx.fillStyle = OSD_INK; ctx.fillRect(x - b, by - b, bw3 + 2 * b, 3 * u + 2 * b);
       ctx.fillStyle = OSD_EMPTY; ctx.fillRect(x, by, bw3, 3 * u);
       ctx.fillStyle = H.col; ctx.fillRect(x, by, bw3 * v, 3 * u);
     }
     layer(1);
-    return y + 150 * u;
+    return Math.max(y + 150 * u, yy + lhP + lhS * 1.6);
   }
 
   const scoreStr = n => 'SCORE ' + fmt(n);
@@ -1851,10 +2033,13 @@ export function createHud(game) {
   function osdTopCentre(pl, sys, y, flying, piloting) {
     const sm = Math.round(fs * 0.72);
     const sc = sys.score, mt = sc && sc.stats && sc.stats.time != null ? sc.stats.time : clock;
-    const recX = cx - 150 * u, rs = cf(13, Math.floor(mt), recStr);
-    ot(rs, recX, y, H.col, 'right', sm);
-    if (blinkOn(0.75)) { ctx.beginPath(); ctx.arc(recX - rs.length * sm * 0.56 - 9 * u, y, 4 * u, 0, 6.2832); ofl(H.col); }
-    if (flying) ot(cf(14, Math.floor(flyTime), flyStr), cx + 150 * u, y, H.col, 'left', sm);
+    const recX = cx - 150 * u, rs = cf(13, Math.floor(mt), recStr), smp = Math.max(12, sm);
+    // top row: REC is dropped on narrow windows, and anything that would touch the link or battery blocks
+    if (W >= 900 && recX - measure(rs, smp) - 18 * u > topLeftEnd) {
+      ot(rs, recX, y, H.col, 'right', sm);
+      if (blinkOn(0.75)) { ctx.beginPath(); ctx.arc(recX - measure(rs, smp) - 9 * u, y, 4 * u, 0, 6.2832); ofl(H.col); }
+    }
+    if (flying) { const fsS = cf(14, Math.floor(flyTime), flyStr); if (cx + 150 * u + measure(fsS, smp) < topRightStart - 8 * u) ot(fsS, cx + 150 * u, y, H.col, 'left', sm); }
     if (piloting) osdCompass(y);
     if (flying) osdHome(pl, y + 44 * u);
     const t = drawTimer(y + 70 * u, Math.round(fs * 1.05));
@@ -1863,7 +2048,7 @@ export function createHud(game) {
 
   function osdCompass(y) {
     let hdg = Math.atan2(fwdX, -fwdZ) * RAD2DEG; if (hdg < 0) hdg += 360;
-    const half = 112 * u, span = 50, ppd = half / span, sm = Math.round(fs * 0.72);
+    const half = Math.min(112 * u, Math.max(40 * u, Math.min(cx - topLeftEnd, topRightStart - cx) - 16 * u)), span = 50, ppd = half / span, sm = Math.round(fs * 0.72);
     ctx.beginPath();
     for (let d = Math.ceil((hdg - span) / 10) * 10; d <= hdg + span; d += 10) {
       const x = cx + (d - hdg) * ppd, major = ((d % 30) + 30) % 30 === 0;
@@ -1940,6 +2125,7 @@ export function createHud(game) {
     if (cell > 5) cell /= Math.max(1, Math.round(cell / 3.9)); // a pack voltage: show it per cell
     const vs = cf(17, Math.round(cell * 100), n => (n / 100).toFixed(2) + 'V');
     ga(low && !on ? 0.35 : 1); ot(vs, xr, y, c, 'right', big); ga(1);
+    topRightStart = xr - measure(vs, big) - 40 * u;
     const iw = 24 * u, ih = 12 * u, ix = xr - vs.length * big * 0.56 - 10 * u - iw - 3 * u, iy = y - ih / 2;
     ctx.beginPath(); ctx.rect(ix, iy, iw, ih); ctx.rect(ix + iw, iy + ih * 0.3, 3 * u, ih * 0.4);
     ol(c, Math.max(1.2, 1.4 * u));
@@ -2017,17 +2203,23 @@ export function createHud(game) {
     const fr = Math.round(fs * 0.82);
     const mk = (mode === 'DISARMED' ? 1000 : mode === 'LAUNCH' ? 2000 : mode === 'ACRO' ? 3000 : 4000) + t;
     if (strN[4] !== mk) { strN[4] = mk; strS[4] = mode + '   THR ' + (t < 0 ? '--' : t) + '%'; }
-    ot(strS[4], cx, Hh - 28 * u, H.col, 'center', fr);
+    const half = measure(strS[4], fr) / 2;
+    let fy = Hh - 28 * u;
+    if (cx - half < sitesRight + 10 * u) fy = Hh - 28 * u - nSites * Math.max(19 * u, 16) - 18 * u; // narrow: above the site bars
+    if (cx + half + 100 * u > W - 150 * u) fy = Math.min(fy, Hh - 170 * u); // and clear of the scope
+    flightRowY = fy;
+    ot(strS[4], cx, fy, H.col, 'center', fr);
     // boost flag only while boosting (blinking) or while it refills
-    if (pl.boosting) { if (blinkOn(3)) oinv('BST', cx + 112 * u, Hh - 28 * u, fr, H.col, '#000'); }
-    else if (bo < 100) ot(cs(19, bo, 'BST ', '%'), cx + 92 * u, Hh - 28 * u, H.col, 'left', fr);
+    if (pl.boosting) { if (blinkOn(3)) oinv('BST', cx + 112 * u, flightRowY, fr, H.col, '#000'); }
+    else if (bo < 100) ot(cs(19, bo, 'BST ', '%'), cx + 92 * u, flightRowY, H.col, 'left', fr);
     ga(1);
   }
 
   // ---- bottom-left: site integrity
   function osdSites(sys, x, yb) {
-    const def = sys.defense; if (!def || !def.sites || !nSites) return yb + 8 * u;
-    const sm = Math.round(fs * 0.78), rowH = 19 * u, cw = sm * 0.56, on = blinkOn(2.5);
+    const def = sys.defense; if (!def || !def.sites || !nSites) { sitesRight = 0; return yb + 8 * u; }
+    const sm = Math.round(fs * 0.78), rowH = Math.max(19 * u, 16), cw = Math.max(12, sm) * 0.56, on = blinkOn(2.5);
+    sitesRight = x + cw * 10 + 84 * u + 7 * u + cw * 4;
     for (let i = 0; i < nSites; i++) {
       const id = siteList[i], s = def.sites[id]; if (!s) continue;
       const y = yb - (nSites - 1 - i) * rowH, v = clamp01(s.integrity == null ? 1 : s.integrity);

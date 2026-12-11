@@ -28,38 +28,53 @@ const CONDITIONS = {
 const ROUTE_NAMES = { convoy: 'Convoy road', gorge: 'Gorge runner', river: 'River runner', hills: 'Hills runner', lakeside: 'Lakeside runner', carrier: 'Carrier path' };
 const MEDALS = ['bronze', 'silver', 'gold'];
 
-// control reminder rows: [action, keyboard (html), gamepad]. Angle mode is the default; acro has its own sticks.
+// Control rows: [action, keyboard (html), gamepad, essential?]. Checked against src/core/input.js and
+// player.js: in angle mode Space / Enter / A also arm; in the rate layout (acro, rigid angle) arming is its own
+// press (E / Enter, Back / R3). Boost is Shift, gamepad X or RB (never the throttle trigger).
 const KEYS_ANGLE = [
-  ['Arm / disarm', '<kbd>E</kbd> <small>or Enter</small>', 'Back / R3'],
-  ['Aim', '<kbd>Mouse</kbd>', 'Right stick'],
-  ['Throttle / brake', '<kbd>W</kbd><kbd>S</kbd>', 'RT / LT'],
-  ['Strafe', '<kbd>A</kbd><kbd>D</kbd>', 'Left stick'],
-  ['Climb / descend', '<kbd>Space</kbd> / <kbd>C</kbd> <small>or Q</small>', 'A or RB / B or LB'],
-  ['Land', 'hold <kbd>C</kbd>', 'hold B'],
-  ['Boost', '<kbd>Shift</kbd>', 'X / RB'],
-  ['Angle / acro', '<kbd>M</kbd>', 'L3'],
-  ['Pick a pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad L / U / R'],
-  ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back'],
-  ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y'],
-  ['Pause', '<kbd>Esc</kbd>', 'Start'],
+  ['Arm / disarm', '<kbd>E</kbd> or <kbd>Space</kbd>', 'A (or Back / R3)', 1],
+  ['Lift off / climb', 'hold <kbd>Space</kbd>', 'hold A', 1],
+  ['Forward / brake', '<kbd>W</kbd> / <kbd>S</kbd>', 'RT / LT, left stick', 1],
+  ['Steer', '<kbd>Mouse</kbd>', 'Right stick', 1],
+  ['Boost', '<kbd>Shift</kbd>', 'X or RB', 1],
+  ['Descend / land', '<kbd>C</kbd> or <kbd>Q</kbd>', 'B or LB', 1],
+  ['Strafe', '<kbd>A</kbd> / <kbd>D</kbd>', 'Left stick X', 0],
+  ['Aim with keys', '<kbd>Arrows</kbd>', '-', 0],
+  ['Angle / acro', '<kbd>M</kbd>', 'L3', 0],
+  ['Pick a pad', '<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>', 'D-pad L / U / R', 0],
+  ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back', 0],
+  ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y', 0],
+  ['Pause', '<kbd>Esc</kbd> or <kbd>P</kbd>', 'Start', 0],
 ];
 const KEYS_ACRO = [
-  ['Arm / disarm', '<kbd>E</kbd> <small>or Enter, own press</small>', 'Back / R3'],
-  ['Throttle', '<kbd>W</kbd><kbd>S</kbd> / <kbd>Space</kbd><kbd>C</kbd>', 'RT (or left stick Y)'],
-  ['Roll', '<kbd>A</kbd><kbd>D</kbd>', 'Right stick X'],
-  ['Pitch / yaw', '<kbd>Arrows</kbd> / <kbd>Mouse</kbd> <small>(X: yaw or roll)</small>', 'Right stick Y / left X'],
-  ['Boost', '<kbd>Shift</kbd>', 'X / RB'],
-  ['Angle / acro', '<kbd>M</kbd>', 'L3'],
-  ['Pick a pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad L / U / R'],
-  ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back'],
-  ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y'],
-  ['Pause', '<kbd>Esc</kbd>', 'Start'],
+  ['Arm / disarm', '<kbd>E</kbd> or <kbd>Enter</kbd>', 'Back or R3', 1],
+  ['Throttle (lift off)', '<kbd>W</kbd> / <kbd>S</kbd>, <kbd>Space</kbd> / <kbd>C</kbd>', 'RT (or left stick Y)', 1],
+  ['Roll', '<kbd>A</kbd> / <kbd>D</kbd>', 'Right stick X', 1],
+  ['Pitch / yaw', '<kbd>Arrows</kbd>, <kbd>Mouse</kbd>', 'Right stick Y / left X', 1],
+  ['Boost', '<kbd>Shift</kbd>', 'X or RB', 1],
+  ['Descend / land', 'lower throttle', 'ease off RT', 1],
+  ['Angle / acro', '<kbd>M</kbd>', 'L3', 0],
+  ['Pick a pad', '<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>', 'D-pad L / U / R', 0],
+  ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back', 0],
+  ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y', 0],
+  ['Pause', '<kbd>Esc</kbd> or <kbd>P</kbd>', 'Start', 0],
 ];
+const NEW_IDEA = {
+  m1: 'arm, lift off, fly the rings, ram the scouts, land',
+  m2: 'wind pushes you sideways: fly into it and expect the shift',
+  m3: 'stay near the convoy: it only pushes on with you close',
+  m4: 'jammers cut your link: follow the bearing circles to each emitter',
+  m5: 'night and a small battery: land on PAD B to swap packs and restart the plant',
+  m6: 'runners take one of four routes: listen for the call and cut them off',
+  m7: 'armour shrugs off slow hits: dive or boost above 151 km/h, or hit from behind or above',
+  m8: 'the carrier is shielded until its escort and pods are down',
+};
 
 const cap = t => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function fmt(n) { return Math.round(n || 0).toLocaleString('en-US'); }
 function clock(t) { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
+const fmtv = v => (typeof v === 'number' ? (Number.isInteger(v) ? fmt(v) : v.toFixed(1)) : String(v));
 const pct = v => Math.round(Math.max(0, Math.min(1, v || 0)) * 100);
 const allPads = () => [...LAYOUT.pads, ...(LAYOUT.forwardPads || [])];
 const padById = id => allPads().find(p => p.id === id);
@@ -121,17 +136,19 @@ export function createMenus(game) {
   function hints(back) {
     return `<div class="fm-hints"><span><b>&uarr;&darr;&larr;&rarr;</b> move</span><span><b>ENTER</b> / <b>A</b> select</span>${back ? `<span><b>ESC</b> / <b>B</b> ${back}</span>` : ''}</div>`;
   }
-  function controlsTable(kind, rows = KEYS_ANGLE) {
+  const rateMode = () => setting('flightMode', 'angle') === 'acro' || !!setting('rigidCam', false);
+  const ctlRows = () => (rateMode() ? KEYS_ACRO : KEYS_ANGLE);
+  let ctlFull = false;
+  function controlsTable(kind, rows = ctlRows()) {
     let h = `<table class="fm-controls"><caption>${kind === 'pad' ? 'Gamepad' : 'Keyboard + mouse'}</caption>`;
     for (const r of rows) h += `<tr><td>${r[0]}</td><td>${kind === 'pad' ? esc(r[2]) : r[1]}</td></tr>`;
     return h + '</table>';
   }
 
   function controlsCompact(rows) {
-    const acro = setting('flightMode', 'angle') === 'acro';
-    let h = `<table class="fm-controls fm-ctl"><caption>Controls <span>${acro ? 'acro' : 'angle'} mode: keyboard + mouse / gamepad</span></caption>`;
-    for (const r of rows) h += `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${esc(r[2])}</td></tr>`;
-    return h + '</table>';
+    let h = `<table class="fm-controls fm-ctl${ctlFull ? ' fm-ctlfull' : ''}"><caption>Controls <span>${rateMode() ? 'acro' : 'angle'} mode: keyboard / gamepad</span></caption>`;
+    for (const r of rows) h += `<tr class="${r[3] ? '' : 'fm-extra'}"><td>${r[0]}</td><td>${r[1]}</td><td>${esc(r[2])}</td></tr>`;
+    return h + `</table>${btn(ctlFull ? 'Fewer controls' : 'Full controls', 'ctlfull', 'data-small')}`;
   }
 
   function failText(r) {
@@ -160,7 +177,8 @@ export function createMenus(game) {
         <nav class="fm-menu">
           ${btn(`Campaign <small>${done}/${list.length} complete${next ? ' - next: ' + esc(next.name) : ''}</small>`, 'campaign', 'data-primary')}
           ${btn('Long Watch <small>endless waves, all three sites</small>', 'endless')}
-          ${btn('Settings <small>flight mode, controls, sound, look</small>', 'settings')}
+          ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
+          ${btn('Controls <small>keyboard and gamepad</small>', 'controls')}
         </nav>
         <div class="fm-row fm-foot">
           <div class="fm-best"><b>${fmt(bestScore())}</b><span>Long Watch best</span></div>
@@ -178,7 +196,8 @@ export function createMenus(game) {
           <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
           <span class="fm-cname">${esc(m.name)}</span>
           <span class="fm-tag">${esc(lock ? 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.' : m.tagline || '')}</span>
-          <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>`}</span>
+          <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>${m.attempts ? `<span class="fm-cbest">TRIES ${m.attempts}</span>` : ''}`}</span>
+          ${m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
         </button>`;
       }
       return `${header('CAMPAIGN // SELECT MISSION', 'MISSIONS ' + list.filter(m => m.done).length + '/' + list.length)}
@@ -209,7 +228,8 @@ export function createMenus(game) {
         d.par && d.par.time ? ['Par time', clock(d.par.time)] : null,
       ].filter(Boolean);
       const brief = paras.filter(p => p && !(d.rules && /^Win: /.test(p))).map(p => `<p>${esc(p)}</p>`).join('');
-      const ctl = setting('flightMode', 'angle') === 'acro' ? KEYS_ACRO : KEYS_ANGLE;
+      const ctl = ctlRows();
+      const idea = d.newIdea || NEW_IDEA[id];
       const geo = mapGeometry(id, d);
       const rules = d.rules ? `<div class="fm-rules"><div><b>Win</b><span>${esc(cap(d.rules.win))}</span></div><div><b>Lose</b><span>${esc((d.rules.lose || []).map(cap).join('; '))}</span></div>${d.rules.length ? `<div><b>Length</b><span>${esc(cap(d.rules.length))}</span></div>` : ''}</div>` : '';
       let lg = '';
@@ -220,19 +240,22 @@ export function createMenus(game) {
         <div class="fm-bcol">
           <p class="fm-kicker">Mission ${esc(d.index || '')}</p>
           <h1 class="fm-big">${esc(d.name || id)}</h1>
-          <div class="fm-btext">${brief}</div>
+          ${d.tagline ? `<p class="fm-tagline">${esc(d.tagline)}</p>` : ''}
+          ${idea ? `<p class="fm-new"><b>New:</b> ${esc(idea)}</p>` : ''}
+          <h3 class="fm-h3">Objectives</h3>
+          <ul class="fm-objs">${objH}</ul>
           ${rules}
           <table class="fm-facts">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
           ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
-          <h3 class="fm-h3">Objectives</h3>
-          <ul class="fm-objs">${objH}</ul>
+          <h3 class="fm-h3">Briefing</h3>
+          <div class="fm-btext">${brief}</div>
         </div>
         <div class="fm-bcol fm-mapcol">
           <canvas class="fm-map" width="560" height="560" data-map="${esc(id)}"></canvas>
           <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
-        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}<span class="fm-hint">You start on the ground: arm, then throttle up</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
+        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}<span class="fm-hint">${rateMode() ? 'You start on the ground: E to arm, then raise the throttle (W).' : 'You start on the ground: E to arm, hold Space to lift off.'}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
       </div>${hints('back')}`;
     },
 
@@ -252,6 +275,7 @@ export function createMenus(game) {
           ${btn('Resume', 'resume', 'data-primary')}
           ${btn('Restart', 'retry')}
           ${btn('Settings', 'settings')}
+          ${btn('Controls', 'controls')}
           ${btn(camp ? 'Abort to missions' : 'Quit to title', camp ? 'abort' : 'title')}
         </nav>
       </div>${hints('resume')}`;
@@ -262,6 +286,8 @@ export function createMenus(game) {
       const d = missionById(r.missionId) || {};
       const ok = !!r.success, st = r.stats || {};
       const reason = failText(r), cc = r.campaignComplete || (data && data.campaignComplete);
+      const assist = r.assist || (game.campaign && game.campaign.assist);
+      const missed = Array.isArray(r.missed) ? r.missed : [];
       const par = d.par && d.par.time;
       let integ = '';
       for (const id in r.integrity || {}) {
@@ -297,7 +323,10 @@ export function createMenus(game) {
           <div>
             <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
             <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? 'Mission complete' : 'Mission failed'}</h1>
+            ${assist ? '<span class="fm-tagbox">Reduced threat</span>' : ''}
             <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - rating ${fmt(d.medals[medalNext])} for ${medalNext}` : '') : esc(reason)}</p>
+            ${r.tip ? `<p class="fm-tip">${esc(r.tip)}</p>` : ''}
+            ${missed.length ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
           </div>
         </div>
         <div class="fm-stats">
@@ -353,8 +382,21 @@ export function createMenus(game) {
       </div>${hints('title')}`;
     },
 
+    controls() {
+      const rows = ctlRows();
+      let kb = '', pad = '';
+      for (const r of rows) { kb += `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`; pad += `<tr><td>${r[0]}</td><td>${esc(r[2])}</td></tr>`; }
+      return `${header('CONTROLS', rateMode() ? 'ACRO MODE' : 'ANGLE MODE')}
+      <div class="fm-panel fm-narrow fm-settings" style="width:min(860px,94vw)">
+        <h1 class="fm-big">Controls</h1>
+        <p class="fm-sub">${rateMode() ? 'Acro (rate) layout: no self-levelling, arming is its own press.' : 'Angle layout: the drone levels itself; the mouse or right stick steers.'} Keys are fixed. Switch modes with M or L3, or in Settings.</p>
+        <div class="fm-setlist"><div class="fm-cols fm-ctlpage"><table class="fm-controls"><caption>Keyboard + mouse</caption>${kb}</table><table class="fm-controls"><caption>Gamepad</caption>${pad}</table></div></div>
+        <div class="fm-row">${btn('Back', 'back', 'data-back data-primary')}</div>
+      </div>${hints('back')}`;
+    },
+
     settings() {
-      const rows = SETTINGS.map(s => settingRow(s)).join('');
+      const rows = SETTINGS.map(s => (s.group ? `<div class="fm-group">${esc(s.group)}</div>` : '') + settingRow(s)).join('');
       return `${header('SETTINGS', game.state === 'paused' ? 'LINK ON HOLD' : 'GROUND STATION')}
       <div class="fm-panel fm-narrow fm-settings" style="width:min(700px,94vw)">
         <h1 class="fm-big">Settings</h1>
@@ -367,7 +409,7 @@ export function createMenus(game) {
 
   // ------------------------------------------------------------ settings model
   const SETTINGS = [
-    { key: 'flightMode', label: 'Flight mode', opts: [['angle', 'Angle'], ['acro', 'Acro']], help: 'Angle: the drone levels itself and follows where you point (mouse friendly). Acro: rate mode, no self-levelling (sticks).' },
+    { key: 'flightMode', group: 'Flying', label: 'Flight mode', opts: [['angle', 'Angle'], ['acro', 'Acro']], help: 'Angle: the drone levels itself and follows where you point (mouse friendly). Acro: rate mode, no self-levelling (sticks).' },
     { key: 'sensitivity', label: 'Mouse sensitivity', min: 0.2, max: 3, step: 0.1, def: 1, show: v => v.toFixed(1) + 'x', help: 'How far the view turns per mouse movement.' },
     { key: 'invertY', label: 'Invert Y', opts: [[false, 'Off'], [true, 'On']], help: 'Push forward to pitch up.' },
     { key: 'rates', label: 'Rates', min: 0.5, max: 2, step: 0.1, def: 1, show: v => v.toFixed(1) + 'x', help: 'Maximum rotation rate in acro mode.' },
@@ -379,14 +421,18 @@ export function createMenus(game) {
     { key: 'throttleMode', label: 'Gamepad throttle', opts: [['trigger', 'Trigger'], ['stick', 'Stick']], help: 'Acro on a gamepad: throttle on RT, or on the left stick with centre = hover.' },
     { key: 'hudLayout', label: 'HUD layout', opts: [['full', 'Full'], ['objectives', 'Lean'], ['osd', 'OSD only']], help: 'Full: everything. Lean: objectives only while you hold Tab. OSD only: just the goggle readouts and targets (hold Tab for objectives).' },
     { key: 'hudLadder', label: 'HUD pitch ladder', opts: [[false, 'Off'], [true, 'On']], help: 'Off: a plain goggle horizon line and numbers. On: pitch ladder and speed / altitude tapes.' },
-    { key: 'volume', label: 'Volume', min: 0, max: 1, step: 0.05, def: 0.8, show: v => Math.round(v * 100) + '%', help: 'Master volume.' },
+    { key: 'shake', group: 'Comfort', label: 'Screen shake', opts: [[0, '0%'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']], def: 1, help: 'How much the camera shakes on hits, wind and boost.' },
+    { key: 'feedFx', label: 'Feed effects', opts: [['full', 'Full'], ['light', 'Light'], ['off', 'Off']], def: 'full', help: 'Grain, lens distortion and static on the analog feed.' },
+    { key: 'flashes', label: 'Flashes', opts: [['on', 'On'], ['reduced', 'Reduced']], def: 'on', help: 'Reduced tones down lightning and hit flashes.' },
+    { key: 'hudScale', label: 'HUD size', opts: [[0.9, '90%'], [1, '100%'], [1.15, '115%'], [1.3, '130%']], def: 1, help: 'Scales every in-flight readout.' },
+    { key: 'volume', group: 'Sound and look', label: 'Volume', min: 0, max: 1, step: 0.05, def: 0.8, show: v => Math.round(v * 100) + '%', help: 'Master volume.' },
     { key: 'quality', label: 'Graphics quality', opts: [['high', 'High'], ['low', 'Low']], help: 'Low trades detail and shadows for frame rate.' },
     { key: 'look', label: 'Look', opts: THEMES.map(t => [t[0], t[0] + ' ' + t[1]]), help: 'Art style. B is the analog FPV goggle feed.' },
   ];
   function settingValue(s) {
     if (s.key === 'look') return themeId();
     if (s.key === 'volume') return setting('volume', game.audio && typeof game.audio.volume === 'number' ? game.audio.volume : 0.8);
-    return setting(s.key, s.opts ? s.opts[0][0] : s.def);
+    return setting(s.key, s.def !== undefined ? s.def : s.opts ? s.opts[0][0] : s.def);
   }
   function settingRow(s) {
     const v = settingValue(s);
@@ -644,7 +690,7 @@ export function createMenus(game) {
     const key = prevFocus || (name !== 'briefing' && name !== 'debrief' ? lastFocus[name] : null);
     const restore = key && root.querySelector(key);
     focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('.fm-nav'));
-    startPadPoll();
+    startPadPoll(!same); // a new view ignores whatever was held when it opened; a re-render keeps repeats going
   }
   window.addEventListener('resize', () => { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); });
   function refresh() { if (api.current) show(api.current, api.data); }
@@ -685,7 +731,7 @@ export function createMenus(game) {
   }
   /** Scroll both briefing columns (each clamped), so everything is reachable without a mouse. */
   function scrollBrief(dy) {
-    for (const c of root.querySelectorAll('.fm-bcol')) c.scrollBy({ top: dy, behavior: Math.abs(dy) > 100 ? 'smooth' : 'auto' });
+    for (const c of root.querySelectorAll('.fm-bcol, .fm-bgrid')) c.scrollBy({ top: dy, behavior: Math.abs(dy) > 100 ? 'smooth' : 'auto' });
   }
   function back() {
     if (api.current === 'pause') { emit('ui:resume'); return; }
@@ -704,6 +750,8 @@ export function createMenus(game) {
       case 'campaign': show('missions'); break;
       case 'endless': emit('ui:start'); break;
       case 'settings': show('settings'); break;
+      case 'controls': show('controls'); break;
+      case 'ctlfull': { ctlFull = !ctlFull; const t = root.querySelector('.fm-ctl'); if (t) t.classList.toggle('fm-ctlfull', ctlFull); el.innerHTML = ctlFull ? 'Fewer controls' : 'Full controls'; break; }
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
       case 'brief': show('briefing', { id: el.dataset.id }); break;
@@ -764,7 +812,10 @@ export function createMenus(game) {
 
   // gamepad: polled only while a menu is open. A acts on release so the press never reaches the game.
   let polling = false, prev = [], holdDir = 0, holdT = 0, lastT = 0;
-  function startPadPoll() {
+  let aArmed = false;
+  function resetPad() { prev = null; holdDir = 0; holdT = 0; aArmed = false; }
+  function startPadPoll(fresh) {
+    if (fresh) resetPad();
     if (polling || typeof navigator === 'undefined' || !navigator.getGamepads) return;
     polling = true; prev = null; lastT = performance.now();
     requestAnimationFrame(poll);
@@ -778,7 +829,13 @@ export function createMenus(game) {
     if (!gp) return;
     const b = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
     const now2 = [b(0), b(1), b(12), b(13), b(14), b(15)];
-    if (!prev) { prev = now2; return; } // ignore buttons already held when the menu opened
+    if (!prev) { // menu just opened: a direction or A still held from before is ignored until released
+      prev = now2;
+      const ax0 = gp.axes[0] || 0, ay0 = gp.axes[1] || 0;
+      holdDir = now2[2] ? 1 : now2[3] ? 2 : now2[4] ? 3 : now2[5] ? 4 : ay0 < -0.6 ? 1 : ay0 > 0.6 ? 2 : ax0 < -0.6 ? 3 : ax0 > 0.6 ? 4 : 0;
+      holdT = holdDir ? 1e9 : 0;
+      return;
+    }
     const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
     let dir = now2[2] ? 1 : now2[3] ? 2 : now2[4] ? 3 : now2[5] ? 4 : 0;
     if (!dir) dir = ay < -0.6 ? 1 : ay > 0.6 ? 2 : ax < -0.6 ? 3 : ax > 0.6 ? 4 : 0;
@@ -787,7 +844,8 @@ export function createMenus(game) {
     if (dir && dir !== holdDir) { holdDir = dir; holdT = 0.42; step(dir); }
     else if (dir) { holdT -= dt; if (holdT <= 0) { holdT = 0.12; step(dir); } }
     else holdDir = 0;
-    if (prev[0] && !now2[0]) activate(root.contains(document.activeElement) ? document.activeElement : null);
+    if (now2[0] && !prev[0]) aArmed = true;
+    if (prev[0] && !now2[0] && aArmed) aArmed = false, activate(root.contains(document.activeElement) ? document.activeElement : null);
     if (now2[1] && !prev[1]) back();
     prev = now2;
   }

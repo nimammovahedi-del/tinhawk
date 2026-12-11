@@ -31,7 +31,7 @@ export const SKILL = registerTuning('skill', {
   headonDot: -0.7, headonEnemySpeed: 8, headonPoints: 150,
   boostramPoints: 80,
   highgAcroG: 6, highgAcroTime: 0.5,      // acro: 6 g held half a second
-  highgAngleG: 4.5, highgAngleTime: 1,    // angle (assisted): 4.5 g held a full second
+  highgAngleG: 4.2, highgAngleTime: 0.6,  // angle (assisted): 4.2 g held 0.6 s (a saturated angle-mode turn peaks near 4.6 g)
   highgWindow: 2.5, highgPoints: 150,
   butterPoints: 100,
   chainWindow: 5, chainMin: 3, chainPoints: 60, chainMaxMult: 5,   // chain pays chainPoints x min(n - 2, chainMaxMult)

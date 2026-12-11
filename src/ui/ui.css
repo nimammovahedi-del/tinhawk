@@ -289,3 +289,31 @@ kbd {
 .fm-campaign { margin: 10px 0 0; padding: 8px 12px; border: 1.5px solid var(--accent); }
 .fm-campaign p { margin: 4px 0; }
 .fm-campaign .fm-medal { margin: 0 2px 0 8px; }
+
+/* round 3: briefing order, essential controls, comfort settings, debrief extras */
+.fm-tagline { margin: 4px 0 0; opacity: .85; font-size: clamp(.85rem, 2vh, 1rem); }
+.fm-new { margin: 10px 0 0; padding: 6px 10px; border-left: 4px solid var(--accent); background: rgba(255, 255, 255, .08); font-size: clamp(.85rem, 2vh, .98rem); }
+.fm-new b { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; margin-right: 6px; }
+.fm-osd .fm-new { border-left-color: #f4f4f4; background: rgba(244, 244, 244, .12); text-transform: uppercase; letter-spacing: .06em; }
+.fm-ctl tr.fm-extra { display: none; }
+.fm-ctl.fm-ctlfull tr.fm-extra { display: table-row; }
+.fm-ctl td { white-space: nowrap; }
+.fm-ctl td:first-child { white-space: normal; }
+.fm-btn[data-small] { font-size: .8rem; padding: 3px 10px; margin-top: 4px; align-self: flex-start; }
+.fm-group { margin: 12px 0 2px; font-size: .8rem; letter-spacing: .26em; text-transform: uppercase; color: var(--accent); font-weight: 800; }
+.fm-group:first-child { margin-top: 0; }
+.fm-ctlpage { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+.fm-ctlpage td { white-space: nowrap; }
+.fm-tip { margin: 6px 0 0; font-size: .9rem; opacity: .9; }
+.fm-missed { margin: 6px 0 0; padding: 0; list-style: none; font-size: .86rem; }
+.fm-missed small { opacity: .75; margin-left: 6px; }
+.fm-tagbox { display: inline-block; margin-top: 6px; padding: 1px 8px; border: 1.5px solid var(--warn); color: var(--warn); font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; }
+.fm-note { display: block; margin-top: 4px; font-size: .8rem; opacity: .8; }
+@media (max-width: 900px) {
+  .fm-brief .fm-bgrid { display: block; overflow: auto; }
+  .fm-brief .fm-bcol { overflow: visible; min-height: auto; }
+  .fm-brief .fm-mapcol { margin-top: 14px; }
+  .fm-brief .fm-map { max-width: min(380px, 80vw); }
+  .fm-ctlpage { grid-template-columns: 1fr; }
+  .fm-ctl td { padding-right: 8px; }
+}

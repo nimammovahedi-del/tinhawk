@@ -75,7 +75,8 @@ export const FLIGHT = registerTuning('flight', {
   reverseSpeed: 8,
   strafeSpeed: 18,
   climbSpeed: 20,         // Space vertical rate
-  descendSpeed: 8,        // C: assisted descent rate cap (faster sinks fall into the prop wash)
+  descendSpeed: 6,        // C: assisted descent rate cap (kept below the prop-wash sink, see washAssistSink)
+  washAssistSink: 6.5,    // m/s: an assisted (C) descent slower than this stays out of its own wash
   // controller gains (1/s) and limits (m/s^2)
   accelGain: 3.2,         // speeding up along the path
   brakeGain: 4,           // S: braking along the path
@@ -95,11 +96,25 @@ export const FLIGHT = registerTuning('flight', {
   rigidTiltDeg: 55,       // rigid angle mode: pitch / roll target limit
   tiltResponse: 7,        // 1/s self-level / tilt response (time constant about 0.14 s)
   maxTiltRate: 11.7,      // rad/s frame rotation rate limit (670 deg/s)
-  landSink: 1.2,          // m/s descent allowed at touchdown (C held near the ground): a butter landing
+  landSink: 0.6,          // m/s descent allowed at touchdown (C held near the ground): a butter landing
+  landZone: 5,            // m: below this, descending, the controller feathers (tilt cap, soft response)
+  landTiltDeg: 12,        // tilt cap while feathering a landing
+  landTiltSoft: 0.35,     // tilt response factor while feathering
+  landFinalSink: 2.5,     // m/s descent target inside landFinalZone
+  landFinalZone: 3,
   landDecel: 1.6,         // m/s^2: the allowed sink grows as sqrt(2 a h) above the ground (it can always stop in time)
   takeoffClimb: 5,        // m/s minimum climb while lifting off with throttle up
-  launchHold: 10,         // m above the pad the altitude hold climbs to after leaving it
-  launchClimb: 8,         // m/s max altitude-hold climb during the launch
+  launchHold: 28,         // m above the pad the climb-out holds at least
+  launchClimb: 16,        // m/s max altitude-hold climb during the climb-out
+  launchLook: 220,        // m along the heading scanned for terrain / obstacles during the climb-out
+  launchMargin: 12,       // m above the highest thing found there
+  launchHandover: 60,     // m from the pad before a climb / descend key hands the height back to the pilot
+  launchMaxTime: 6,       // s: the climb-out hold ends after this anyway
+  floorLook: 1.2,         // s ahead the hands-off altitude hold looks for rising ground (angle mode)
+  floorMargin: 6,         // m above terrain / obstacles there that the hold never goes below
+  diveAimDeg: 20,         // aim this far below the horizon: the frame may thrust downward
+  diveThrust: 0.65,       // ... up to this fraction of the thrust available (at cruise the inflow has already cut it)
+  diveSpeedup: 0.45,      // a nose-down W raises the speed setpoint by up to this fraction (gravity helps)
   pathOffMinDeg: 40,      // the nose may lead the flight path by this much at speed (no over-steer decoupling)
   pathOffSpeedLo: 8, pathOffSpeedHi: 25,   // m/s: the limit blends from 180 deg (slow) to pathOffMinDeg (fast)
   landBleed: 2.5,         // 1/s: horizontal speed bleed while C is held near the ground
@@ -115,7 +130,7 @@ export const FLIGHT = registerTuning('flight', {
   maxYawRate: 3.8,        // rad/s nose / frame yaw rate limit (about 218 deg/s)
   maxPitchRate: 6,        // rad/s nose pitch rate limit
   maxPitchDeg: 80,
-  maxAimLead: 1.2,        // rad, how far the aim may run ahead of a lagging nose
+  maxAimLead: 0.35,       // rad, how far the aim may run ahead of a lagging nose (shown as the aim reticle)
   authorityCurve: 1.6,    // steering speed scales with authority^curve
   minAuthority: 0.06,
   authorityGrip: 0.55,    // at authority 0 the grip is this fraction as strong
@@ -143,7 +158,10 @@ export const FLIGHT = registerTuning('flight', {
 }, {
   cruiseSpeed: { min: 10, max: 80, step: 1 }, boostSpeed: { min: 20, max: 120, step: 1 }, reverseSpeed: { min: 0, max: 30, step: 0.5 },
   strafeSpeed: { min: 0, max: 50, step: 0.5 }, climbSpeed: { min: 0, max: 40, step: 0.5 }, descendSpeed: { min: 1, max: 30, step: 0.5 },
-  launchHold: { min: 0, max: 40, step: 0.5 }, launchClimb: { min: 0, max: 20, step: 0.5 }, pathOffMinDeg: { min: 10, max: 180, step: 1 },
+  launchHold: { min: 0, max: 80, step: 0.5 }, launchClimb: { min: 0, max: 40, step: 0.5 }, launchLook: { min: 0, max: 500, step: 10 }, launchMargin: { min: 0, max: 40, step: 0.5 },
+  launchHandover: { min: 0, max: 300, step: 5 }, launchMaxTime: { min: 0, max: 20, step: 0.5 }, floorLook: { min: 0, max: 4, step: 0.1 }, floorMargin: { min: 0, max: 30, step: 0.5 },
+  diveAimDeg: { min: 0, max: 80, step: 1 }, diveThrust: { min: 0, max: 1, step: 0.05 }, diveSpeedup: { min: 0, max: 1.5, step: 0.05 }, washAssistSink: { min: 0, max: 20, step: 0.5 },
+  landZone: { min: 0, max: 20, step: 0.5 }, landTiltDeg: { min: 2, max: 60, step: 1 }, landTiltSoft: { min: 0.05, max: 1, step: 0.05 }, landFinalSink: { min: 0.3, max: 10, step: 0.1 }, landFinalZone: { min: 0, max: 15, step: 0.5 }, pathOffMinDeg: { min: 10, max: 180, step: 1 },
   pathOffSpeedLo: { min: 0, max: 40, step: 0.5 }, pathOffSpeedHi: { min: 1, max: 60, step: 0.5 }, landBleed: { min: 0, max: 10, step: 0.1 },
   slideSpeed: { min: 0, max: 20, step: 0.5 }, slideTiltDeg: { min: 0, max: 60, step: 1 }, slideFriction: { min: 0, max: 20, step: 0.5 },
   powerSpeedShare: { min: 0, max: 1, step: 0.05 }, diveBoost: { min: 0, max: 2, step: 0.05 },
@@ -215,7 +233,11 @@ export function createFlight({ heightAt } = {}) {
   const groundAt = heightAt || (() => 0);
   const hit = { speed: 0, normal: new THREE.Vector3(0, 1, 0) }; // reused groundHit object
   let refillWait = 0, holdY = 0, spool = 0, onPlatform = false, tiltSlow = 0, washT = 0;
-  let rigPitch = 0, rigRoll = 0, kbThrottle = -1, holdClimb = 0;
+  let rigPitch = 0, rigRoll = 0, kbThrottle = -1, holdClimb = 0, floorRise = false;
+  // climb-out after a pad launch (angle mode): hold a safe height until the pilot takes over
+  const guard = { on: false, x: 0, z: 0, y: 0, t: 0, recheck: 0, top: -1e9 };
+  /** highest thing (terrain, obstacle, building) at x, z that a drone at height refY would hit */
+  const topAt = (x, z, refY) => (f.groundTop ? f.groundTop(x, z, refY) : groundAt(x, z));
 
   /** Floor height at x, z: the surface, raised by any platform (launch pads) covering the point. */
   function floorAt(x, z) {
@@ -256,6 +278,10 @@ export function createFlight({ heightAt } = {}) {
     camTiltDeg: null,                       // game.settings.uptilt (null = ACRO.camTiltDeg)
     boosting: false, boostCharge: 1, boostLocked: false,
     groundHit: null, authority: 1, power: 1,
+    aimDir: new THREE.Vector3(0, 0, -1),    // world-space aim direction (angle mode: the aim reticle; else = forward)
+    aimLead: 0,                             // rad between the aim and the nose
+    climbOut: false,                        // the post-launch climb-out hold is active
+    groundTop: null,                        // optional (x, z, refY) -> top of terrain / obstacles / buildings (set by the player)
     platforms: [],                          // [{ x, z, r, y }] flat discs that act as ground (launch pads)
     floorAt: (x, z) => floorAt(x, z),
 
@@ -281,7 +307,7 @@ export function createFlight({ heightAt } = {}) {
       f.throttle = 0; f.gLoad = 1; f.propWash = 0; f.tilt = 0; tiltSlow = 0; rigPitch = 0; rigRoll = 0; kbThrottle = -1;
       f.boosting = false; f.boostCharge = 1; f.boostLocked = false; refillWait = 0;
       f.groundHit = null;
-      f.authority = 1; f.power = 1;
+      f.authority = 1; f.power = 1; guard.on = false; f.climbOut = false;
       f.grounded = !!grounded;
       if (grounded) { f.armed = false; spool = 0; f.vel.set(0, 0, 0); f.thrustAccel = 0; f.pos.y = floorAt(f.pos.x, f.pos.z) + FLIGHT.clearance; }
       else { f.armed = true; spool = 1; f.thrustAccel = PHYS.gravity; }
@@ -303,6 +329,11 @@ export function createFlight({ heightAt } = {}) {
 
     /** Angle mode: hold this altitude (hands off / level throttle), climbing at up to `climb` m/s to it. */
     holdAltitude(y, climb = 0) { holdY = y; holdClimb = climb; },
+    /** Angle mode: after a pad launch, climb out to a safe height (see launchHold .. launchMaxTime). */
+    startClimbOut(padPos) {
+      guard.on = true; guard.x = padPos.x; guard.z = padPos.z; guard.y = padPos.y; guard.t = 0; guard.recheck = 0; guard.top = -1e9;
+      f.climbOut = true;
+    },
 
     applyImpulse(dv) { f.vel.add(dv); f.speed = f.vel.length(); if (dv.y > 0.5 || dv.lengthSq() > 4) f.grounded = false; },
 
@@ -313,12 +344,14 @@ export function createFlight({ heightAt } = {}) {
       const style = f.mode === 'acro' ? 2 : f.rigid ? 1 : 0;
 
       // ---- control authority (weak radio signal, prop wash) ------------------------------------
-      const auth = clamp01(env.authority ?? 1) * (1 - P.washAuthority * f.propWash);
+      const envAuth = Number.isFinite(env.authority) ? env.authority : 1;
+      const auth = clamp01(envAuth) * (1 - P.washAuthority * f.propWash);
       f.authority = auth;
       const authK = Math.max(T.minAuthority, Math.pow(auth, T.authorityCurve));
-      const power = clamp(env.power ?? 1, 0.2, 1);
+      const power = clamp(Number.isFinite(env.power) ? env.power : 1, 0.2, 1);
       f.power = power;
-      if (env.wind) _wind.copy(env.wind); else _wind.set(0, 0, 0);
+      const w = env.wind;
+      if (w && Number.isFinite(w.x) && Number.isFinite(w.y) && Number.isFinite(w.z)) _wind.copy(w); else _wind.set(0, 0, 0);
 
       // ---- motors: arming spin-up ----------------------------------------------------------------
       if (f.armed) spool = Math.min(1, spool + dt / Math.max(0.01, P.spinUpTime)); else spool = 0;
@@ -349,8 +382,12 @@ export function createFlight({ heightAt } = {}) {
       const agl = f.pos.y - floorY;
 
       let thrustCmd;
-      if (style === 0) thrustCmd = angleController(dt, c, env, T, g, authK, tAvail, tIdle, agl);
-      else thrustCmd = rateController(dt, c, authK, tAvail, tIdle, style);
+      if (style === 0) {
+        thrustCmd = angleController(dt, c, env, T, g, authK, tAvail, tIdle, agl);
+        // a commanded descent allows for ground effect (else the cushion holds it a centimetre up)
+        if (num(c.vertical) < 0) thrustCmd = Math.max(tIdle, thrustCmd / (1 + P.groundEffect * Math.exp(-Math.max(0, agl - T.clearance) / Math.max(0.05, P.groundEffectHeight))));
+      }
+      else { thrustCmd = rateController(dt, c, authK, tAvail, tIdle, style); f.aimDir.copy(f.forward); f.aimLead = 0; guard.on = false; f.climbOut = false; }
 
       // motor response
       f.thrustAccel += (thrustCmd - f.thrustAccel) * kRate(dt, P.motorResponse);
@@ -374,7 +411,8 @@ export function createFlight({ heightAt } = {}) {
       _vrel.subVectors(f.vel, _wind);
       const sink = -_vrel.dot(f.up);
       _vedge.copy(_vrel).addScaledVector(f.up, sink);
-      const washTarget = f.armed ? smoothstep(P.washSink * 0.8, P.washSink * 1.8, sink) * (1 - smoothstep(P.washAirspeed * 0.6, P.washAirspeed * 1.3, _vedge.length())) : 0;
+      const assistedSink = style === 0 && num(c.vertical) < 0 && sink < T.washAssistSink;
+      const washTarget = f.armed && !assistedSink ? smoothstep(P.washSink * 0.8, P.washSink * 1.8, sink) * (1 - smoothstep(P.washAirspeed * 0.6, P.washAirspeed * 1.3, _vedge.length())) : 0;
       f.propWash += (washTarget - f.propWash) * kRate(dt, 6);
       if (f.propWash > 0.01) {
         washT += dt;
@@ -484,6 +522,9 @@ export function createFlight({ heightAt } = {}) {
 
     const cy = Math.cos(f.yaw), sy = Math.sin(f.yaw), cp = Math.cos(f.pitch), sp = Math.sin(f.pitch);
     f.forward.set(-sy * cp, sp, -cy * cp);
+    const cap = Math.cos(f.aimPitch);
+    f.aimDir.set(-Math.sin(f.aimYaw) * cap, Math.sin(f.aimPitch), -Math.cos(f.aimYaw) * cap);
+    f.aimLead = Math.acos(clamp(f.aimDir.dot(f.forward), -1, 1));
     _rightH.set(cy, 0, -sy);
     _hdir.set(-sy, 0, -cy);
 
@@ -497,27 +538,66 @@ export function createFlight({ heightAt } = {}) {
     const pk = Math.max(0.3, 1 - T.powerSpeedShare * (1 - f.power));
     let vTop = (f.boosting ? T.boostSpeed : T.cruiseSpeed) * pk;
     if (f.boosting && f.pitch < 0) vTop *= 1 + T.diveBoost * smoothstep(0.35, 1.1, -f.pitch);    // boost into a dive
+    else if (f.pitch < 0) vTop *= 1 + T.diveSpeedup * smoothstep(0.2, 0.9, -f.pitch);           // a dive gathers speed
     if (fwd > 0) _vdes.copy(f.forward).multiplyScalar(fwd * vTop);
     else if (fwd < 0) _vdes.copy(_hdir).multiplyScalar(fwd * T.reverseSpeed);
     _vdes.addScaledVector(_rightH, strafe * T.strafeSpeed);
     _vdes.y += vert > 0 ? vert * T.climbSpeed : vert * T.descendSpeed;
     // C held close to the ground: bleed the horizontal speed too, so a descent becomes a landing
     if (vert < 0 && agl < 1.5 && !f.grounded) { const k = smoothstep(0.4, 1.5, agl); _vdes.x *= k; _vdes.z *= k; }
-    if (env.wind) _vdes.addScaledVector(env.wind, 1 - T.windHold);
+    if (vert < 0 && agl < T.landFinalZone) _vdes.y = Math.max(_vdes.y, -T.landFinalSink);
+    _vdes.addScaledVector(_wind, 1 - T.windHold);
     // altitude hold: level throttling or hands off holds the height it was left at
     const aimed = fwd > 0 && Math.abs(f.pitch) > T.altHoldBandDeg * DEG;
-    if (vert !== 0 || aimed || f.grounded) { holdY = f.pos.y; holdClimb = 0; }
+    // climb-out after a pad launch: hold max(pad + launchHold, highest thing ahead + launchMargin) until
+    // the pilot is launchHandover from the pad and presses climb / descend, or launchMaxTime passes
+    let floorHold = -Infinity;
+    if (guard.on) {
+      guard.t += dt;
+      const dist = Math.hypot(f.pos.x - guard.x, f.pos.z - guard.z);
+      if (guard.t > T.launchMaxTime || (dist >= T.launchHandover && vert !== 0) || f.grounded) guard.on = false;
+      else {
+        guard.recheck -= dt;
+        if (guard.recheck <= 0) {
+          guard.recheck = 0.15;
+          let top = -1e9;
+          const hx = -Math.sin(f.yaw), hz = -Math.cos(f.yaw);
+          for (let d = 0; d <= T.launchLook; d += 20) top = Math.max(top, topAt(f.pos.x + hx * d, f.pos.z + hz * d, 1e9));
+          guard.top = top;
+        }
+        floorHold = Math.max(guard.y + T.launchHold, guard.top + T.launchMargin);
+      }
+      f.climbOut = guard.on;
+    }
+    const guardOn = guard.on && vert >= 0;
+    // hands-off hold over rising ground: never below terrain / obstacles floorLook seconds ahead + floorMargin
+    const hsp2 = Math.hypot(f.vel.x, f.vel.z);
+    if (!guardOn && vert === 0 && !aimed && !f.grounded && hsp2 > 6 && T.floorLook > 0) {
+      for (let k = 1; k <= 4; k++) {
+        const t = T.floorLook * k / 4;
+        floorHold = Math.max(floorHold, topAt(f.pos.x + f.vel.x * t, f.pos.z + f.vel.z * t, f.pos.y) + T.floorMargin);
+      }
+    }
+    if (!guardOn && (vert !== 0 || aimed || f.grounded)) { holdY = f.pos.y; holdClimb = 0; floorRise = false; }
     else {
-      const up = Math.max(T.altHoldMax, holdClimb);
-      _vdes.y += clamp((holdY - f.pos.y) * T.altHoldGain * (holdClimb > 0 ? 2 : 1), -T.altHoldMax, up);
+      let fast = holdClimb > 0;
+      if (guardOn) { holdY = Math.max(floorHold, vert > 0 ? f.pos.y : -Infinity); fast = true; }
+      else if (floorHold > holdY) { holdY = floorHold; floorRise = true; }
+      if (floorRise) { if (f.pos.y > holdY - 1) floorRise = false; else fast = true; }
+      const up = Math.max(T.altHoldMax, holdClimb, fast ? (guardOn ? T.launchClimb : T.climbSpeed) : 0);
+      const corr = clamp((holdY - f.pos.y) * T.altHoldGain * (fast ? 2 : 1), -T.altHoldMax, up);
+      _vdes.y = vert > 0 ? Math.max(_vdes.y, corr) : _vdes.y + corr;
       if (holdClimb > 0 && f.pos.y > holdY - 1) holdClimb = 0;
+      // well below a climb-out height: climb first, then go
+      if (guardOn) { const k = 1 - 0.7 * smoothstep(4, 20, holdY - f.pos.y); _vdes.x *= k; _vdes.z *= k; }
     }
     // landing assist: a commanded descent slows down near the surface (an aimed dive does not)
     if (_vdes.y < 0 && !aimed) _vdes.y = Math.max(_vdes.y, -(T.landSink + Math.sqrt(2 * T.landDecel * Math.max(0, agl - T.clearance + Math.min(0, f.vel.y) * 0.4))));
     // takeoff assist: throttling up on the ground climbs off it before going anywhere
     if ((env.launch || f.grounded || agl < 1.5) && ((fwd > 0 && vert >= 0) || vert > 0) && f.armed) _vdes.y = Math.max(_vdes.y, T.takeoffClimb);
 
-    if (f.grounded && !(fwd > 0 || vert > 0)) { buildBodyFromUp(f.yaw); return f.armed ? tIdle : 0; }
+    // on the ground only climb (Space) lifts off: W alone waits (one clear rule: arm, then HOLD climb)
+    if (f.grounded && !(vert > 0)) { buildBodyFromUp(f.yaw); return f.armed ? tIdle : 0; }
 
     // ---- acceleration command
     _err.subVectors(_vdes, f.vel);
@@ -539,7 +619,8 @@ export function createFlight({ heightAt } = {}) {
       _acmd.copy(_perp).multiplyScalar(T.gripGain * gripScale).addScaledVector(_uref, aA);
     }
     // aim assist bends the commanded acceleration (it goes through the same tilt and thrust limits)
-    if (env.assist) _acmd.add(env.assist);
+    const as = env.assist;
+    if (as && Number.isFinite(as.x) && Number.isFinite(as.y) && Number.isFinite(as.z)) _acmd.add(as);
     // thrust vector = wanted acceleration minus gravity minus the drag the frame is feeling
     _F.copy(_acmd); _F.y += g; _F.sub(f.aero);
     if (fwd >= 0.5 && vert >= 0 && speed > 3) {
@@ -556,9 +637,11 @@ export function createFlight({ heightAt } = {}) {
     // (boosting into a steep aimed dive is the exception: the frame rolls past the vertical and drives down)
     let h = 0;
     const powerDive = f.boosting && fwd > 0 && f.pitch < -0.6 && speed > 8;
+    // aim well below the horizon with W: the frame may thrust downward (a prompt dive that gains speed)
+    const diveDown = !powerDive && fwd > 0 && f.aimPitch < -T.diveAimDeg * DEG ? T.diveThrust * tAvail : 0;
     if (powerDive) { _F.y = Math.max(_F.y, -0.6 * tAvail); const fl = _F.length(); if (fl > tAvail) _F.multiplyScalar(tAvail / fl); }
     else {
-    if (_F.y < 0) _F.y = 0;
+    if (_F.y < -diveDown) _F.y = -diveDown;
     const hs = Math.hypot(f.vel.x, f.vel.z);
     if (hs > 3) _hd.set(f.vel.x / hs, 0, f.vel.z / hs); else _hd.copy(_hdir);
     let fa = _F.x * _hd.x + _F.z * _hd.z;                         // horizontal along the path
@@ -571,7 +654,7 @@ export function createFlight({ heightAt } = {}) {
     _F.x = fa * _hd.x + fpx; _F.z = fa * _hd.z + fpz;
     h = Math.hypot(_F.x, _F.z);
     const tanTurn = Math.tan(T.turnTiltDeg * DEG);
-    if (h > _F.y * tanTurn) _F.y = h / tanTurn;
+    if (_F.y >= 0 && h > _F.y * tanTurn) _F.y = h / tanTurn;
     }
     if (powerDive) { /* already limited */ }
     else if (tAvail > 0 && fwd > 0 && speed > 8) {
@@ -604,7 +687,14 @@ export function createFlight({ heightAt } = {}) {
       const cmin = Math.cos(T.turnTiltDeg * DEG);
       if (_udes.y < cmin && !powerDive) { _udes.y = cmin; _udes.normalize(); }
     }
-    if (!f.grounded) tiltToward(_udes, dt, authK);
+    // feathering a landing: low, descending: small, soft tilts (a key tap nudges instead of lurching)
+    const hsl = Math.hypot(f.vel.x, f.vel.z);
+    const feather = !f.grounded && agl < T.landZone && (vert < 0 || (f.vel.y < -0.3 && hsl < 10));
+    if (feather) {
+      const cmax = Math.cos(T.landTiltDeg * DEG);
+      if (_udes.y < cmax) { const hh = Math.hypot(_udes.x, _udes.z) || 1, sh = Math.sin(T.landTiltDeg * DEG) / hh; _udes.set(_udes.x * sh, cmax, _udes.z * sh); }
+    }
+    if (!f.grounded) tiltToward(_udes, dt, authK * (feather ? T.landTiltSoft : 1));
     buildBodyFromUp(f.yaw);
     // collective: the useful component along the actual thrust axis
     return f.armed ? clamp(_F.dot(f.up), tIdle, Math.max(tIdle, tAvail)) : 0;

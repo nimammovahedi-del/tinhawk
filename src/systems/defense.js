@@ -80,6 +80,7 @@ export function createDefense(game) {
   function damageTarget(target, amount, pos, source) {
     if (game.state !== 'playing') return false;
     if (!target || !target.alive || !(amount > 0)) return false;
+    amount *= defense.damageScale;           // reduced-threat retries (the director sets it per run)
     const applied = Math.min(amount, target.hp);
     target.hp = Math.max(0, target.hp - amount);
     const p = pos || target.pos;
@@ -167,6 +168,8 @@ export function createDefense(game) {
 
   const defense = {
     sites, underAttack: false,
+    /** Multiplier on all damage to defended targets (1; 0.75 on a reduced-threat campaign retry). */
+    damageScale: 1,
     damageTarget, damageArea, integrity, update, reset, refresh: refreshAll, addTarget, removeTarget,
     /** Site ids with at least one defended target this run (base sites first). */
     get siteIds() { return ids.filter(id => sites[id].total > 0); },

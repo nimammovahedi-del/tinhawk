@@ -7,6 +7,7 @@ import { hash2, smoothstep } from '../core/math.js';
 import { LAYOUT } from './layout.js';
 import { heights, GRID_N, GRID_V, WATER_LEVEL } from './terrain.js';
 import { MACRO_EXT } from './groundMap.js';
+import { FIELD } from './plan.js';
 
 /**
  * @param theme   active theme
@@ -76,6 +77,7 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
   }
   if (tex.macro) {
     material.userData.cloud = { value: new THREE.Vector3(0, 0, 0) };
+    material.userData.nearK = { value: 1 };        // 0.6 on low quality
     material.onBeforeCompile = sh => {
       sh.uniforms.gMacro = { value: tex.macro };
       sh.uniforms.gDetail = { value: tex.detail ? tex.detail.noise : null };
@@ -83,12 +85,17 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
       sh.uniforms.gCloud = material.userData.cloud;      // drifting cloud shadows: offset xz, strength
       sh.uniforms.gRock = { value: new THREE.Color(theme.rock) };
       sh.uniforms.gWet = { value: WATER_LEVEL };
+      sh.uniforms.gClass = { value: tex.macro.userData?.classMap || null };
+      sh.uniforms.gHasClass = { value: tex.macro.userData?.classMap && tex.detail ? 1 : 0 };
+      sh.uniforms.gFieldCS = { value: new THREE.Vector2(FIELD.c, FIELD.s) };
+      sh.uniforms.gNearK = material.userData.nearK;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 gWPos; varying vec3 gWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  gWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; gWN = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; uniform vec3 gCloud; uniform vec3 gRock; uniform float gWet; varying vec3 gWPos; varying vec3 gWN;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; uniform vec3 gCloud; uniform vec3 gRock; uniform float gWet; varying vec3 gWPos; varying vec3 gWN;\nuniform sampler2D gClass; uniform float gHasClass; uniform vec2 gFieldCS; uniform float gNearK;')
         .replace('#include <color_fragment>', `#include <color_fragment>
+        float gH = 0.0, gHk = 0.0;     // close-range relief (bumps the normal below)
         {
           vec2 gUv = gWPos.xz / ${(MACRO_EXT * 2).toFixed(1)} + 0.5;
           vec4 gM = texture2D(gMacro, gUv);
@@ -115,6 +122,52 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
               gRc = mix(gRc, gRc * vec3(1.08, 1.0, 0.86), clamp((gT2.g - 0.5) * 2.5, 0.0, 1.0));     // iron staining
               diffuseColor.rgb = mix(diffuseColor.rgb, gRc, gRk * (1.0 - gM.a * 0.6));
             }
+            // ---- close-range detail (about 1.5 m tiling) chosen per ground class; full inside 40 m, gone by 140 m
+            float gNear = (1.0 - smoothstep(40.0, 140.0 * gNearK, gDist)) * gHasClass;
+            // a 60 m macro variation that breaks up any tiling
+            { vec2 gq = mat2(0.8, -0.6, 0.6, 0.8) * gWPos.xz; diffuseColor.rgb *= 1.0 + (texture2D(gDetail, gq * 0.0166 + 0.13).b - 0.5) * 0.32 * gAmt; }
+            if (gNear > 0.001) {
+              vec4 gC = texture2D(gClass, gUv);
+              vec2 p = gWPos.xz;
+              float n1 = texture2D(gDetail, p * 0.667).r, n2 = texture2D(gDetail, p * 2.13 + 0.31).r, n3 = texture2D(gDetail, p * 0.21 + 0.7).g;
+              float flatG = smoothstep(0.82, 0.95, normalize(gWN).y);
+              float wAs = smoothstep(0.3, 0.7, gC.r);
+              float wCob = smoothstep(0.9, 0.98, gC.g), wGrv = smoothstep(0.62, 0.74, gC.g) * (1.0 - wCob), wDirt = smoothstep(0.35, 0.48, gC.g) * (1.0 - smoothstep(0.6, 0.72, gC.g));
+              float wF = smoothstep(0.12, 0.2, gC.b) * (1.0 - wAs);
+              float gw = gWPos.y - gWet, wBank = (1.0 - smoothstep(2.5, 5.5, gw)) * step(-0.6, gw) * (1.0 - wAs);
+              float wGr = clamp(1.0 - wAs - wCob - wGrv - wDirt - wF - wBank, 0.0, 1.0) * flatG;
+              vec3 m = vec3(1.0); float h = 0.0;
+              // grass: blade-scale streaks and dry or lush tufts
+              float bl = texture2D(gDetail, vec2(p.x * 4.3, p.y * 1.3) + 0.17).r * 0.5 + texture2D(gDetail, vec2(p.x * 1.2, p.y * 4.1) + 0.53).r * 0.5;
+              vec3 mGr = vec3(0.74 + 0.5 * bl) * mix(vec3(1.0), vec3(1.12, 1.06, 0.78), smoothstep(0.45, 0.7, n3)) * (0.9 + 0.2 * n1);
+              m = mix(m, mGr, wGr); h += wGr * (bl * 0.7 + n2 * 0.3);
+              // asphalt: fine grain, pale aggregate, tar seams
+              float agg = smoothstep(0.66, 0.74, n2);
+              vec3 mAs = vec3(0.86 + 0.18 * n1) * (1.0 + agg * 0.28) * (1.0 - 0.25 * smoothstep(0.62, 0.66, n3) * (1.0 - smoothstep(0.66, 0.7, n3)));
+              m = mix(m, mAs, wAs); h += wAs * (n2 * 0.25 + agg * 0.2);
+              // cobbles: offset rows of rounded setts
+              vec2 cq = p / 0.3; cq.x += floor(cq.y) * 0.5; vec2 cf = fract(cq) - 0.5; float cid = fract(sin(dot(floor(cq), vec2(12.9, 78.2))) * 43758.5);
+              float sett = 1.0 - smoothstep(0.3, 0.47, length(cf * vec2(1.0, 1.2)));
+              m = mix(m, vec3(0.55 + 0.5 * sett * (0.75 + 0.5 * cid)) * (0.9 + 0.2 * n1), wCob); h += wCob * sett;
+              // gravel: pebbles of mixed tone
+              float peb = smoothstep(0.52, 0.6, n2), pebT = texture2D(gDetail, p * 3.3 + 0.9).g;
+              vec3 mGv = vec3(0.72 + 0.45 * peb * (0.6 + 0.8 * pebT)) * mix(vec3(1.0), vec3(1.06, 1.0, 0.9), n1);
+              m = mix(m, mGv, wGrv); h += wGrv * peb;
+              // packed dirt track
+              m = mix(m, vec3(0.8 + 0.3 * n1) * (0.92 + 0.16 * n2), wDirt); h += wDirt * (n1 * 0.6 + n2 * 0.4);
+              // fields: furrows along the parcel's row direction, clods on the ridges
+              float fb = gC.b, dir1 = (fb > 0.35 && fb < 0.56) || fb > 0.82 ? 1.0 : 0.0, crop = step(0.56, fb);
+              float fc = dir1 > 0.5 ? dot(p, vec2(gFieldCS.x, gFieldCS.y)) : dot(p, vec2(-gFieldCS.y, gFieldCS.x));
+              float ridge = 0.5 + 0.5 * sin(fc * 8.38 + (n1 - 0.5) * 1.6), clod = smoothstep(0.55, 0.7, n2);
+              vec3 mF = vec3(0.66 + 0.42 * ridge + 0.14 * clod) * mix(vec3(1.0), vec3(0.92, 1.04, 0.86), crop * (1.0 - ridge));
+              m = mix(m, mF, wF); h += wF * (ridge * 0.9 + clod * 0.3);
+              // banks: rippled sand above the water, dark smooth mud at the waterline
+              float rip = 0.5 + 0.5 * sin(dot(p, vec2(0.83, 0.55)) * 5.1 + n1 * 4.0), mud = 1.0 - smoothstep(0.3, 1.4, gw);
+              vec3 mB = mix(vec3(0.86 + 0.18 * rip + 0.12 * peb), vec3(0.62 + 0.1 * n1), mud);
+              m = mix(m, mB, wBank); h += wBank * mix(rip * 0.4 + peb * 0.5, 0.1, mud);
+              diffuseColor.rgb *= mix(vec3(1.0), m, gNear * min(1.0, gAmt * 1.4));
+              gH = h; gHk = gNear * (0.22 + 0.25 * wCob + 0.2 * wF + 0.1 * wGrv);
+            }
             // drifting cloud shadows (moved by scenery.update with the wind)
             { float cA = texture2D(gDetail, (gWPos.xz + gCloud.xy) * 0.0009).g, cB = texture2D(gDetail, (gWPos.xz + gCloud.xy * 0.8) * 0.0021 + 0.31).b;
               diffuseColor.rgb *= 1.0 - gCloud.z * smoothstep(0.48, 0.62, cA * 0.7 + cB * 0.3); }
@@ -122,9 +175,16 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
             float gW = gWPos.y - gWet;
             diffuseColor.rgb *= 1.0 - 0.32 * (1.0 - smoothstep(0.0, 0.9, gW)) * step(-0.5, gW);
           }
+        }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        {   // bump the shading normal with the close-range relief (perturbNormalArb with a procedural height)
+          vec3 gSx = dFdx(-vViewPosition), gSy = dFdy(-vViewPosition), gR1 = cross(gSy, normal), gR2 = cross(normal, gSx);
+          float gDet = dot(gSx, gR1); vec2 gDh = vec2(dFdx(gH), dFdy(gH)) * gHk;
+          vec3 gGrad = sign(gDet) * (gDh.x * gR1 + gDh.y * gR2);
+          if (gHk > 0.0) normal = normalize(abs(gDet) * normal - gGrad);
         }`);
     };
-    material.customProgramCacheKey = () => 'terrain-macro-2';
+    material.customProgramCacheKey = () => 'terrain-macro-3';
   }
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrain';

@@ -226,3 +226,51 @@ test('mouse sensitivity scales with the field of view; a vanished gamepad report
   c.setGamepad(null); assert.equal(c.update(dt).lockLost, true);
   assert.equal(c.update(dt).lockLost, false);
 });
+
+// ---------------------------------------------------------------- judge round 2: radios and custom pads
+test('padMap: a radio on non-standard axes flies the rate layout (roll / pitch / yaw / absolute throttle)', () => {
+  const core = createInputCore({ flightMode: 'acro' });
+  core.setOptions({ padMap: { roll: { axis: 0 }, pitch: { axis: 1, invert: true }, yaw: { axis: 3 }, throttle: { axis: 2 }, deadzone: 0.02 } });
+  const axes = [0, 0, -1, 0, 0, 0];
+  core.setGamepad({ axes, buttons: [] });
+  let c = core.update(1 / 60);
+  assert.equal(c.throttle, 0, 'throttle low');
+  axes[0] = 1; axes[1] = -1; axes[2] = 1; axes[3] = -0.5;
+  c = core.update(1 / 60);
+  assert.ok(c.rollRate > 0.99, 'roll right');
+  assert.ok(c.pitchRate < -0.99, 'stick forward (after invert) = nose down');
+  assert.ok(c.yawRate < -0.3, 'yaw left');
+  assert.equal(c.throttle, 1);
+  // a spring-centred throttle: centre = hover
+  core.setOptions({ padMap: { roll: { axis: 0 }, pitch: { axis: 1 }, yaw: { axis: 3 }, throttle: { axis: 2 }, throttleCentered: true } });
+  axes[2] = 0; c = core.update(1 / 60);
+  assert.ok(Math.abs(c.throttle - hoverStick()) < 1e-9);
+  // angle layout with the same radio: pitch = forward, roll = strafe, throttle = climb / descend
+  core.setOptions({ flightMode: 'angle', padMap: { roll: { axis: 0 }, pitch: { axis: 1 }, yaw: { axis: 3 }, throttle: { axis: 2 } } });
+  axes[0] = 0.8; axes[1] = 0.9; axes[2] = 1; axes[3] = 0;
+  c = core.update(1 / 60);
+  assert.ok(c.forward > 0.7 && c.strafe > 0.6 && c.vertical > 0.99, `${c.forward} ${c.strafe} ${c.vertical}`);   // after dead zone and expo
+  // null falls back to the standard mapping
+  core.setOptions({ padMap: null });
+  assert.equal(core.options.padMap, null);
+  core.setOptions({ padMap: { roll: { axis: -1 } } });
+  assert.equal(core.options.padMap, null, 'an unusable map is ignored');
+});
+
+test('padAxes reports the raw axes; detectAxis reports the axis moved furthest, once', () => {
+  const core = createInputCore();
+  const axes = [0.02, -0.01, 0, 0.3];
+  core.setGamepad({ axes, buttons: [] });
+  assert.deepEqual([...core.padAxes()], axes);
+  const got = [];
+  const cancel = core.detectAxis(r => got.push(r));
+  axes[0] = 0.2; core.update(1 / 60);
+  assert.equal(got.length, 0, 'small wiggles do not count');
+  axes[3] = -0.6; axes[0] = 0.45; core.update(1 / 60);
+  assert.equal(got.length, 1); assert.equal(got[0].axis, 3); assert.ok(got[0].delta < -0.8);
+  axes[1] = 1; core.update(1 / 60);
+  assert.equal(got.length, 1, 'reported once');
+  const got2 = []; const c2 = core.detectAxis(r => got2.push(r)); c2();
+  axes[2] = 1; core.update(1 / 60);
+  assert.equal(got2.length, 0, 'cancelled'); cancel();
+});

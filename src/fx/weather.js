@@ -169,9 +169,32 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
       strike(pos);
     }
     if (id === 'gustfront' || id === 'gust') gustKick = 1;
+    if (id === 'lightning-warning' && p.pos && typeof p.pos.x === 'number') {
+      // a faint pre-strike leader: the air over the strike point starts to glow and crackle
+      let k = 0; for (let i = 1; i < 4; i++) if (WARN.t[i] < WARN.t[k]) k = i;
+      WARN.x[k] = p.pos.x; WARN.z[k] = p.pos.z; WARN.t[k] = p.seconds || 2; WARN.max[k] = WARN.t[k];
+    }
   }));
 
   // ---------------------------------------------------------------- update
+  const WARN = { x: new Float32Array(4), z: new Float32Array(4), t: new Float32Array(4), max: new Float32Array(4) };
+  const leaderCol = new THREE.Color(0.55, 0.65, 1.0);
+  function updateWarnings(dt) {
+    const fk = game.tuning?.post?.flashScale ?? 1;
+    for (let i = 0; i < 4; i++) {
+      if (WARN.t[i] <= 0) continue;
+      WARN.t[i] -= dt;
+      const prog = 1 - WARN.t[i] / WARN.max[i], g = surf(WARN.x[i], WARN.z[i]);
+      // a ground glow that swells, and leader sparks flickering up the column
+      if (Math.random() < 0.5) { const j = glow.spawn(WARN.x[i], g + 1, WARN.z[i], 0, 0, 0, 0.12, 6 + prog * 10, 8 + prog * 12, SHAPE.GLOW); glow.color(j, _c.copy(leaderCol).multiplyScalar((0.4 + prog) * fk), leaderCol, 0.25 + prog * 0.35, 0); glow.fadeIn[j] = 0; }
+      const n = 1 + (prog * 3) | 0;
+      for (let k = 0; k < n; k++) {
+        const h = Math.random() * (20 + prog * 60);
+        const j = glow.spawn(WARN.x[i] + rnd(3), g + h, WARN.z[i] + rnd(3), rnd(6), rnd(10), rnd(6), 0.08, 0.15, 0.1, SHAPE.STREAK);
+        glow.color(j, _c.copy(leaderCol).multiplyScalar(2.5 * fk), leaderCol, 0.4 + prog * 0.5, 0); glow.stretch[j] = 0.12; glow.fadeIn[j] = 0;
+      }
+    }
+  }
   const leafCols = [new THREE.Color('#5a4a2c'), new THREE.Color('#6b6a3a'), new THREE.Color('#3f4a2a'), new THREE.Color('#7a5a34')];
   const dustCol = new THREE.Color();
   let leafAcc = 0, dustAcc = 0, splashAcc = 0, lastStrikeCheck = 0;
@@ -180,7 +203,7 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
     /** Shader warm-up (fx): draw a degenerate bolt for a couple of frames so its program compiles at load. */
     warm(on) { if (boltT >= 0) return; bolt.visible = on; boltGeo.setDrawRange(0, on ? 6 : 0); boltMat.uniforms.uI.value = 0; },
     get rainCount() { return rain.count; },
-    reset() { boltT = -1; bolt.visible = false; gustKick = 0; nextStrike = 6 + Math.random() * 8; rainInit = false; for (let i = 0; i < MAX_MIST; i++) M.on[i] = 0; },
+    reset() { WARN.t.fill(0); boltT = -1; bolt.visible = false; gustKick = 0; nextStrike = 6 + Math.random() * 8; rainInit = false; for (let i = 0; i < MAX_MIST; i++) M.on[i] = 0; },
     update(dtReal, dt) {
       const w = world(), cam = game.camera; if (!w || !cam) return;
       const W = w.weather || { rain: 0, lightning: 0, gust: 0, wind: 0, vis: 1, id: 'day' };
@@ -226,6 +249,7 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
       rain.finish(fx.clock);
 
       // ---- lightning
+      updateWarnings(dt);
       fx.lightning = Math.max(0, (fx.lightning || 0) - dtReal * 4);
       if (W.lightning > 0.02 && game.state !== 'paused') {
         nextStrike -= dt;
