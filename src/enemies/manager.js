@@ -3,11 +3,14 @@
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
 import { mulberry32 } from '../core/math.js';
-import { heightAt as terrainHeight } from '../world/terrain.js';
+import { heightAt as terrainHeight, WATER_LEVEL } from '../world/terrain.js';
 import { LAYOUT } from '../world/layout.js';
 import { sphereVsTarget } from '../combat/collision.js';
 import { ENEMY_TYPES } from './types.js';
-import { BRAINS, SpatialGrid, initBrain, orient, separation, contain, avoidTerrain, steer, pickTarget } from './ai.js';
+import {
+  BRAINS, SpatialGrid, initBrain, orient, separation, contain, avoidTerrain, steer, pickTarget,
+  routeTransit, isAirborne, createSquad, squadLeader, jamLevelAt, breakOff,
+} from './ai.js';
 
 export const ENEMY_TUNING = registerTuning('enemies', {
   speedScale: 1,        // multiplies every enemy speed cap
@@ -52,8 +55,15 @@ export function createEnemyManager(game, opts = {}) {
   const meshPool = new Map();     // typeId -> Object3D[]
   const stats = { floorClamps: 0, steps: 0, spawned: 0, killed: 0, bombsDropped: 0, minClearance: Infinity };
 
-  const ctx = { game, manager: null, T, rng: () => rng(), dt: 0, now: 0, grid };
-  const hAt = (x, z) => (game.world?.heightAt || terrainHeight)(x, z);
+  const squads = new Map();       // squad id -> { id, members, leader, ... } (see ai.js createSquad)
+  const ctx = { game, manager: null, T, rng: () => rng(), dt: 0, now: 0, grid, player: null, airborne: false };
+  // the surface under enemies and bombs: ground, or water over the river and the lake
+  const hAt = (x, z) => {
+    const w = game.world;
+    if (w?.surfaceAt) return w.surfaceAt(x, z);
+    const h = (w?.heightAt || terrainHeight)(x, z);
+    return h > WATER_LEVEL ? h : WATER_LEVEL;
+  };
 
   function emit(name, payload) { game.events?.emit(name, payload); }
 
@@ -90,6 +100,10 @@ export function createEnemyManager(game, opts = {}) {
   }
 
   // ------------------------------------------------------------------ spawn / kill
+  /**
+   * opts: { target?, route?: Vector3[] (XZ path; y ignored), skill?: 0..1 (default 0.5), squad?: id,
+   *         tag?: any (copied to enemy.tag for mission scripts), vel?, parent?, site? (bias) }
+   */
   function spawn(typeId, pos, o = {}) {
     const def = ENEMY_TYPES[typeId];
     if (!def) throw new Error(`unknown enemy type "${typeId}"`);
@@ -105,14 +119,23 @@ export function createEnemyManager(game, opts = {}) {
       noTerrain: false, terminal: false, vyMin: -Infinity,
       lonMax: def.accel, latMax: def.turnAccel, speedCap: def.speed,
       hitFlash: 0, noHitUntil: 0, lastHitAt: -1, retargets: 0,
+      // campaign update
+      skill: Math.min(1, Math.max(0, o.skill ?? 0.5)), tag: o.tag ?? null, squad: null, slot: 0,
+      pinned: !!o.target, phase: null, phaseIndex: -1,
+      route: o.route && o.route.length >= 2 ? o.route.map(p => new THREE.Vector3(p.x, p.y || 0, p.z)) : null,
+      routeI: 1, routeDone: false,
+      crashable: false, clearNow: 0, lookNow: 0, climbMax: 0, noContain: false, inFormation: false,
     };
     ctx.dt = 0; ctx.now = game.time?.now ?? 0;
+    ctx.player = game.player || null; ctx.airborne = isAirborne(ctx.player);
     initBrain(e, ctx);
+    if (o.squad != null) joinSquad(e, o.squad);
     if (!e.target && !def.attached && def.brain !== 'carrier') e.target = pickTarget(e, ctx, { site: e.siteBias });
     if (o.vel) e.vel.copy(o.vel);
     else if (!def.attached) {
-      // start moving toward the target (or the valley centre) at a fraction of cruise speed
-      const tx = e.target ? e.target.pos.x : 0, tz = e.target ? e.target.pos.z : 0;
+      // start moving toward the route / target (or the valley centre) at a fraction of cruise speed
+      const r1 = e.route ? e.route[1] : null;
+      const tx = r1 ? r1.x : e.target ? e.target.pos.x : 0, tz = r1 ? r1.z : e.target ? e.target.pos.z : 0;
       const dx = tx - pos.x, dz = tz - pos.z, l = Math.hypot(dx, dz) || 1;
       e.vel.set((dx / l) * def.speed * 0.7, 0, (dz / l) * def.speed * 0.7);
     }
@@ -175,9 +198,20 @@ export function createEnemyManager(game, opts = {}) {
     return children;
   }
 
+  function joinSquad(e, id) {
+    const key = typeof id === 'object' ? (id.id ?? id) : id;
+    let s = squads.get(key);
+    if (!s) { s = createSquad(key); squads.set(key, s); }
+    e.squad = s; e.slot = s.count++;
+    s.members.push(e);
+    s.leader = null; squadLeader(s);
+    return s;
+  }
+
   function kill(e, cause = 'ram', info = null) {
     if (!e || !e.alive) return;
     e.alive = false;
+    if (e.lockedOn) { e.lockedOn = false; emit('enemy:lockoff', { enemy: e, reason: 'killed' }); }
     e.hp = Math.min(e.hp, 0);
     stats.killed++;
     releaseMesh(e.type, e.mesh); e.mesh = null;
@@ -206,6 +240,15 @@ export function createEnemyManager(game, opts = {}) {
     for (let i = 0; i < list.length; i++) if (list[i].alive) list[j++] = list[i];
     list.length = j;
     dirty = false;
+    pruneSquads();
+  }
+  function pruneSquads() {
+    for (const [k, s] of squads) {
+      let n = 0;
+      for (let i = 0; i < s.members.length; i++) if (s.members[i].alive) s.members[n++] = s.members[i];
+      s.members.length = n;
+      if (!n) squads.delete(k);
+    }
   }
 
   function damage(e, amount, cause = 'ram', info = null) {
@@ -270,6 +313,7 @@ export function createEnemyManager(game, opts = {}) {
     if (!(dt > 0)) return;
     ensureModels();
     ctx.dt = dt; ctx.now = game.time?.now ?? 0;
+    ctx.player = game.player || null; ctx.airborne = isAirborne(ctx.player);
     updating = true;
     grid.rebuild(list);
     const speedScale = T.speedScale;
@@ -308,12 +352,13 @@ export function createEnemyManager(game, opts = {}) {
     _desired.set(0, 0, 0);
     e.noTerrain = false; e.terminal = false; e.vyMin = -Infinity;
     e.lonMax = def.accel; e.latMax = def.turnAccel; e.speedCap = def.speed;
-    BRAINS[def.brain](e, ctx, _desired);
+    e.crashable = false; e.clearNow = 0; e.lookNow = 0; e.climbMax = 0; e.noContain = false; e.inFormation = false;
+    if (!(e.route && !e.routeDone && def.brain !== 'courier' && routeTransit(e, ctx, _desired))) BRAINS[def.brain](e, ctx, _desired);
     if (!e.alive) return;
     if (!e.noTerrain) {
       if (def.separation > 0) separation(e, ctx, def.separation, T.separationWeight, _desired);
-      contain(e, ctx, _desired, def.speed);
-      if (!e.terminal) avoidTerrain(e, ctx, _desired, def.clearance, Math.max(def.lookMin, Math.hypot(e.vel.x, e.vel.z) * def.lookTime));
+      if (!e.noContain) contain(e, ctx, _desired, def.speed);
+      if (!e.terminal) avoidTerrain(e, ctx, _desired, e.clearNow || def.clearance, e.lookNow || Math.max(def.lookMin, Math.hypot(e.vel.x, e.vel.z) * def.lookTime));
     }
     steer(e, ctx, _desired, _acc);
     e.vel.addScaledVector(_acc, dt);
@@ -325,8 +370,8 @@ export function createEnemyManager(game, opts = {}) {
     stats.steps++;
     const g = hAt(e.pos.x, e.pos.z);
     const clr = e.pos.y - g;
-    if (!e.noTerrain && !e.terminal && clr < stats.minClearance) stats.minClearance = clr;
-    if (T.floorClamp && !e.noTerrain) {
+    if (!e.noTerrain && !e.terminal && !e.crashable && clr < stats.minClearance) stats.minClearance = clr;
+    if (T.floorClamp && !e.noTerrain && !e.crashable) {
       const floor = g + (e.terminal ? e.radius * 0.6 : Math.max(e.radius, 2));
       if (e.pos.y < floor) {
         e.pos.y = floor;
@@ -370,6 +415,7 @@ export function createEnemyManager(game, opts = {}) {
     list.length = 0;
     for (const b of bombs) { b.alive = false; releaseMesh('__bomb', b.mesh); b.mesh = null; }
     bombs.length = 0;
+    squads.clear();
     updating = false; dirty = false;
   }
 
@@ -379,6 +425,17 @@ export function createEnemyManager(game, opts = {}) {
     /** The alive carrier (boss) or null. */
     get boss() { for (const e of list) if (e.isBoss) return e; return null; },
     spawn, update, damage, kill, clear, dropBomb, launchFrom, emit,
+    /** Squads by id: { id, members, leader, ... }. */
+    squads,
+    squad(id) { return squads.get(id) || null; },
+    /** Link jamming 0..1 at pos from all jammers (see ai.js jamLevelAt). */
+    jamAt(pos) { return jamLevelAt(list, pos); },
+    /** The hunter currently on a ram run at the player (lock-on), or null. */
+    get lockedOn() { for (const e of list) if (e.lockedOn) return e; return null; },
+    /** Alive enemies with this tag (mission scripts). */
+    countTag(tag) { let n = 0; for (const e of list) if (e.alive && e.tag === tag) n++; return n; },
+    /** Make a hunter end its run (combat calls this after it hits the player). */
+    breakOff(e, reason) { if (e && e.alive && e.def.brain === 'hunter') breakOff(e, ctx, reason); },
     setSeed(seed) { rng = mulberry32(seed); },
     rng: () => rng(),
     /** Ring spawn helper for waves: angle (rad, 0 = +X, PI/2 = +Z), altitude above ground. */

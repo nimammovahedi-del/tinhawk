@@ -11,8 +11,9 @@
   button:hover { background: #34465a; }
   label { display: inline-block; min-width: 330px; margin: 2px 0; }
   input[type=range] { width: 180px; vertical-align: middle; }
-  #report { white-space: pre; font: 11px monospace; background: #0c0f12; padding: 8px; max-height: 320px; overflow: auto; }
+  #report { white-space: pre; font: 11px monospace; background: #0c0f12; padding: 8px; max-height: 420px; overflow: auto; }
   .bad { color: #f66; }
+  .cols { display: flex; flex-wrap: wrap; gap: 0 24px; }
 </style>
 </head>
 <body>
@@ -20,13 +21,19 @@
 <p><button id="unlock">Unlock audio (click first)</button> <button id="mute">Toggle mute</button>
   <label>Volume <input id="vol" type="range" min="0" max="1.5" step="0.01" value="1"></label></p>
 
-<h2>Continuous layers (fake player)</h2>
-<div id="sliders"></div>
+<h2>Presets (set the mock flight / weather state)</h2>
+<div id="presets"></div>
 
-<h2>One-shots (direct)</h2>
+<h2>Continuous layers (mock game state, drive with the sliders)</h2>
+<div id="sliders" class="cols"></div>
+
+<h2>Enemy voices (nearby enemies, orbiting you)</h2>
+<div id="enemyTypes"></div>
+
+<h2>One-shots (direct, every sound in the registry)</h2>
 <div id="oneshots"></div>
 
-<h2>Events through the game bus (spatial ones use the enemy azimuth / distance)</h2>
+<h2>Events through the game bus (spatial ones use the azimuth / distance sliders)</h2>
 <div id="events"></div>
 
 <h2>Offline self-check (window.__audioReport)</h2>
@@ -38,38 +45,113 @@ import { createEvents } from '../src/core/events.js';
 import { createAudio } from '../src/audio/audio.js';
 import { SOUNDS, SOUND_BY_ID, makeSpatialChain } from '../src/audio/synth.js';
 
-// ---------- fake game ----------
-const makeGame = (extra = {}) => ({
-  events: createEvents(), state: 'playing', time: { now: 0, dt: 0.016, real: 0, scale: 1 },
-  camera: new THREE.PerspectiveCamera(), enemies: { list: [] }, systems: {},
-  player: { alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3(0, 0, -30), speed: 30, boosting: false, signal: 1, battery: 1, flight: { throttle: 0.5, quat: new THREE.Quaternion() } },
-  ...extra,
-});
+window.__errors = [];
+addEventListener('error', e => window.__errors.push(String(e.message)));
+addEventListener('unhandledrejection', e => window.__errors.push('rejection: ' + (e.reason && e.reason.message || e.reason)));
+
+// ---------- mock game ----------
+function makeGame(extra = {}) {
+  const g = {
+    events: createEvents(), state: 'playing', time: { now: 0, dt: 0.016, real: 0, scale: 1 },
+    camera: new THREE.PerspectiveCamera(), enemies: { list: [] },
+    systems: { signal: { jammed: 0 } },
+    mission: { state: 'active', intensity: 0, comms: [] },
+    world: {
+      weather: { rain: 0, lightning: 0, gust: 0, wind: 0 },
+      windAt(pos, out) { const w = this.weather; return out.set(w.wind * (0.8 + 0.2 * w.gust), 0, w.wind * 0.4); },
+      heightAt() { return 0; },
+    },
+    player: {
+      alive: true, state: 'flying', pos: new THREE.Vector3(0, 40, 0), vel: new THREE.Vector3(0, 0, -30), speed: 30, boosting: false,
+      signal: 1, battery: 1,
+      flight: { throttle: 0.5, thrust: 0.5, armed: true, grounded: false, gLoad: 1, airspeed: 30, aglHint: 40, quat: new THREE.Quaternion() },
+    },
+    ...extra,
+  };
+  return g;
+}
 const game = makeGame();
 const audio = createAudio(game);
 window.audio = audio; window.game = game;
 
-const fakeEnemies = ['bomber', 'swarmlet', 'scout', 'kamikaze'].map((type, i) => ({ id: i, type, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3(), }));
-const ui = { az: 40, dist: 60, speed: 30, throttle: 0.5, signal: 1, battery: 1, boost: false, alive: true, hit: false, enemies: false };
-
+const ENEMY_TYPES = ['scout', 'kamikaze', 'bomber', 'swarmlet', 'jammer', 'hunter', 'courier', 'heavy'];
+const mkEnemy = (type, i) => ({ id: i, type, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3() });
+const fakeEnemies = ENEMY_TYPES.map(mkEnemy);
+let enemyShow = new Set();
+const ui = {
+  az: 40, dist: 60, speed: 30, thrust: 0.5, gLoad: 1, agl: 40, vy: 0, signal: 1, battery: 1, rain: 0, gust: 0, wind: 0, jammed: 0, intensity: 0,
+  armed: true, grounded: false, landed: false, boost: false, alive: true, hit: false,
+};
+const SL = [['thrust', 0, 1, 0.01], ['speed', 0, 90, 1], ['gLoad', 0, 7, 0.1], ['agl', 0, 100, 1], ['vy', -30, 20, 1], ['wind', 0, 30, 0.5], ['gust', 0, 1, 0.01],
+  ['rain', 0, 1, 0.01], ['jammed', 0, 1, 0.01], ['intensity', 0, 1, 0.01], ['signal', 0, 1, 0.01], ['battery', 0, 1, 0.01], ['az', -180, 180, 1], ['dist', 1, 300, 1]];
+const CB = [['armed', 'armed'], ['grounded', 'grounded'], ['landed', 'landed (recharge hum)'], ['boost', 'boosting'], ['alive', 'player alive'], ['hit', 'hit-stop (time.scale 0.2)']];
+const sliderEls = {}, checkEls = {};
 function sliders() {
   const box = document.getElementById('sliders');
-  const defs = [['speed', 0, 90, 1], ['throttle', 0, 1, 0.01], ['signal', 0, 1, 0.01], ['battery', 0, 1, 0.01], ['az', -180, 180, 1], ['dist', 1, 300, 1]];
-  for (const [k, mn, mx, st] of defs) {
+  for (const [k, mn, mx, st] of SL) {
     const l = document.createElement('label');
     l.innerHTML = `${k} <input type="range" min="${mn}" max="${mx}" step="${st}" value="${ui[k]}"> <span>${ui[k]}</span>`;
     const inp = l.querySelector('input'), sp = l.querySelector('span');
     inp.oninput = () => { ui[k] = +inp.value; sp.textContent = inp.value; };
-    box.appendChild(l); box.appendChild(document.createElement('br'));
+    sliderEls[k] = { inp, sp };
+    box.appendChild(l);
   }
-  for (const [k, text] of [['boost', 'boosting'], ['alive', 'player alive'], ['hit', 'hit-stop (time.scale 0.2)'], ['enemies', 'nearby enemies']]) {
+  for (const [k, text] of CB) {
     const l = document.createElement('label');
     l.innerHTML = `<input type="checkbox" ${ui[k] ? 'checked' : ''}> ${text}`;
-    l.querySelector('input').onchange = e => { ui[k] = e.target.checked; };
+    const inp = l.querySelector('input');
+    inp.onchange = e => { ui[k] = e.target.checked; };
+    checkEls[k] = inp;
     box.appendChild(l);
   }
 }
 sliders();
+function apply(o) {
+  Object.assign(ui, o);
+  for (const k in o) {
+    if (sliderEls[k]) { sliderEls[k].inp.value = ui[k]; sliderEls[k].sp.textContent = ui[k]; }
+    if (checkEls[k]) checkEls[k].checked = !!ui[k];
+  }
+}
+const REST = { thrust: 0.5, speed: 30, gLoad: 1, agl: 40, vy: 0, wind: 0, gust: 0, rain: 0, jammed: 0, intensity: 0, signal: 1, battery: 1, armed: true, grounded: false, landed: false, boost: false, alive: true, hit: false };
+const PRESETS = {
+  'ground, disarmed': { armed: false, grounded: true, thrust: 0, speed: 0, agl: 0 },
+  'ground, idle (armed)': { armed: true, grounded: true, thrust: 0.06, speed: 0, agl: 0 },
+  'hover': { thrust: 0.45, speed: 2, agl: 20 },
+  'cruise': { thrust: 0.55, speed: 30, agl: 40 },
+  'full power + boost': { thrust: 1, speed: 70, boost: true },
+  'hard pull (5 g)': { thrust: 0.85, speed: 50, gLoad: 5 },
+  'low and fast': { thrust: 0.6, speed: 45, agl: 2 },
+  'fast descent (wash)': { thrust: 0.5, speed: 20, vy: -20, agl: 60 },
+  'landed, recharging': { armed: true, grounded: true, landed: true, thrust: 0.05, speed: 0, agl: 0, battery: 0.4 },
+  'breezy': { wind: 10, gust: 0.3 },
+  'gale': { wind: 22, gust: 0.9 },
+  'storm': { wind: 18, gust: 1, rain: 1, intensity: 0.6 },
+  'jammed': { jammed: 0.9, signal: 0.35 },
+  'mission intensity 1': { intensity: 1 },
+  'all clear': REST,
+};
+(function presets() {
+  const box = document.getElementById('presets');
+  for (const [name, o] of Object.entries(PRESETS)) {
+    const b = document.createElement('button'); b.textContent = name;
+    b.onclick = () => { audio.unlock(); apply(name === 'all clear' ? REST : { ...REST, ...o }); };
+    box.appendChild(b);
+  }
+})();
+(function enemyButtons() {
+  const box = document.getElementById('enemyTypes');
+  ENEMY_TYPES.forEach(type => {
+    const b = document.createElement('button'); b.textContent = type;
+    b.onclick = () => { audio.unlock(); if (enemyShow.has(type)) enemyShow.delete(type); else enemyShow.add(type); b.style.background = enemyShow.has(type) ? '#3a6a3a' : ''; };
+    box.appendChild(b);
+  });
+  const b = document.createElement('button'); b.textContent = 'hunter lock on / off';
+  let locked = false;
+  b.onclick = () => { audio.unlock(); locked = !locked; game.events.emit(locked ? 'enemy:lockon' : 'enemy:lockoff', { enemy: fakeEnemies[5] }); };
+  box.appendChild(b);
+})();
+window.showEnemies = types => { enemyShow = new Set(types); };
 
 function evPos() {
   const a = ui.az * Math.PI / 180;
@@ -77,18 +159,26 @@ function evPos() {
   return new THREE.Vector3(Math.sin(a) * ui.dist, 0, -Math.cos(a) * ui.dist);
 }
 
+function applyState(g, u) {
+  const p = g.player, f = p.flight;
+  f.armed = u.armed; f.grounded = u.grounded || u.landed; f.thrust = u.thrust; f.throttle = u.thrust; f.gLoad = u.gLoad; f.airspeed = u.speed; f.aglHint = u.agl;
+  p.speed = u.speed; p.boosting = u.boost; p.alive = u.alive; p.signal = u.signal; p.battery = u.battery;
+  p.state = u.landed ? 'landed' : (u.grounded && !u.armed ? 'ready' : 'flying');
+  p.vel.set(0, u.vy, -u.speed); p.pos.y = u.agl;
+  g.time.scale = u.hit ? 0.2 : 1;
+  const w = g.world.weather; w.rain = u.rain; w.gust = u.gust; w.wind = u.wind; w.lightning = u.rain;
+  g.systems.signal.jammed = u.jammed; g.mission.intensity = u.intensity;
+}
+
 let t = 0;
 function frame() {
   const dt = 1 / 60; t += dt;
-  const p = game.player;
-  p.speed = ui.speed; p.flight.throttle = ui.throttle; p.signal = ui.signal; p.battery = ui.battery;
-  p.boosting = ui.boost; p.alive = ui.alive; p.vel.set(0, 0, -ui.speed);
-  game.time.scale = ui.hit ? 0.2 : 1;
-  game.enemies.list = ui.enemies ? fakeEnemies : [];
+  applyState(game, ui);
+  game.enemies.list = fakeEnemies.filter(e => enemyShow.has(e.type));
   fakeEnemies.forEach((e, i) => {
-    const a = t * (0.4 + i * 0.15) + i * 1.7, r = 25 + i * 30;
+    const a = t * (0.4 + i * 0.1) + i * 1.7, r = 25 + i * 12;
     e.pos.set(Math.sin(a) * r, 5, Math.cos(a) * r);
-    e.vel.set(Math.cos(a) * r * (0.4 + i * 0.15), 0, -Math.sin(a) * r * (0.4 + i * 0.15));
+    e.vel.set(Math.cos(a) * r * (0.4 + i * 0.1), 0, -Math.sin(a) * r * (0.4 + i * 0.1));
   });
   audio.update(dt);
   requestAnimationFrame(frame);
@@ -101,6 +191,7 @@ function buttons() {
     b.onclick = () => { audio.unlock(); audio.play(s.id); };
     one.appendChild(b);
   }
+  const ep = () => ({ enemy: { pos: evPos(), alive: true }, pos: evPos() });
   const E = [
     ['ram', () => ({ enemy: null, pos: evPos(), speed: 40, damage: 1, killed: false, boosted: false })],
     ['ram', () => ({ enemy: null, pos: evPos(), speed: 40, damage: 1, killed: true, boosted: false }), ' (killed)'],
@@ -127,6 +218,23 @@ function buttons() {
     ['score:add', () => ({ points: 100, combo: 4 }), ' (combo 4)'],
     ['score:add', () => ({ points: 100, combo: 8 }), ' (combo 8)'],
     ['game:over', () => ({ reason: 'plant' })], ['ui:start', () => ({})], ['ui:resume', () => ({})],
+    // campaign
+    ['player:armed', () => ({})], ['player:takeoff', () => ({ pad: {} })],
+    ['player:landed', () => ({ speed: 1.2, quality: 0.95 }), ' (soft)'], ['player:landed', () => ({ speed: 6, quality: 0.2 }), ' (hard)'],
+    ['mission:start', () => ({ mission: {} })], ['mission:phase', () => ({ phase: { id: 'p2' } })],
+    ['mission:objective', () => ({ objective: { state: 'done' } }), ' (done)'], ['mission:objective', () => ({ objective: { state: 'failed' } }), ' (failed)'],
+    ['mission:complete', () => ({ result: {} })], ['mission:failed', () => ({ result: {} })],
+    ['mission:comms', () => ({ from: 'TOWER', text: 'Pad three is clear, you are cleared for launch. Good hunting.', kind: 'info' }), ' (info)'],
+    ['mission:comms', () => ({ from: 'SPOTTER', text: 'Hunter inbound from the north, break now!', kind: 'warn' }), ' (warn)'],
+    ['mission:comms', () => ({ from: 'TOWER', text: 'Convoy is across the bridge. Nice work.', kind: 'good' }), ' (good)'],
+    ['mission:comms', () => ({ from: 'PLANT', text: 'We lost the substation. Power is out.', kind: 'bad' }), ' (bad)'],
+    ['mission:event', () => ({ id: 'gustfront' }), ' gustfront'], ['mission:event', () => ({ id: 'powercut' }), ' powercut'],
+    ['mission:event', () => ({ id: 'reinforcements' }), ' reinforcements'],
+    ['skill:bonus', () => ({ kind: 'lowpass', points: 100 }), ' (100)'], ['skill:bonus', () => ({ kind: 'underbridge', points: 600 }), ' (600)'],
+    ['weather:lightning', () => ({ pos: evPos(), distance: 340 }), ' (1 s away)'], ['weather:lightning', () => ({ pos: evPos(), distance: 2400 }), ' (far)'],
+    ['enemy:lockon', () => ({ enemy: fakeEnemies[5] })], ['enemy:lockoff', () => ({ enemy: fakeEnemies[5] })],
+    ['enemy:escaped', () => ({ enemy: fakeEnemies[6] })],
+    ['ram:deflect', () => ({ enemy: { pos: evPos() }, speed: 25, need: 42 })],
   ];
   const ev = document.getElementById('events');
   for (const [name, mk, suffix] of E) {
@@ -134,6 +242,7 @@ function buttons() {
     b.onclick = () => { audio.unlock(); game.events.emit(name, mk()); };
     ev.appendChild(b);
   }
+  window.__eventList = E.map(([name, mk]) => [name, mk]);
 }
 buttons();
 document.getElementById('unlock').onclick = () => audio.unlock();
@@ -144,11 +253,12 @@ frame();
 
 // ---------- offline self-check ----------
 const SR = 44100;
-function analyse(buf) {
+function analyse(buf, from = 0, to = Infinity) {
   let peak = 0, sum = 0, n = 0, nan = false;
   for (let c = 0; c < buf.numberOfChannels; c++) {
     const d = buf.getChannelData(c);
-    for (let i = 0; i < d.length; i++) {
+    const a0 = Math.max(0, Math.floor(from * buf.sampleRate)), a1 = Math.min(d.length, Math.floor(to * buf.sampleRate));
+    for (let i = a0; i < a1; i++) {
       const v = d[i];
       if (!Number.isFinite(v)) { nan = true; continue; }
       const a = Math.abs(v); if (a > peak) peak = a; sum += v * v; n++;
@@ -166,7 +276,7 @@ function verdict(r) {
 async function renderOne(fn, opts, spatialParams) {
   const probe = new OfflineAudioContext(1, 4096, SR);
   const dur = fn(probe, probe.destination, 0, opts);
-  const secs = Math.min(5, dur + 0.3);
+  const secs = Math.min(6, dur + 0.3);
   const ctx = new OfflineAudioContext(2, Math.ceil(secs * SR), SR);
   const dest = spatialParams ? makeSpatialChain(ctx, ctx.destination, spatialParams) : ctx.destination;
   fn(ctx, dest, 0.01, opts);
@@ -174,24 +284,84 @@ async function renderOne(fn, opts, spatialParams) {
   return { dur: +dur.toFixed(2), ...analyse(buf) };
 }
 
+/**
+ * Render the real audio engine (createAudio on an OfflineAudioContext) for `secs` seconds, stepping update() every 50 ms.
+ * setup(game) prepares the mock state, script(t, game) runs every step (set fields, emit events).
+ * Returns peak / rms overall and rms per half second after the first second.
+ */
+async function scenario(name, secs, setup, script) {
+  const ctx = new OfflineAudioContext(2, Math.ceil(secs * SR), SR);
+  const g = makeGame();
+  setup(g);
+  const a = createAudio(g, { context: ctx, offline: true, onError: e => window.__errors.push('audio.update: ' + (e && e.stack || e)) });
+  a.unlock();
+  const step = 0.05;
+  const ticks = [];
+  for (let tt = step; tt < secs - 0.1; tt += step) {
+    ticks.push(ctx.suspend(tt).then(() => { window.__upd = (window.__upd || 0) + 1; window.__lastSpool = a.stats().spool; if (script) script(tt, g); a.update(step); ctx.resume(); }));
+  }
+  const buf = await ctx.startRendering();
+  const all = analyse(buf, 0.3);
+  const win = [];
+  for (let s = 0.5; s + 0.5 <= secs; s += 0.5) win.push(analyse(buf, s, s + 0.5).rms);
+  return { name, secs, ...all, win, issues: verdict(all), shots: a.stats().shots };
+}
+const withEnemies = (g, types) => {
+  g.enemies.list = types.map((ty, i) => { const e = mkEnemy(ty, i); e.pos.set(Math.sin(i * 1.3) * 30, 5, -25 - i * 6); e.vel.set(5, 0, -3); return e; });
+};
+const SCEN = () => [
+  ['ground-disarmed-then-arm', 4, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0, agl: 0 }); g.player.state = 'ready'; },
+    (tt, g) => { if (tt > 0.4) { g.player.flight.armed = true; g.player.state = 'landed'; g.player.flight.thrust = 0.06; } if (Math.abs(tt - 0.4) < 0.026) g.events.emit('player:armed', {}); }],
+  ['takeoff-ramp', 5, g => { applyState(g, { ...REST, grounded: true, thrust: 0.06, speed: 0, agl: 0 }); },
+    (tt, g) => { const f = g.player.flight; f.thrust = Math.min(0.8, 0.06 + Math.max(0, tt - 1) * 0.5); f.grounded = tt < 2; f.aglHint = Math.max(0, (tt - 2) * 6); if (Math.abs(tt - 1.5) < 0.026) g.events.emit('player:takeoff', {}); }],
+  ['cruise-30', 4, g => applyState(g, { ...REST }), null],
+  ['full-power-boost-70', 4, g => applyState(g, { ...REST, thrust: 1, speed: 70, boost: true }), null],
+  ['high-g-5', 4, g => applyState(g, { ...REST, thrust: 0.85, speed: 50, gLoad: 5 }), null],
+  ['low-fast-2m', 4, g => applyState(g, { ...REST, thrust: 0.6, speed: 45, agl: 2 }), null],
+  ['fast-descent', 4, g => applyState(g, { ...REST, thrust: 0.5, speed: 20, vy: -20, agl: 60 }), null],
+  ['landed-recharge', 4, g => { applyState(g, { ...REST, grounded: true, landed: true, thrust: 0.05, speed: 0, agl: 0, battery: 0.4 }); }, null],
+  ['storm', 6, g => applyState(g, { ...REST, thrust: 0.5, speed: 20, wind: 18, gust: 1, rain: 1, intensity: 0.6 }),
+    (tt, g) => { if (Math.abs(tt - 0.5) < 0.026) g.events.emit('weather:lightning', { pos: new THREE.Vector3(100, 50, -300), distance: 340 }); }],
+  ['jammed-lock-bed-comms', 5, g => { applyState(g, { ...REST, jammed: 1, signal: 0.3, intensity: 1, thrust: 0.6 }); withEnemies(g, ['jammer', 'hunter', 'courier', 'heavy', 'scout']); },
+    (tt, g) => { if (Math.abs(tt - 0.5) < 0.026) { g.events.emit('enemy:lockon', { enemy: g.enemies.list[1] }); g.events.emit('mission:comms', { from: 'TOWER', text: 'Jammer on the ridge, take it down before it closes the link.', kind: 'warn' }); } }],
+  ['worst-case-everything', 6, g => { applyState(g, { ...REST, thrust: 1, speed: 80, boost: true, gLoad: 6, agl: 2, wind: 22, gust: 1, rain: 1, jammed: 1, signal: 0.2, intensity: 1 }); withEnemies(g, ['jammer', 'hunter', 'courier', 'heavy', 'bomber']); },
+    (tt, g) => {
+      if (Math.abs(tt - 0.5) < 0.026) { g.events.emit('enemy:lockon', { enemy: g.enemies.list[1] }); g.events.emit('mission:comms', { from: 'TOWER', text: 'Everything at once now.', kind: 'bad' }); }
+      for (const [dt0, name, p] of [[0.6, 'bomb:explode', { pos: new THREE.Vector3(0, 0, -20), radius: 20 }], [0.7, 'target:destroyed', { pos: new THREE.Vector3(5, 0, -20) }],
+        [0.8, 'ram', { pos: new THREE.Vector3(0, 0, -10), killed: true, boosted: true }], [0.9, 'ram:deflect', { enemy: { pos: new THREE.Vector3(3, 0, -12) }, speed: 20, need: 42 }],
+        [1.0, 'skill:bonus', { points: 800 }], [1.1, 'weather:lightning', { pos: new THREE.Vector3(0, 0, -100), distance: 120 }], [1.4, 'mission:complete', { result: {} }],
+        [1.5, 'player:damaged', {}], [1.6, 'score:add', { points: 100, combo: 8 }], [1.7, 'player:landed', { speed: 7, quality: 0.1 }]]) {
+        if (Math.abs(tt - dt0) < 0.026) g.events.emit(name, p);
+      }
+    }],
+];
+const ENEMY_SCEN = ENEMY_TYPES.map(ty => [`enemy-${ty}`, 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, [ty]); }, null]);
+
+window.__scenario = scenario; window.__SCEN = SCEN; window.__REST = REST; window.__applyState = applyState;
+const COMMS = ['info', 'warn', 'good', 'bad'];
+
 async function survival() {
   const out = {};
   const run = async (label, fn) => { try { await fn(); out[label] = 'ok'; } catch (e) { out[label] = 'THREW: ' + (e && e.message); } };
   const savedAC = window.AudioContext, savedWk = window.webkitAudioContext;
+  const names = [...new Set(window.__eventList.map(e => e[0])), 'mission:event', 'player:ready', 'player:recharge', 'player:out', 'settings:changed'];
   const exercise = (g, a) => {
     a.unlock();
     for (let i = 0; i < 20; i++) a.update(1 / 60);
-    for (const n of ['ram', 'bump', 'enemy:killed', 'bomb:explode', 'bomb:drop', 'enemy:dive', 'enemy:split', 'target:damaged', 'target:destroyed', 'site:critical', 'player:damaged', 'player:destroyed', 'player:launch', 'player:select', 'signal:weak', 'signal:lost', 'battery:low', 'battery:critical', 'wave:countdown', 'wave:start', 'wave:clear', 'score:add', 'game:over', 'ui:start'])
-      for (const payload of !g.events ? [] : [undefined, {}, { pos: new THREE.Vector3(5, 0, 5), enemy: {}, seconds: 2, combo: 3, boss: true }]) g.events.emit(n, payload);
+    for (const n of names)
+      for (const payload of !g.events ? [] : [undefined, {}, { pos: new THREE.Vector3(5, 0, 5), enemy: {}, seconds: 2, combo: 3, boss: true, objective: {}, phase: {}, mission: {}, text: null, kind: 'weird' }]) g.events.emit(n, payload);
     a.setVolume(0.5); a.toggleMute(); a.toggleMute();
     for (let i = 0; i < 20; i++) a.update(1 / 60);
     void a.muted; void a.ctx;
   };
   await run('noAudioContext', () => { window.AudioContext = undefined; window.webkitAudioContext = undefined; const g = makeGame(); exercise(g, createAudio(g)); });
   window.AudioContext = savedAC; window.webkitAudioContext = savedWk;
-  await run('playerAndEnemiesUndefined', () => { const g = makeGame({ player: undefined, enemies: undefined, camera: undefined, time: undefined, systems: undefined }); exercise(g, createAudio(g)); });
+  await run('playerAndEnemiesUndefined', () => { const g = makeGame({ player: undefined, enemies: undefined, camera: undefined, time: undefined, systems: undefined, world: undefined, mission: undefined }); exercise(g, createAudio(g)); });
   await run('bareGame', () => { const g = { events: createEvents() }; exercise(g, createAudio(g)); });
   await run('noEvents', () => { const g = {}; exercise(g, createAudio(g)); });
+  await run('oldPlayerFieldsOnly', () => {
+    const g = makeGame(); g.world = undefined; g.mission = undefined; g.player.state = undefined; g.player.flight = { throttle: 0.5, quat: new THREE.Quaternion() }; exercise(g, createAudio(g));
+  });
   await run('suspendedContext', () => {
     class Susp extends savedAC { get state() { return 'suspended'; } resume() { return Promise.reject(new Error('blocked')); } }
     window.AudioContext = Susp;
@@ -203,7 +373,7 @@ async function survival() {
 }
 
 (async () => {
-  const report = { ok: true, sounds: [], spatial: null, survival: null, problems: [], hasOfflineContext: typeof OfflineAudioContext !== 'undefined' };
+  const report = { ok: true, sounds: [], spatial: null, scenarios: [], survival: null, problems: [], hasOfflineContext: typeof OfflineAudioContext !== 'undefined' };
   try {
     for (const s of SOUNDS) {
       const r = await renderOne(s.fn, s.opts);
@@ -215,6 +385,17 @@ async function survival() {
     const far = await renderOne(SOUND_BY_ID.explosion.fn, {}, { gain: 0.15, pan: 0.8, cutoff: 1200 });
     report.spatial = { near, far, quieterWhenFar: far.peak < near.peak && !far.nan };
     if (!report.spatial.quieterWhenFar) report.problems.push('spatial: far not quieter');
+    for (const [name, secs, setup, script] of [...SCEN(), ...ENEMY_SCEN]) {
+      try {
+        const r = await scenario(name, secs, setup, script);
+        const ceiling = r.peak > 0.96;
+        const silentOk = name.startsWith('ground-disarmed') ? true : false;
+        if (r.nan) report.problems.push(`scenario ${name}: NaN`);
+        if (ceiling) report.problems.push(`scenario ${name}: peak ${r.peak} above ceiling`);
+        if (!silentOk && r.rms < 0.004) report.problems.push(`scenario ${name}: inaudible (rms ${r.rms})`);
+        report.scenarios.push(r);
+      } catch (e) { report.problems.push(`scenario ${name} threw: ${e && e.message}`); }
+    }
     report.survival = await survival();
     for (const [k, v] of Object.entries(report.survival)) if (v !== 'ok') report.problems.push(`survival ${k}: ${v}`);
   } catch (e) { report.problems.push('report failed: ' + (e && e.stack || e)); }
@@ -223,6 +404,8 @@ async function survival() {
   const el = document.getElementById('report');
   el.innerHTML = (report.ok ? 'ALL OK\n' : '<span class="bad">PROBLEMS: ' + report.problems.join('; ') + '</span>\n')
     + report.sounds.map(r => `${r.id.padEnd(18)} dur ${String(r.dur).padEnd(5)} peak ${String(r.peak).padEnd(6)} rms ${String(r.rms).padEnd(7)} ${r.issues.join(',')}`).join('\n')
+    + '\n\nENGINE SCENARIOS (full mix through limiter)\n'
+    + report.scenarios.map(r => `${r.name.padEnd(26)} peak ${String(r.peak).padEnd(6)} rms ${String(r.rms).padEnd(7)} rms/0.5s ${r.win.join(' ')}`).join('\n')
     + '\n' + JSON.stringify(report.survival);
   window.__ready = true;
 })();

@@ -1,0 +1,122 @@
+// Routes and paths for missions: convoy road, gorge run, river trench run, plus helpers to follow them.
+// Prefers world.routes (built by the world module) and falls back to routes derived from the terrain
+// data (RIVER, GORGE, LAYOUT.bridge) so missions work before / without the world agent's routes.
+import * as THREE from 'three';
+import { LAYOUT } from '../world/layout.js';
+import { heightAt, RIVER, GORGE, WATER_LEVEL, gorgeFloorAt } from '../world/terrain.js';
+
+const B = LAYOUT.bridge;
+
+/** Height a ground vehicle drives at: the bridge deck over the trench, otherwise the ground. */
+export function roadY(x, z) {
+  const dx = x - B.x, dz = z - B.z;
+  const along = dx * B.axis[0] + dz * B.axis[1], across = -dx * B.axis[1] + dz * B.axis[0];
+  const h = heightAt(x, z);
+  if (Math.abs(along) <= B.length / 2 + 4 && Math.abs(across) <= B.width) return Math.max(h, B.deckY);
+  return Math.max(h, WATER_LEVEL);
+}
+
+/** True when (x, y, z) is under the bridge deck, over the water (a skill moment). */
+export function underBridge(p) {
+  const dx = p.x - B.x, dz = p.z - B.z;
+  const along = dx * B.axis[0] + dz * B.axis[1], across = -dx * B.axis[1] + dz * B.axis[0];
+  return Math.abs(along) < 32 && Math.abs(across) < B.width / 2 + 1.5 && p.y < B.deckY - 0.4 && p.y > WATER_LEVEL;
+}
+
+const v = (x, y, z) => new THREE.Vector3(x, y, z);
+function resample(ctrl, yFn, step = 25) {
+  const out = [];
+  for (let i = 0; i < ctrl.length - 1; i++) {
+    const [ax, az] = ctrl[i], [bx, bz] = ctrl[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
+    for (let k = 0; k < n; k++) { const x = ax + (bx - ax) * k / n, z = az + (bz - az) * k / n; out.push(v(x, yFn(x, z, out.length), z)); }
+  }
+  const [lx, lz] = ctrl[ctrl.length - 1];
+  out.push(v(lx, yFn(lx, lz, out.length), lz));
+  return out;
+}
+
+const bridgeW = [B.x - B.axis[0] * (B.length / 2 + 6), B.z - B.axis[1] * (B.length / 2 + 6)];
+const bridgeE = [B.x + B.axis[0] * (B.length / 2 + 6), B.z + B.axis[1] * (B.length / 2 + 6)];
+/** West road entry, past the farm strip, over Brindle Bridge, to the plant's south gate. */
+export const CONVOY_CTRL = [[-1080, -95], [-880, -112], [-690, -118], [-500, -92], [-320, -55], [-170, -40], bridgeW, bridgeE, [120, -66], [157, -81]];
+
+function fallbackConvoy() { return resample(CONVOY_CTRL, roadY, 12); }
+/** Up the gorge floor from the valley mouth to the pass (flight altitude above the floor). */
+function fallbackGorge(alt = 14) {
+  const out = [];
+  for (let i = 0; i < GORGE.length; i += 3) { const [x, z, s] = GORGE[i]; if (Math.hypot(x, z) > LAYOUT.playRadius + 60) break; out.push(v(x, Math.max(heightAt(x, z), gorgeFloorAt(s)) + alt, z)); }
+  return out;
+}
+/** Down the river trench from Lake Marrow north, under the bridge, to the north rim (low over the water). */
+function fallbackRiver(alt = 4.5) {
+  const out = [];
+  for (let i = RIVER.length - 1; i >= 0; i -= 3) { const [x, z] = RIVER[i]; if (Math.hypot(x, z) > LAYOUT.playRadius - 20) { if (out.length) break; continue; } out.push(v(x, WATER_LEVEL + alt, z)); }
+  return out;
+}
+
+function valid(r) { return Array.isArray(r) && r.length >= 2 && r[0] && typeof r[0].x === 'number'; }
+
+/** Named route as Vector3[] (copies; safe to keep). name: convoy | gorge | river */
+export function getRoute(world, name) {
+  const w = world?.routes?.[name];
+  if (valid(w)) return w.map(p => v(p.x, p.y, p.z));
+  if (name === 'convoy') return fallbackConvoy();
+  if (name === 'gorge') return fallbackGorge();
+  if (name === 'river') return fallbackRiver();
+  return null;
+}
+
+/** Landmark position (Vector3 copy) with fallbacks. */
+export function landmark(world, name) {
+  const l = world?.landmarks?.[name];
+  const p = l?.pos || (l && typeof l.x === 'number' ? l : null);
+  if (p) return v(p.x, p.y ?? heightAt(p.x, p.z), p.z);
+  const S = LAYOUT.sites;
+  switch (name) {
+    case 'bridge': return v(B.x, B.deckY, B.z);
+    case 'gorgeMouth': return v(GORGE[0][0], heightAt(GORGE[0][0], GORGE[0][1]), GORGE[0][1]);
+    case 'gorgeExit': { const g = GORGE.find(p => Math.hypot(p[0], p[1]) > LAYOUT.playRadius - 40) || GORGE[GORGE.length - 1]; return v(g[0], heightAt(g[0], g[1]), g[1]); }
+    case 'plantGate': return v(157, heightAt(157, -81), -81);
+    case 'lake': return v(215, WATER_LEVEL, 795);
+    case 'village': return v(S.village.x, heightAt(S.village.x, S.village.z), S.village.z);
+    case 'plant': return v(S.plant.x, heightAt(S.plant.x, S.plant.z), S.plant.z);
+    case 'relay': return v(S.relay.x, heightAt(S.relay.x, S.relay.z), S.relay.z);
+    default: return null;
+  }
+}
+
+/** Polyline with arc length; sample(s, out) writes the point at distance s. */
+export function makePath(points) {
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + points[i].distanceTo(points[i - 1]));
+  const length = cum[cum.length - 1];
+  let hint = 0;
+  function seg(s) {
+    if (s <= 0) return 0;
+    if (s >= length) return points.length - 2;
+    if (hint >= points.length - 1 || cum[hint] > s) hint = 0;
+    while (hint < points.length - 2 && cum[hint + 1] < s) hint++;
+    return hint;
+  }
+  return {
+    points, cum, length,
+    sample(s, out) {
+      const i = seg(s), a = points[i], b = points[i + 1], L = cum[i + 1] - cum[i] || 1;
+      const u = Math.min(1, Math.max(0, (s - cum[i]) / L));
+      return out.set(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u);
+    },
+    heading(s) { const i = seg(s), a = points[i], b = points[i + 1]; return Math.atan2(b.x - a.x, b.z - a.z); },
+    /** Distance along the path of the point nearest to p (searched near the previous answer when given). */
+    project(p, from = 0) {
+      let best = Infinity, bs = from;
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i], b = points[i + 1], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+        const u = Math.min(1, Math.max(0, ((p.x - a.x) * ex + (p.z - a.z) * ez) / l2));
+        const dx = p.x - a.x - ex * u, dz = p.z - a.z - ez * u, d = dx * dx + dz * dz;
+        if (d < best) { best = d; bs = cum[i] + (cum[i + 1] - cum[i]) * u; }
+      }
+      return bs;
+    },
+  };
+}

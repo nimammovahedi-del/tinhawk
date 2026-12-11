@@ -20,6 +20,13 @@
 //   visual        orientation feel: pitchFollow (0..1 of flight-path pitch), tilt (rad per m/s of
 //                 horizontal speed, quads lean forward), bank (rad per m/s^2 of sideways accel), maxBank
 //   size          rough visual size hint (m) for mesh builders / HUD brackets
+//   role          one word for HUD / briefing: 'raider' | 'bomber' | 'swarm' | 'boss' | 'support' | 'hunter' | 'runner' | 'armour'
+//   hint          one short line on how to beat it (HUD / briefing tooltips)
+//   huntsPlayer   true: targets the player, not the sites (HUD lock warnings)
+//   armorSpeed    (heavy) closing speed a ram needs to count; below it the player bounces off
+//   jam           (jammer) { radius, strength }: link jamming field, see ai.js jamLevelAt()
+//   skill         every enemy has e.skill 0..1 (spawn opts, default 0.5): it scales evasion, aggression
+//                 and reaction time. The numbers here are the values at skill 0.5.
 
 export const ENEMY_TYPES = {
   scout: {
@@ -30,6 +37,8 @@ export const ENEMY_TYPES = {
     terminalRange: 90, separation: 7, mass: 1, ramHull: 2, bumpHull: 10,
     evadeRange: 65, evadeClosing: 8, evadeTime: 0.9, evadeCooldown: 2.4, evadeChance: 0.75,
     weaveAmp: 0.45, weaveFreq: 1.7,
+    escortRange: 320,    // escorting a bomber / heavy / courier: screen the player inside this range of the leader
+    flankOffset: 150,    // squads split onto two bearings this far off the direct line
     prefs: { village: 1.3, plant: 0.8, relay: 1.0 },
     visual: { pitchFollow: 0.3, tilt: 0.012, bank: 0.035, maxBank: 0.9 },
     size: 1.4,
@@ -39,6 +48,7 @@ export const ENEMY_TYPES = {
     radius: 2.0, hp: 1, speed: 26, diveSpeed: 48, accel: 22, turnAccel: 16,
     diveAccel: 30, diveEntryAccel: 42, diveEntryTime: 1.1, diveTurnAccel: 9,
     diveAngle: 38 * Math.PI / 180, cruiseAlt: 140,
+    diveGap: 1.6,        // squads: seconds between dives (staggered)
     damage: 45, score: 200, threat: 3,
     alt: [110, 170], clearance: 40, lookTime: 3, lookMin: 60,
     terminalRange: 0, separation: 10, mass: 1.3, ramHull: 3, bumpHull: 14,
@@ -75,6 +85,7 @@ export const ENEMY_TYPES = {
     alt: [18, 45], clearance: 9, lookTime: 2, lookMin: 24,
     terminalRange: 80, separation: 5, mass: 0.5, ramHull: 1, bumpHull: 6,
     flock: { radius: 24, cohesion: 0.6, alignment: 0.8, separation: 2.2, home: 1.0 },
+    scatterRange: 45, scatterTime: 0.7, scatterCooldown: 3.2, reformTime: 2.4,   // scatter from a charging player, then regroup
     prefs: { village: 1.3, plant: 1.0, relay: 1.0 },
     visual: { pitchFollow: 0.3, tilt: 0.014, bank: 0.03, maxBank: 0.8 },
     size: 0.9,
@@ -87,6 +98,9 @@ export const ENEMY_TYPES = {
     terminalRange: 0, separation: 40, mass: 40, ramHull: 6, bumpHull: 22,
     standoff: 320, loiterRadius: 80, launchDelay: 6,
     launchKamikazeEvery: 9, launchPackEvery: 14, packSize: 5,
+    // phases (enemy.phase): approach -> siege (at standoff) -> assault (pods <= assaultPods) -> exposed (no pods)
+    assaultPods: 2, assaultStandoff: 200, assaultRate: 1.5, launchHunterEvery: 18,
+    exposedClimb: 40, exposedSpeed: 1.6, exposedPackEvery: 8,
     pod: 'carrierPod',
     // pod positions in the carrier's local space (nose toward +Z, +Y up): the tips of the
     // forward / aft pylon wings of the carrier mesh (wings span x +-11 at z +-6, y -0.6).
@@ -109,10 +123,98 @@ export const ENEMY_TYPES = {
     visual: { pitchFollow: 0, tilt: 0, bank: 0, maxBank: 0 },
     size: 3,
   },
+
+  // ---- campaign update -------------------------------------------------------------------------
+  // Stand-off link jammer: holds a station well outside a site, jams the control link in a wide
+  // radius, and runs to a new station when the player comes for it (jamming drops while it moves).
+  jammer: {
+    id: 'jammer', name: 'Jammer', label: 'JAM', brain: 'jammer', role: 'support',
+    hint: 'Jams your link. Chase it: it runs and jams less while moving.',
+    radius: 2.4, hp: 2, speed: 18, fleeSpeed: 31, accel: 14, turnAccel: 16,
+    damage: 0, score: 350, threat: 2,
+    alt: [70, 105], clearance: 28, lookTime: 3, lookMin: 50,
+    terminalRange: 0, separation: 30, mass: 1.6, ramHull: 3, bumpHull: 12,
+    jam: { radius: 420, strength: 0.75 },
+    standoff: [360, 520],          // station distance from the target site centre (m)
+    loiterRadius: 60, loiterSpeed: 11,
+    relocateRange: 170,            // player inside this (and closing or near) -> run to a new station
+    relocateCooldown: 4, relocateMin: 260,   // min distance between stations
+    jamWhileMoving: 0.45,          // fraction of jam strength while relocating
+    jamSpinUp: 2.5,                // s to reach full strength once on station
+    prefs: { village: 0.8, plant: 1.0, relay: 2.2 },
+    visual: { pitchFollow: 0.2, tilt: 0.014, bank: 0.03, maxBank: 0.5 },
+    size: 2.8,
+  },
+  // Interceptor that hunts the player: stalk, pursue with lead, commit to a ram run (lock-on),
+  // break off and come round again. Turns wider than the player and commits blind in the last
+  // second, so it can be out-turned, dragged into the ground or a gorge wall, or rammed side-on.
+  hunter: {
+    id: 'hunter', name: 'Hunter', label: 'HNT', brain: 'hunter', role: 'hunter', huntsPlayer: true,
+    hint: 'Hunts you. Out-turn it, drag it into the ground, or ram it side-on at speed.',
+    radius: 1.8, hp: 1, speed: 36, attackSpeed: 50, accel: 24, turnAccel: 26,
+    attackTurnAccel: 24, attackAccel: 30,
+    damage: 0, score: 450, threat: 3,
+    alt: [60, 100], clearance: 14, lookTime: 2.2, lookMin: 40,
+    attackClearance: 3, attackLook: 0.55, attackClimb: 16,   // committed: short look-ahead, weak pull-up
+    terminalRange: 0, separation: 12, mass: 1.2, ramHull: 3, bumpHull: 12,
+    detectRange: 750,              // sees an airborne player this far (with line of sight)
+    commitRange: 210, commitCone: 0.6,   // cos of the max off-nose angle to start a run
+    commitMin: 70,                 // closer than this it opens the distance before a run
+    attackTime: 5,                 // max seconds of one run (it only commits when it can arrive in ~75% of this)
+    breakCone: 0.25,               // cos: player this far off the nose during a run = out-turned
+    extendTime: 2.2, reattackDelay: 1.2,
+    hitDamage: 42,                 // hull damage when it rams the player (scaled by its closing speed)
+    hitKnock: 16,
+    searchTime: 8,                 // circles the last known position this long after losing the player
+    prefs: { village: 1, plant: 1, relay: 1 },
+    visual: { pitchFollow: 0.85, tilt: 0.006, bank: 0.045, maxBank: 1.25 },
+    size: 1.9,
+  },
+  // Very fast runner along a route (opts.route), a few metres above the surface. Jinks when the
+  // player is close. Reaching the end of the route = it escaped.
+  courier: {
+    id: 'courier', name: 'Courier', label: 'CUR', brain: 'courier', role: 'runner',
+    hint: 'Runs a route low and fast. Boost to catch it, or cut the corner and wait for it.',
+    radius: 1.7, hp: 1, speed: 44, jinkSpeed: 48, accel: 26, turnAccel: 46,
+    damage: 0, score: 600, threat: 3,
+    alt: [6, 9], clearance: 4, lookTime: 1.4, lookMin: 30,
+    terminalRange: 0, separation: 8, mass: 0.9, ramHull: 2, bumpHull: 10,
+    carrot: 0.75,                  // s of path look-ahead for route following
+    reach: 26,                     // m: waypoint passed / route end reached
+    jinkRange: 110, jinkOffset: 9, jinkPeriod: 0.55,
+    prefs: { village: 1, plant: 1, relay: 1 },
+    visual: { pitchFollow: 0.6, tilt: 0.01, bank: 0.03, maxBank: 1.0 },
+    size: 1.8,
+  },
+  // Armoured raider: slow, steady, heavy impact. Rams below armorSpeed closing speed bounce off.
+  heavy: {
+    id: 'heavy', name: 'Armoured raider', label: 'ARM', brain: 'heavy', role: 'armour',
+    hint: 'Armoured. Only a ram above 42 m/s closing counts: boost or dive into it.',
+    radius: 3.4, hp: 2, speed: 16, accel: 8, turnAccel: 7,
+    damage: 60, score: 700, threat: 3,
+    alt: [45, 70], clearance: 20, lookTime: 3.5, lookMin: 60,
+    terminalRange: 110, separation: 16, mass: 8, ramHull: 6, bumpHull: 18,
+    armorSpeed: 42, deflectHull: 14, deflectKnock: 14,
+    prefs: { village: 1.0, plant: 1.3, relay: 0.8, bridge: 1.6 },
+    visual: { pitchFollow: 0.15, tilt: 0.01, bank: 0.03, maxBank: 0.35 },
+    size: 3.8,
+  },
 };
+
+// roles / hints for the original types (HUD, briefing)
+Object.assign(ENEMY_TYPES.scout, { role: 'raider', hint: 'Light and jumpy: it breaks when you close fast. Come in from behind.' });
+Object.assign(ENEMY_TYPES.kamikaze, { role: 'raider', hint: 'Dives on a site from high up. Catch it before it commits.' });
+Object.assign(ENEMY_TYPES.bomber, { role: 'bomber', hint: 'Slow, two hits. Its escorts will try to screen you off.' });
+Object.assign(ENEMY_TYPES.splitter, { role: 'swarm', hint: 'Bursts into four swarmlets near its target. Kill it early.' });
+Object.assign(ENEMY_TYPES.swarmlet, { role: 'swarm', hint: 'Scatters when you charge, then regroups. Wait for it to bunch up.' });
+Object.assign(ENEMY_TYPES.carrier, { role: 'boss', hint: 'Ram the four engine pods, then the core.' });
+Object.assign(ENEMY_TYPES.carrierPod, { role: 'boss', hint: 'Engine pod: two rams.' });
 
 /** Carrier pod offsets in carrier local space, as [x, y, z] arrays (same data as ENEMY_TYPES.carrier.podOffsets). */
 export const CARRIER_POD_OFFSETS = ENEMY_TYPES.carrier.podOffsets;
 
 /** Ids of the types waves may spawn directly. */
-export const SPAWNABLE_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier'];
+export const SPAWNABLE_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'jammer', 'hunter', 'courier', 'heavy'];
+
+/** Types added by the campaign update (graphics, HUD and audio build extras for these). */
+export const NEW_TYPES = ['jammer', 'hunter', 'courier', 'heavy'];

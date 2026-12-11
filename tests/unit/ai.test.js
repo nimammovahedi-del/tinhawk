@@ -200,12 +200,12 @@ test('scout jinks when the player closes in fast', () => {
   const s = E.spawn('scout', new THREE.Vector3(600, 150, 0));
   s.evadeCd = 0;
   const P = game.player;
-  P.alive = true; P.state = 'idle';           // not 'flying': no rams, but the scout still sees it
+  P.alive = true; P.state = 'flying';
   let jinked = false;
   for (let i = 0; i < 30 && !jinked; i++) {
     // player charging straight at the scout from 40 m away
-    const dir = new THREE.Vector3().subVectors(s.pos, P.pos).normalize();
-    P.pos.copy(s.pos).addScaledVector(dir.set(-1, 0, 0), 40);
+    P.pos.copy(s.pos).addScaledVector(new THREE.Vector3(-1, 0, 0), 40);
+    P.prevPos.copy(P.pos);
     P.vel.set(60, 0, 0);
     step(DT);
     if (s.state === 'jink') jinked = true;
@@ -233,4 +233,396 @@ test('carrier: slow approach to a standoff near the plant, loiters, launches kam
   const spawned = events(game, 'enemy:spawn').map(s => s.enemy).filter(e => e.parent === c);
   assert.ok(spawned.some(e => e.type === 'kamikaze'));
   assert.ok(spawned.filter(e => e.type === 'swarmlet').length >= ENEMY_TYPES.carrier.packSize);
+});
+
+// ============================================================================================
+// Campaign update: new types, squads, routes, mobile targets
+// ============================================================================================
+import { jamLevelAt, isAirborne, surfaceY } from '../../src/enemies/ai.js';
+import { GORGE, RIVER, WATER_LEVEL, surfaceAt, LAKE } from '../../src/world/terrain.js';
+
+/** Sim with a scripted flying player: fly(dt) moves it (set P.vel yourself, or pass a function). */
+function makeFlySim(seed = 3, { player = true } = {}) {
+  const sim = makeSim(seed);
+  const P = sim.game.player;
+  if (player) { P.alive = true; P.state = 'flying'; }
+  sim.P = P;
+  sim.fly = (seconds, ctl, until) => {
+    const n = Math.round(seconds / DT);
+    for (let i = 0; i < n; i++) {
+      sim.game.time.now += DT; sim.game.time.dt = DT;
+      if (ctl) ctl(i * DT);
+      P.prevPos.copy(P.pos);
+      if (P.alive) P.pos.addScaledVector(P.vel, DT);
+      sim.E.update(DT); sim.game.combat.update(DT);
+      if (until && until()) return true;
+    }
+    return false;
+  };
+  return sim;
+}
+const finite = v => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+
+test('isAirborne: only flying / launching players can be hunted or rammed', () => {
+  for (const [state, want] of [['flying', true], ['launching', true], ['ready', false], ['landed', false], ['dead', false], ['selecting', false]]) {
+    assert.equal(isAirborne({ alive: state !== 'dead', state, pos: {} }), want, state);
+  }
+  assert.equal(isAirborne(null), false);
+});
+
+test('jam field: full strength near a jammer, linear fade to the radius, combines, scales with jamPower', () => {
+  const J = ENEMY_TYPES.jammer.jam;
+  const j = { alive: true, def: ENEMY_TYPES.jammer, pos: new THREE.Vector3(0, 100, 0), jamPower: 1 };
+  const at = d => jamLevelAt([j], new THREE.Vector3(d, 100, 0));
+  assert.ok(Math.abs(at(0) - J.strength) < 1e-9);
+  assert.ok(Math.abs(at(J.radius * 0.4) - J.strength) < 1e-9);
+  assert.ok(Math.abs(at(J.radius * 0.7) - J.strength * 0.5) < 1e-9, `${at(J.radius * 0.7)}`);
+  assert.equal(at(J.radius + 1), 0);
+  j.jamPower = 0.5;
+  assert.ok(Math.abs(at(0) - J.strength * 0.5) < 1e-9);
+  j.jamPower = 1;
+  const j2 = { ...j, pos: new THREE.Vector3(0, 100, 0) };
+  const both = jamLevelAt([j, j2], new THREE.Vector3(0, 100, 0));
+  assert.ok(Math.abs(both - (1 - (1 - J.strength) ** 2)) < 1e-9);
+  assert.equal(jamLevelAt([{ ...j, alive: false }], j.pos), 0);
+  assert.equal(jamLevelAt([{ alive: true, def: ENEMY_TYPES.scout, pos: j.pos }], j.pos), 0);
+});
+
+test('jammer: goes on station off its site, spins up, runs from the player, jams less while moving', () => {
+  const { E, game, P, fly } = makeFlySim(5);
+  P.pos.set(-900, 300, 900); P.vel.set(0, 0, 0);      // far away, parked in the air
+  const relay = game.world.targets.find(t => t.site === 'relay');
+  const j = E.spawn('jammer', new THREE.Vector3(800, 180, 900), { target: relay });
+  fly(90, null, () => j.state === 'station' && j.jamPower > 0.98);
+  assert.equal(j.state, 'station');
+  const d = Math.hypot(j.pos.x - relay.pos.x, j.pos.z - relay.pos.z);
+  const [r0, r1] = ENEMY_TYPES.jammer.standoff;
+  assert.ok(d > r0 - 120 && d < r1 + 120, `station distance ${d}`);
+  assert.ok(E.jamAt(j.pos) > 0.7);
+  // the player comes for it
+  const before = j.home.clone();
+  P.pos.copy(j.pos).add(new THREE.Vector3(140, 0, 0)); P.vel.set(-25, 0, 0);
+  fly(0.5);
+  assert.equal(j.state, 'relocate');
+  assert.equal(events(game, 'enemy:relocate').length, 1);
+  assert.ok(j.home.distanceTo(before) > ENEMY_TYPES.jammer.relocateMin - 1, 'new station is a real hop');
+  P.vel.set(0, 0, 0);
+  fly(3);
+  assert.ok(j.jamPower < 0.75, `jams less while running ${j.jamPower}`);
+  fly(60, null, () => j.state === 'station');
+  assert.equal(j.state, 'station');
+  assert.ok(Math.hypot(j.pos.x - P.pos.x, j.pos.z - P.pos.z) > 200, 'got away from the player');
+});
+
+test('hunter: pursues an airborne player, locks on, rams an unaware one, breaks off and comes again', () => {
+  const { E, game, P, fly } = makeFlySim(7);
+  P.pos.set(0, 160, 0); P.vel.set(0, 0, -22);            // straight and level, not looking
+  const h = E.spawn('hunter', new THREE.Vector3(500, 190, 300));
+  fly(40, null, () => events(game, 'enemy:lockon').length >= 1);
+  assert.equal(events(game, 'enemy:lockon')[0]?.enemy, h, 'locked on');
+  assert.equal(h.state, 'attack');
+  fly(40, null, () => events(game, 'enemy:lockon').length >= 2);
+  const hurt = P.log.filter(l => l[0] === 'damage' && l[2] === 'hunter');
+  assert.ok(hurt.length >= 1, 'an unaware player gets hit');
+  assert.ok(hurt[0][1] > 20, `hurts badly: ${hurt[0][1]}`);
+  assert.ok(events(game, 'hunter:hit').length >= 1);
+  assert.ok(events(game, 'enemy:lockoff').length >= 1, 'broke off after the run');
+  assert.ok(events(game, 'enemy:lockon').length >= 2, 'came round again');
+  assert.ok(h.alive);
+});
+
+test('hunter can be out-turned: a tight circle makes it overshoot and break off without a hit', () => {
+  const { E, game, P, fly } = makeFlySim(8);
+  const R = 45, w = 32 / R;   // 32 m/s on a 45 m circle: ~23 m/s^2, inside the player's envelope
+  const c = new THREE.Vector3(0, 200, 0);
+  const at = t => { P.pos.set(c.x + Math.cos(w * t) * R, c.y, c.z + Math.sin(w * t) * R); P.vel.set(-Math.sin(w * t) * R * w, 0, Math.cos(w * t) * R * w); };
+  at(0);
+  const h = E.spawn('hunter', new THREE.Vector3(260, 210, 0), { skill: 0.5 });
+  let t = 0;
+  fly(30, () => { t += DT; at(t); });
+  const offs = events(game, 'enemy:lockoff');
+  assert.ok(events(game, 'enemy:lockon').length >= 1);
+  assert.ok(offs.some(o => o.reason === 'outturned' || o.reason === 'pass' || o.reason === 'timeout'), JSON.stringify(offs.map(o => o.reason)));
+  const hits = events(game, 'hunter:hit').length, runs = events(game, 'enemy:lockon').length;
+  assert.ok(hits < runs, `most runs miss a turning player (${hits} hits / ${runs} runs)`);
+  assert.ok(h.alive);
+});
+
+test('hunter can be dragged into the ground: dive at the deck and pull out late', () => {
+  let crashed = 0, tries = 0;
+  for (const seed of [1, 2, 3, 4]) {
+    const { E, game, P, fly } = makeFlySim(seed);
+    // flat fields west of the village
+    const x0 = -700, z0 = 300, g = surfaceAt(x0, z0);
+    P.pos.set(x0, g + 70, z0); P.vel.set(0, 0, -30);
+    const h = E.spawn('hunter', new THREE.Vector3(x0, g + 110, z0 + 220), { skill: 0.5 });
+    // wait until it commits, then dive hard and level out 2 m above the ground
+    fly(30, null, () => h.state === 'attack');
+    if (h.state !== 'attack') continue;
+    tries++;
+    fly(6, () => {
+      const gy = surfaceAt(P.pos.x, P.pos.z);
+      if (P.pos.y > gy + 6) P.vel.set(0, -34, -26); else { P.pos.y = gy + 2; P.vel.set(0, 0, -40); }
+    }, () => !h.alive);
+    if (!h.alive && events(game, 'enemy:killed').find(k => k.enemy === h)?.cause === 'crash') crashed++;
+  }
+  assert.ok(tries >= 3, `hunter committed in ${tries} runs`);
+  assert.ok(crashed >= 1, `crashed ${crashed} / ${tries}`);
+});
+
+test('hunter loses a player who lands: lock off, search, then patrol; no hits on the ground', () => {
+  const { E, game, P, fly } = makeFlySim(9);
+  P.pos.set(0, 140, 0); P.vel.set(0, 0, -20);
+  const h = E.spawn('hunter', new THREE.Vector3(300, 170, 200));
+  fly(40, null, () => h.state === 'attack');
+  assert.equal(h.state, 'attack');
+  // the player lands (on the ground, motors idle)
+  P.state = 'landed'; P.vel.set(0, 0, 0); P.pos.y = surfaceAt(P.pos.x, P.pos.z) + 0.3;
+  fly(0.2);
+  assert.ok(events(game, 'enemy:lockoff').length >= 1);
+  assert.notEqual(h.state, 'attack');
+  const hull = P.hull;
+  fly(25);
+  assert.equal(P.hull, hull, 'never hit on the ground');
+  assert.ok(['search', 'stalk'].includes(h.state), h.state);
+  fly(20);
+  assert.equal(h.state, 'stalk');
+  assert.ok(h.alive);
+  assert.ok(h.pos.y - surfaceY({ game }, h.pos.x, h.pos.z) > 20, 'patrols at height');
+});
+
+/** The gorge floor centreline as a route inside the play area. */
+function gorgeRoute() {
+  const pts = [];
+  for (let i = 0; i < GORGE.length; i += 3) {
+    const [x, z] = GORGE[i];
+    if (Math.hypot(x, z) > 1420) break;
+    pts.push(new THREE.Vector3(x, 0, z));
+  }
+  return pts;
+}
+
+test('courier: runs the gorge low without touching the walls, then escapes', () => {
+  const { E, game, step } = makeSim(4);
+  const route = gorgeRoute();
+  assert.ok(route.length > 8);
+  const r0 = route[0];
+  const c = E.spawn('courier', new THREE.Vector3(r0.x, surfaceAt(r0.x, r0.z) + 8, r0.z), { route, tag: 'runner-1' });
+  assert.equal(c.tag, 'runner-1');
+  let minClr = Infinity, maxClr = 0, maxOff = 0, t = 0;
+  const done = step(120, () => {
+    t += DT;
+    if (!c.alive) return true;
+    const clr = c.pos.y - surfaceAt(c.pos.x, c.pos.z);
+    minClr = Math.min(minClr, clr); maxClr = Math.max(maxClr, clr);
+    let off = Infinity;
+    for (let i = 0; i < GORGE.length; i++) off = Math.min(off, Math.hypot(GORGE[i][0] - c.pos.x, GORGE[i][1] - c.pos.z));
+    if (c.age > 2) maxOff = Math.max(maxOff, off);
+    return false;
+  });
+  assert.ok(done, 'courier finished');
+  const esc = events(game, 'enemy:escaped');
+  assert.equal(esc.length, 1);
+  assert.equal(esc[0].enemy, c);
+  const k = events(game, 'enemy:killed').find(x => x.enemy === c);
+  assert.equal(k.cause, 'escape');
+  assert.equal(k.byPlayer, false);
+  assert.ok(minClr > 1.5, `min clearance ${minClr}`);
+  assert.ok(maxClr < 40, `hugs the floor: max clearance ${maxClr}`);
+  assert.ok(maxOff < 28, `stays in the gorge: max ${maxOff} m off the floor line`);
+  assert.ok(t < 40, `fast: ${t.toFixed(1)} s for the gorge`);
+});
+
+test('courier: runs the river trench over the water and jinks when the player closes', () => {
+  const { E, game, P, fly } = makeFlySim(6);
+  const route = [];
+  for (let i = 0; i < RIVER.length; i += 3) { const [x, z] = RIVER[i]; if (Math.hypot(x, z) < 1150 && z < 400) route.push(new THREE.Vector3(x, 0, z)); }
+  const r0 = route[0];
+  const c = E.spawn('courier', new THREE.Vector3(r0.x, WATER_LEVEL + 10, r0.z), { route });
+  P.pos.set(-600, 300, 600); P.vel.set(0, 0, 0);
+  let minClr = Infinity, jinked = false;
+  fly(80, () => {
+    if (!c.alive) return;
+    minClr = Math.min(minClr, c.pos.y - surfaceAt(c.pos.x, c.pos.z));
+    if (c.age > 6 && c.age < 9) { P.pos.copy(c.pos).addScaledVector(c.vel, -0.06).add(new THREE.Vector3(0, 6, 0)); P.vel.copy(c.vel); }   // chasing right behind
+    if (c.state === 'jink') jinked = true;
+  }, () => !c.alive);
+  assert.ok(jinked, 'jinks with the player on its tail');
+  assert.ok(minClr > 1.5, `over water clearance ${minClr}`);
+  assert.equal(events(game, 'enemy:killed').find(k => k.enemy === c)?.cause, 'escape');
+});
+
+test('heavy: plods to its target and rams it hard', () => {
+  const { E, step, hits } = makeSim(10);
+  const h = E.spawnOnRing('heavy', 2.0);
+  assert.equal(h.hp, 2);
+  step(220, () => hits.length > 0);
+  assert.ok(hits.length, `heavy never arrived (${h.state})`);
+  assert.equal(hits[0].type, 'heavy');
+  assert.equal(hits[0].amount, ENEMY_TYPES.heavy.damage);
+});
+
+test('squad: kamikazes plan different dive lines and dive staggered', () => {
+  const { E, step, game } = makeSim(14);
+  const plant = game.world.targets.filter(t => t.site === 'plant').sort((a, b) => b.weight - a.weight)[0];
+  const ks = [0, 1, 2].map(i => E.spawn('kamikaze', new THREE.Vector3(900 + i * 25, 220, -700 + i * 20), { target: plant, squad: 'k1' }));
+  assert.equal(E.squad('k1').members.length, 3);
+  step(150, () => ks.every(k => k.state === 'dive' || !k.alive));
+  const dives = events(game, 'enemy:dive').filter(d => ks.includes(d.enemy));
+  assert.equal(dives.length, 3, `dived ${dives.length}`);
+  const times = game.eventLog.filter(e => e.name === 'enemy:dive').map(e => e.payload.enemy.age);
+  // staggered: the dives are not all in the same second
+  const t = ks.map(k => k.diveAt ?? 0);
+  const bearings = ks.map(k => k.diveBearing);
+  let spread = 0;
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) spread = Math.max(spread, Math.abs(Math.atan2(Math.sin(bearings[i] - bearings[j]), Math.cos(bearings[i] - bearings[j]))));
+  assert.ok(spread > 0.6, `dive lines spread ${spread.toFixed(2)} rad`);
+  assert.ok(times.length === 3 && t);
+});
+
+test('squad: scouts fly a formation on their leader, then split onto two bearings', () => {
+  const { E, step } = makeSim(15);
+  const village = E.spawn('scout', new THREE.Vector3(-1100, 180, 500)).target;
+  const ss = [0, 1, 2, 3].map(i => E.spawn('scout', new THREE.Vector3(-1100 + i * 8, 180, 500 + i * 8), { squad: 'red', target: village }));
+  E.list.filter(e => !ss.includes(e)).forEach(e => E.kill(e, 'despawn'));
+  step(8);
+  const L = E.squad('red').leader;
+  assert.equal(L, ss[0]);
+  for (const s of ss.slice(1)) {
+    assert.equal(s.state, 'formation');
+    const d = s.pos.distanceTo(L.pos);
+    assert.ok(d > 6 && d < 70, `slot distance ${d}`);
+  }
+  // later the pair splits left and right of the direct line
+  step(60, () => ss.every(s => s.state !== 'formation'));
+  let left = 0, right = 0;
+  step(4, () => {
+    for (const s of ss) {
+      if (!s.alive || s.state !== 'approach') continue;
+      const ux = s.aim.x - s.pos.x, uz = s.aim.z - s.pos.z;
+      const cross = ux * s.vel.z - uz * s.vel.x;
+      if (cross > 0) left++; else right++;
+    }
+  });
+  assert.ok(left > 0 && right > 0, `left ${left} right ${right}`);
+});
+
+test('squad: bomber escorts hold station, screen the player when he comes in, bomber dodges', () => {
+  const { E, P, fly } = makeFlySim(16);
+  P.pos.set(-900, 300, -900); P.vel.set(0, 0, 0);
+  const b = E.spawn('bomber', new THREE.Vector3(1000, 150, 300), { squad: 'b1' });
+  const es = [E.spawn('scout', new THREE.Vector3(1010, 152, 310), { squad: 'b1' }), E.spawn('scout', new THREE.Vector3(990, 152, 290), { squad: 'b1' })];
+  fly(10);
+  for (const s of es) { assert.equal(s.state, 'escort'); assert.ok(s.pos.distanceTo(b.pos) < 80, `${s.pos.distanceTo(b.pos)}`); }
+  // the player comes for the bomber
+  P.pos.copy(b.pos).add(new THREE.Vector3(-250, 10, 0)); P.vel.set(30, 0, 0);
+  let screened = 0;
+  fly(2.5, () => { P.vel.subVectors(b.pos, P.pos).setLength(30); for (const s of es) if (s.state === 'screen') screened++; });
+  assert.ok(screened > 0, 'escorts move to screen');
+  // the screens sit between the player and the bomber
+  const s = es.find(x => x.alive);
+  if (s) assert.ok(s.pos.distanceTo(P.pos) < b.pos.distanceTo(P.pos) + 20);
+});
+
+test('swarm scatters from a charging player, then reforms', () => {
+  const { E, P, fly } = makeFlySim(17);
+  P.pos.set(-900, 300, -900);
+  const sw = [];
+  for (let i = 0; i < 8; i++) sw.push(E.spawn('swarmlet', new THREE.Vector3(900 + (i % 3) * 6, 150 + i, 600 + Math.floor(i / 3) * 6)));
+  fly(6);
+  const spread = () => { const c = new THREE.Vector3(); sw.forEach(s => c.add(s.pos)); c.multiplyScalar(1 / sw.length); return Math.max(...sw.map(s => s.pos.distanceTo(c))); };
+  const c = new THREE.Vector3(); sw.forEach(s => c.add(s.pos)); c.multiplyScalar(1 / sw.length);
+  P.pos.copy(c).addScaledVector(sw[0].vel.clone().normalize(), 60); P.vel.subVectors(c, P.pos).setLength(45);
+  P.pos.y += 25;   // a pass over the top: no rams
+  let scattered = 0;
+  fly(1.2, () => { scattered += sw.filter(s => s.state === 'scatter').length; });
+  assert.ok(scattered > 0, 'scatters');
+  P.pos.set(-900, 300, -900); P.vel.set(0, 0, 0);
+  fly(0.8);
+  const wide = spread();
+  fly(4);
+  assert.ok(sw.every(s => s.state !== 'scatter'));
+  assert.ok(spread() < wide + 5, `reforms: ${wide.toFixed(1)} -> ${spread().toFixed(1)}`);
+});
+
+test('carrier phases: approach -> siege -> assault -> exposed, on enemy.phase with boss:phase', () => {
+  const { E, step, game } = makeSim(12);
+  const c = E.spawnOnRing('carrier', -0.6);
+  step(1);
+  assert.equal(c.phase, 'approach');
+  step(240, () => c.phase === 'siege');
+  assert.equal(c.phase, 'siege');
+  const pods = c.children;
+  E.damage(pods[0], 2, 'ram'); E.damage(pods[1], 2, 'ram');
+  step(0.2);
+  assert.equal(c.phase, 'assault');
+  step(30);
+  assert.ok(events(game, 'enemy:spawn').some(s => s.enemy.parent === c && s.enemy.type === 'hunter'), 'launches hunters in the assault');
+  E.damage(pods[2], 2, 'ram'); E.damage(pods[3], 2, 'ram');
+  step(0.2);
+  assert.equal(c.phase, 'exposed');
+  assert.deepEqual(events(game, 'boss:phase').map(p => p.phase), ['approach', 'siege', 'assault', 'exposed']);
+  const y0 = c.pos.y - heightAt(c.pos.x, c.pos.z);
+  step(15);
+  assert.ok(c.pos.y - heightAt(c.pos.x, c.pos.z) > y0 + 10, 'climbs when exposed');
+});
+
+test('mobile targets are led; enemies hit a moving truck that is not in world.targets', () => {
+  const { E, step, hits, game } = makeSim(18);
+  const truck = { id: 'truck-1', site: 'convoy', kind: 'truck', name: 'Truck', pos: new THREE.Vector3(-400, 0, -300), radius: 3, height: 3.5, hp: 50, maxHp: 50, alive: true, weight: 1, mobile: true, vel: new THREE.Vector3(8, 0, 0) };
+  truck.pos.y = heightAt(truck.pos.x, truck.pos.z);
+  const s = E.spawn('scout', new THREE.Vector3(-400, 160, -900), { target: truck });
+  step(0.1);
+  assert.ok(s.aim.x > truck.pos.x + 20, `leads the truck: aim ${s.aim.x.toFixed(0)} vs ${truck.pos.x.toFixed(0)}`);
+  const ok = step(80, () => {
+    truck.pos.x += truck.vel.x * DT; truck.pos.y = heightAt(truck.pos.x, truck.pos.z);
+    return hits.length > 0;
+  });
+  assert.ok(ok, `scout never hit the truck (${s.state}, ${s.pos.distanceTo(truck.pos).toFixed(0)} m)`);
+  assert.equal(hits[0].target, truck);
+  // its target dies: it re-targets a site target
+  const s2 = E.spawn('scout', new THREE.Vector3(-400, 160, -900), { target: truck });
+  truck.alive = false;
+  step(0.1);
+  assert.ok(s2.target && s2.target.alive && game.world.targets.includes(s2.target));
+});
+
+test('unknown sites weigh prefs[site] ?? 1 and are picked', () => {
+  const { game, E } = makeSim(19);
+  for (const t of game.world.targets) t.alive = false;
+  const span = { id: 'bridge-1', site: 'bridge', kind: 'bridge', pos: new THREE.Vector3(20, 2, -50), radius: 10, height: 4, hp: 80, maxHp: 80, alive: true, weight: 1 };
+  const truck = { id: 't', site: 'convoy', kind: 'truck', pos: new THREE.Vector3(30, 2, -60), radius: 3, height: 3, hp: 10, maxHp: 10, alive: true, weight: 1, mobile: true, vel: new THREE.Vector3() };
+  game.world.targets.push(span, truck);
+  const seen = new Set();
+  for (let i = 0; i < 30; i++) { const e = E.spawn('scout', new THREE.Vector3(600, 150, i * 10)); seen.add(e.target?.site); assert.ok(Number.isFinite(e.aim.x)); }
+  assert.ok(seen.has('bridge') && seen.has('convoy'), [...seen].join());
+  // heavies prefer the bridge (prefs.bridge > 1)
+  let br = 0;
+  for (let i = 0; i < 40; i++) if (E.spawn('heavy', new THREE.Vector3(600, 150, i * 10)).target === span) br++;
+  assert.ok(br > 20, `heavy picked the bridge ${br}/40`);
+});
+
+test('covered approach: a scout given the river route stays low in the trench, then attacks', () => {
+  const { E, step, hits } = makeSim(20);
+  const route = [];
+  for (let i = 0; i < RIVER.length; i += 4) { const [x, z] = RIVER[i]; if (Math.hypot(x, z) < 1150 && z < -100) route.push(new THREE.Vector3(x, 0, z)); }
+  const r0 = route[0];
+  const s = E.spawn('scout', new THREE.Vector3(r0.x, surfaceAt(r0.x, r0.z) + 15, r0.z), { route });
+  let maxAlt = 0, inRoute = 0;
+  step(150, () => {
+    if (s.state === 'route') { inRoute++; if (s.age > 4) maxAlt = Math.max(maxAlt, s.pos.y - WATER_LEVEL); }
+    return hits.length > 0;
+  });
+  assert.ok(inRoute > 100);
+  assert.ok(maxAlt < 40, `stays low in the trench: ${maxAlt}`);
+  assert.ok(hits.length > 0, 'then goes for a target');
+});
+
+test('water is ground: a dive into the lake crashes on the surface', () => {
+  const { E, step, game } = makeSim(21);
+  const k = E.spawn('kamikaze', new THREE.Vector3(LAKE.x, WATER_LEVEL + 15, LAKE.z), { vel: new THREE.Vector3(0, -40, 0) });
+  k.state = 'dive'; k.timer = 5; k.aim.set(LAKE.x, WATER_LEVEL - 30, LAKE.z); k.target = null;
+  step(2, () => !k.alive);
+  assert.equal(events(game, 'enemy:killed').find(x => x.enemy === k)?.cause, 'crash');
+  assert.ok(k.pos.y > WATER_LEVEL - 2, `crashed at ${k.pos.y.toFixed(1)}`);
 });

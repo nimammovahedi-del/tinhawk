@@ -1,40 +1,87 @@
 // Game audio: everything synthesized with Web Audio. See synth.js for the one-shots.
 //   const audio = createAudio(game);  audio.unlock() from a user gesture;  audio.update(dt) every frame.
-// Never throws when AudioContext is missing/suspended or game.player / game.enemies are undefined.
+// Never throws when AudioContext is missing/suspended or game.player / game.enemies / game.world are undefined.
+//
+// Layers (continuous, driven from update): quadcopter motor (spool, idle, thrust, g strain, prop wash, ground
+// proximity, boost), airspeed rush, weather (wind bed + gusts + howl, rain), radio static / jamming, hunter
+// lock tone, mission intensity bed, recharge hum, nearby enemy voices (per type).
+// One-shots come from synth.js through events. Everything passes a ducking stage, a compressor and a soft
+// clipper so the sum can never exceed 0.95.
+//
+// Fields read (all optional, `?.` and defaults): player.{alive,state,flight,vel,pos,speed,boosting,signal,battery},
+// flight.{armed,grounded,thrust,throttle,gLoad,airspeed,aglHint}, world.{weather,windAt,heightAt},
+// mission.{intensity,state}, systems.signal.jammed, enemies.list.
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
 import { SOUND_BY_ID, makeSpatialChain, noiseSource } from './synth.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const VOICES = 4;
-const NEAR_RANGE = 170;
-// base buzz pitch (Hz) per enemy type: bombers low, swarmlets high
-const BUZZ = { bomber: 62, carrier: 42, carrierPod: 55, splitter: 85, kamikaze: 150, scout: 175, swarmlet: 260 };
+const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const VOICES = 5;
+const NEAR_RANGE = 190;
+const MAX_SHOTS = 22;          // simultaneous one-shots (priority sounds may use a few more)
+const MAX_SHOTS_PRIORITY = 30;
+const SPEED_OF_SOUND = 340;
+
+// enemy voice recipes. f: base pitch Hz, a/b: oscillator types, ratio: b/a pitch ratio, bp: band-pass multiple of f,
+// q: band-pass Q, lvl: loudness factor, fm: [rate Hz, depth as a fraction of f], am: [rate Hz, depth 0..1]
+const V_DEFAULT = { f: 120, a: 'sawtooth', b: 'square', ratio: 1.005, bp: 4.5, q: 2.5, lvl: 1, fm: [6, 0], am: [6, 0], lp: 7000 };
+const VOICE = {
+  bomber: { f: 62, lvl: 1.3 }, carrier: { f: 42, lvl: 1.3 }, carrierPod: { f: 55 }, splitter: { f: 85 },
+  kamikaze: { f: 150 }, scout: { f: 175 }, swarmlet: { f: 260 },
+  // interference warble: dissonant pair, slow FM wobble, hollow
+  jammer: { f: 210, a: 'square', b: 'square', ratio: 1.414, bp: 3, q: 1.6, lvl: 0.95, fm: [6.5, 0.12], am: [11, 0.35], lp: 5000 },
+  // aggressive whine: bright, narrow, pitch rises with its speed
+  hunter: { f: 320, a: 'sawtooth', b: 'sawtooth', ratio: 1.007, bp: 3, q: 3.6, lvl: 1.4, fm: [3, 0.015], lp: 9000 },
+  // fast high whistle
+  courier: { f: 1250, a: 'sine', b: 'triangle', ratio: 2.003, bp: 1.2, q: 5, lvl: 0.7, fm: [8, 0.012], lp: 9000 },
+  // deep throb
+  heavy: { f: 46, a: 'sawtooth', b: 'square', ratio: 1.01, bp: 5, q: 2, lvl: 1.5, am: [5.2, 0.75], lp: 3000 },
+};
+
 // minimum seconds between two plays of the same sound (stops event storms stacking up)
-const GAP = { explosion: 0.05, split: 0.08, ram: 0.05, ramKill: 0.05, ramBoostKill: 0.05, diveWail: 0.25, targetDamaged: 0.12, scoreAdd: 0.04, scoreAddCombo8: 0.04, playerDamaged: 0.08 };
-const ALWAYS = new Set(['ui:start', 'ui:resume', 'ui:restart', 'game:over', 'player:select', 'player:launch']);
+const GAP = {
+  explosion: 0.05, split: 0.08, ram: 0.05, ramKill: 0.05, ramBoostKill: 0.05, diveWail: 0.25, targetDamaged: 0.12,
+  scoreAdd: 0.04, scoreAddCombo8: 0.04, playerDamaged: 0.08, armBeeps: 1.2, takeoff: 1, landed: 0.5, skillSparkle: 0.1,
+  commsChirp: 0.35, ramDeflect: 0.15, lockOn: 0.4, thunder: 0.3, lightningTick: 0.1, missionPhase: 0.5, objectiveDone: 0.2,
+  objectiveFailed: 0.2, missionStart: 1, missionComplete: 2, missionFailed: 2, enemyEscaped: 0.4, powerDown: 1,
+  rechargeDone: 2,
+};
+const PRIORITY = new Set(['playerDestroyed', 'missionComplete', 'missionFailed', 'missionStart', 'commsChirp', 'landed', 'armBeeps', 'gameOver', 'klaxon']);
+const BIG = new Set(['bombExplode', 'targetDestroyed', 'ramBoostKill', 'playerDestroyed', 'thunder']);
+const ALWAYS = new Set(['ui:start', 'ui:resume', 'ui:restart', 'game:over', 'player:select', 'player:launch', 'mission:start', 'mission:complete', 'mission:failed']);
 
 const _v = new THREE.Vector3();
 const _lp = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _wv = new THREE.Vector3();
 const _sp = { gain: 1, pan: 0, cutoff: 18000, dist: 0 };
 
-export function createAudio(game) {
+function hash(str) { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
+
+/** options: { context } use this (possibly Offline) AudioContext instead of making one; { offline: true } skip the running-state check. */
+export function createAudio(game, options = {}) {
   const T = registerTuning('audio',
-    { master: 0.8, engine: 0.6, wind: 0.6, sfx: 0.9, alarms: 0.7, static: 0.6 },
+    { master: 0.8, engine: 0.6, wind: 0.6, sfx: 0.9, alarms: 0.7, static: 0.6, weather: 0.7, bed: 0.7, radio: 0.8 },
     {
       master: { min: 0, max: 1.5, step: 0.01 }, engine: { min: 0, max: 1.5, step: 0.01 }, wind: { min: 0, max: 1.5, step: 0.01 },
       sfx: { min: 0, max: 1.5, step: 0.01 }, alarms: { min: 0, max: 1.5, step: 0.01 }, static: { min: 0, max: 1.5, step: 0.01 },
+      weather: { min: 0, max: 1.5, step: 0.01 }, bed: { min: 0, max: 1.5, step: 0.01 }, radio: { min: 0, max: 1.5, step: 0.01 },
     });
 
   let ctx = null, built = false, muted = false, userVol = 1;
-  let layersOn = false, wasBoosting = false;
-  let lastCrackle = 0, crackleIn = 0.2, critTimer = 0, lastTick = -1, lastAlarm = -99;
+  const offline = !!options.offline;
+  let layersOn = false, wasBoosting = false, wasArmed = false, wasCharged = false;
+  let crackleIn = 0.2, critTimer = 0, lastTick = -1, lastAlarm = -99;
+  let spool = 0, radioUntil = 0, bigUntil = 0, gustBoost = 0, grainAcc = 0, jamT = 0, jamDip = 1;
+  let lockTime = 0;
   const N = {};                       // graph nodes
   const voices = [];                  // presence voices
   const near = new Array(VOICES).fill(null), nearD = new Array(VOICES).fill(0);
   const lastPlayed = Object.create(null);
   const cache = new Map();            // AudioParam -> last value (skip redundant automation)
+  const live = [];                    // end times of running one-shots (voice cap)
+  const locks = new Set();            // hunters currently locked on
   const unsub = [];
 
   // ---------- graph ----------
@@ -43,51 +90,127 @@ export function createAudio(game) {
   function filt(type, f, q = 1) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
   function loopNoise(kind) { const { src, offset } = noiseSource(ctx, kind, true); src.start(0, offset); return src; }
   function osc(type, f, detune = 0) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = detune; o.start(); return o; }
+  function chain(src, ...nodes) { let n = src; for (const x of nodes) { n.connect(x); n = x; } return n; }
+
+  function softClipCurve() {
+    // transparent below 0.8, tanh-rounded above, ceiling 0.95: the last safety net
+    const n = 1024, c = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x);
+      c[i] = Math.sign(x) * (a < 0.8 ? a : 0.8 + 0.15 * Math.tanh((a - 0.8) / 0.15));
+    }
+    return c;
+  }
 
   function build() {
     N.master = gain(0);
     N.comp = ctx.createDynamicsCompressor();
-    N.comp.threshold.value = -9; N.comp.knee.value = 8; N.comp.ratio.value = 14; N.comp.attack.value = 0.003; N.comp.release.value = 0.15;
-    N.master.connect(N.comp); N.comp.connect(ctx.destination);
-    for (const k of ['sfx', 'alarm', 'static']) { N[k] = gain(0); N[k].connect(N.master); }
-    // continuous layers share a ducking filter + gain (hit-stop punch)
-    N.duckF = filt('lowpass', 20000, 0.5); N.duckG = gain(1);
-    N.duckF.connect(N.duckG); N.duckG.connect(N.master);
-    N.engine = gain(0); N.wind = gain(0);
-    N.engine.connect(N.duckF); N.wind.connect(N.duckF);
+    N.comp.threshold.value = -10; N.comp.knee.value = 6; N.comp.ratio.value = 16; N.comp.attack.value = 0.003; N.comp.release.value = 0.2;
+    N.clip = ctx.createWaveShaper(); N.clip.curve = softClipCurve();
+    N.master.connect(N.comp); N.comp.connect(N.clip); N.clip.connect(ctx.destination);
+    // one-shot buses. sfx is ducked by the radio.
+    N.sfxDuck = gain(1); N.sfxDuck.connect(N.master);
+    N.sfx = gain(0); N.sfx.connect(N.sfxDuck);
+    for (const k of ['alarm', 'static', 'radio', 'sting']) { N[k] = gain(0); N[k].connect(N.master); }
+    // continuous layers share a ducking filter + gains (hit-stop punch, jamming dirt, radio / explosion duck)
+    N.duckF = filt('lowpass', 20000, 0.5); N.duckG = gain(1); N.layerDuck = gain(1);
+    N.duckF.connect(N.duckG); N.duckG.connect(N.layerDuck); N.layerDuck.connect(N.master);
+    N.engine = gain(1); N.wind = gain(1); N.weather = gain(1); N.bedBus = gain(1);
+    N.engine.connect(N.duckF); N.wind.connect(N.duckF); N.weather.connect(N.duckF); N.bedBus.connect(N.duckF);
 
-    // motor: detuned saw/square voices -> band-pass -> flutter -> gain
-    N.engBP = filt('bandpass', 800, 1.4); N.engFlutter = gain(0.85); N.engGain = gain(0);
-    N.engOsc = [['sawtooth', 1, -9, 0.5], ['sawtooth', 1, 8, 0.5], ['square', 0.5, -3, 0.3], ['sawtooth', 2, 14, 0.18]].map(([type, ratio, det, lvl]) => {
-      const o = osc(type, 100, det); const m = gain(lvl); o.connect(m); m.connect(N.engBP); return { o, ratio };
+    // --- motor: 4 slightly detuned rotors -> low-pass -> ground-proximity peak -> flutter -> gain.
+    // Slow incommensurate wobble on pitch and cutoff keeps it alive; no fixed-rate buzz.
+    N.engLP = filt('lowpass', 900, 0.6); N.engPeak = filt('peaking', 240, 0.9); N.engPeak.gain.value = 0;
+    N.engFlutter = gain(1); N.engGain = gain(0);
+    const LV = [['sawtooth', 1, -13, 0.2], ['sawtooth', 1, 11, 0.2], ['triangle', 0.5, -4, 0.2], ['sine', 2, 6, 0.09], ['sawtooth', 1.003, 0, 0.1]];
+    N.engOsc = LV.map(([type, ratio, det, lvl]) => {
+      const o = osc(type, 100, det); const m = gain(lvl); o.connect(m); m.connect(N.engLP); return { o, ratio, m };
     });
-    N.engBP.connect(N.engFlutter); N.engFlutter.connect(N.engGain); N.engGain.connect(N.engine);
-    N.lfo = osc('sine', 30); const lg = gain(0.15); N.lfo.connect(lg); lg.connect(N.engFlutter.gain);
+    N.engLP.connect(N.engPeak); N.engPeak.connect(N.engFlutter); N.engFlutter.connect(N.engGain); N.engGain.connect(N.engine);
+    N.wob1 = osc('sine', 0.37); N.wob2 = osc('sine', 0.53); N.wobG = gain(9);
+    N.wob1.connect(N.wobG); N.wob2.connect(N.wobG);
+    for (const e of N.engOsc) N.wobG.connect(e.o.detune);
+    N.lpWobG = gain(110); N.wob2.connect(N.lpWobG); N.lpWobG.connect(N.engLP.frequency);
+    N.lfo = osc('sine', 7.3); N.lfoG = gain(0.03); N.lfo.connect(N.lfoG); N.lfoG.connect(N.engFlutter.gain);
+    // prop air: band noise that grows with thrust
+    N.propSrc = loopNoise('white'); N.propBP = filt('bandpass', 1800, 0.7); N.propGain = gain(0);
+    chain(N.propSrc, N.propBP, N.propGain); N.propGain.connect(N.engine);
+    // strain: a rough, beating edge when g is high (a fifth-ish detuned saw, amplitude-modulated)
+    N.roughOsc = osc('sawtooth', 150, 0); N.roughAM = gain(0.5); N.roughGain = gain(0); N.roughLFO = osc('sine', 55); N.roughLG = gain(0.5);
+    N.roughOsc.connect(N.roughAM); N.roughLFO.connect(N.roughLG); N.roughLG.connect(N.roughAM.gain);
+    N.roughAM.connect(N.roughGain); N.roughGain.connect(N.engLP);
+    // prop wash: buffeting low rumble in fast descents
+    N.washSrc = loopNoise('brown'); N.washLP = filt('lowpass', 240, 0.8); N.washAM = gain(0.6); N.washGain = gain(0);
+    N.washLFO = osc('sine', 11); N.washLG = gain(0.4); N.washLFO.connect(N.washLG); N.washLG.connect(N.washAM.gain);
+    chain(N.washSrc, N.washLP, N.washAM, N.washGain); N.washGain.connect(N.engine);
+    // ground proximity: rumble band and grass-hiss
+    N.gndSrc = loopNoise('brown'); N.gndBP = filt('bandpass', 200, 0.8); N.gndGain = gain(0);
+    chain(N.gndSrc, N.gndBP, N.gndGain); N.gndGain.connect(N.engine);
+    N.gndHissSrc = loopNoise('white'); N.gndHiss = filt('highpass', 2400, 0.5); N.gndHissGain = gain(0);
+    chain(N.gndHissSrc, N.gndHiss, N.gndHissGain); N.gndHissGain.connect(N.wind);
 
-    // wind
+    // --- airspeed rush
     N.windSrc = loopNoise('brown'); N.windF = filt('lowpass', 400, 0.7); N.windGain = gain(0);
-    N.windSrc.connect(N.windF); N.windF.connect(N.windGain); N.windGain.connect(N.wind);
-    // boost roar
+    chain(N.windSrc, N.windF, N.windGain); N.windGain.connect(N.wind);
+    N.hissSrc = loopNoise('white'); N.hissBP = filt('bandpass', 2600, 0.6); N.hissGain = gain(0);
+    chain(N.hissSrc, N.hissBP, N.hissGain); N.hissGain.connect(N.wind);
+    // boost roar (+ whine)
     N.boostSrc = loopNoise('white'); N.boostBP = filt('bandpass', 900, 0.8); N.boostGain = gain(0);
     N.boostSub = osc('sawtooth', 70); const bl = filt('lowpass', 320, 1);
     N.boostSrc.connect(N.boostBP); N.boostBP.connect(N.boostGain); N.boostSub.connect(bl); bl.connect(N.boostGain);
     N.boostGain.connect(N.wind);
-    // radio static
-    N.statSrc = loopNoise('white'); N.statHP = filt('highpass', 1500, 0.5); N.statBP = filt('bandpass', 3500, 0.35); N.statGain = gain(0);
-    N.statSrc.connect(N.statHP); N.statHP.connect(N.statBP); N.statBP.connect(N.statGain); N.statGain.connect(N.static);
 
-    // presence voices
+    // --- weather: wind bed (swells with gusts), howl, rain
+    N.ambSrc = loopNoise('brown'); N.ambLP = filt('lowpass', 250, 0.6); N.ambGain = gain(0);
+    chain(N.ambSrc, N.ambLP, N.ambGain); N.ambGain.connect(N.weather);
+    N.howlSrc = loopNoise('white'); N.howlBP = filt('bandpass', 560, 7); N.howlGain = gain(0);
+    N.howlLFO = osc('sine', 0.23); N.howlLG = gain(70); N.howlLFO.connect(N.howlLG); N.howlLG.connect(N.howlBP.frequency);
+    chain(N.howlSrc, N.howlBP, N.howlGain); N.howlGain.connect(N.weather);
+    N.rainSrc = loopNoise('white'); N.rainBP = filt('bandpass', 3600, 0.45); N.rainGain = gain(0);
+    chain(N.rainSrc, N.rainBP, N.rainGain); N.rainGain.connect(N.weather);
+    N.rainLowSrc = loopNoise('brown'); N.rainLP = filt('lowpass', 700, 0.6); N.rainLowGain = gain(0);
+    chain(N.rainLowSrc, N.rainLP, N.rainLowGain); N.rainLowGain.connect(N.weather);
+    N.grain = gain(1); N.grain.connect(N.weather);   // drop patter bursts
+
+    // --- radio static and jamming
+    N.statSrc = loopNoise('white'); N.statHP = filt('highpass', 1500, 0.5); N.statBP = filt('bandpass', 3500, 0.35); N.statGain = gain(0);
+    chain(N.statSrc, N.statHP, N.statBP, N.statGain); N.statGain.connect(N.static);
+    N.jamA = osc('square', 410); N.jamB = osc('sawtooth', 613); N.jamLfoA = osc('sine', 7.3); N.jamLfoB = osc('sine', 11.1);
+    N.jamFA = gain(70); N.jamFB = gain(120); N.jamLfoA.connect(N.jamFA); N.jamFA.connect(N.jamA.frequency); N.jamLfoB.connect(N.jamFB); N.jamFB.connect(N.jamB.frequency);
+    N.jamBP = filt('bandpass', 1400, 1.1); N.jamGain = gain(0); N.jamMix = gain(0.5);
+    N.jamA.connect(N.jamMix); N.jamB.connect(N.jamMix); chain(N.jamMix, N.jamBP, N.jamGain); N.jamGain.connect(N.static);
+
+    // --- hunter lock tone (alarm bus: always audible)
+    N.lockOsc = osc('sine', 1480); N.lockOsc2 = osc('triangle', 2960); N.lockMix = gain(0.5); N.lockGain = gain(0);
+    N.lockOsc.connect(N.lockMix); N.lockOsc2.connect(N.lockMix); N.lockMix.connect(N.lockGain); N.lockGain.connect(N.alarm);
+
+    // --- mission intensity bed: low pulse + drone, rises with intensity
+    N.bedMix = gain(0); N.bedLP = filt('lowpass', 300, 0.8); N.bedPulse = gain(0.5);
+    N.bedSub = osc('sine', 55); N.bedSaw1 = osc('sawtooth', 110, -6); N.bedSaw2 = osc('sawtooth', 110, 8); N.bedFifth = osc('sawtooth', 165, 4);
+    N.bedFifthG = gain(0); N.bedPulseLFO = osc('sine', 1.2); N.bedPulseLG = gain(0.5);
+    N.bedSaw1.connect(N.bedLP); N.bedSaw2.connect(N.bedLP); N.bedFifth.connect(N.bedFifthG); N.bedFifthG.connect(N.bedLP);
+    N.bedSub.connect(N.bedPulse); N.bedLP.connect(N.bedPulse); N.bedPulse.connect(N.bedMix);
+    N.bedPulseLFO.connect(N.bedPulseLG); N.bedPulseLG.connect(N.bedPulse.gain);
+    N.bedMix.connect(N.bedBus);
+
+    // --- recharge hum
+    N.humA = osc('sine', 150); N.humB = osc('triangle', 300, 4); N.humLFO = osc('sine', 4.6); N.humLG = gain(0.12); N.humGain = gain(0); N.humAM = gain(0.88);
+    N.humA.connect(N.humAM); N.humB.connect(N.humAM); N.humLFO.connect(N.humLG); N.humLG.connect(N.humAM.gain); N.humAM.connect(N.humGain); N.humGain.connect(N.engine);
+
+    // --- enemy voices
     N.pres = gain(1); N.pres.connect(N.engine);
     for (let i = 0; i < VOICES; i++) {
       const a = osc('sawtooth', 100), b = osc('square', 100, 7);
       const mb = gain(0.5); b.connect(mb);
-      const bp = filt('bandpass', 400, 2.5), lp = filt('lowpass', 6000, 0.5), g = gain(0);
-      a.connect(bp); mb.connect(bp); bp.connect(lp); lp.connect(g);
+      const bp = filt('bandpass', 400, 2.5), lp = filt('lowpass', 6000, 0.5), amG = gain(1), g = gain(0);
+      a.connect(bp); mb.connect(bp); bp.connect(lp); lp.connect(amG); amG.connect(g);
+      const lfo = osc('sine', 6), fmD = gain(0), amD = gain(0);
+      lfo.connect(fmD); fmD.connect(a.frequency); fmD.connect(b.frequency); lfo.connect(amD); amD.connect(amG.gain);
       let pan = null;
       if (ctx.createStereoPanner) { pan = ctx.createStereoPanner(); g.connect(pan); pan.connect(N.pres); } else g.connect(N.pres);
-      voices.push({ a, b, bp, lp, g, pan, enemy: null });
+      voices.push({ a, b, bp, lp, amG, g, pan, lfo, fmD, amD, enemy: null, type: '' });
     }
-    N.sfx.gain.value = T.sfx; N.alarm.gain.value = T.alarms; N.static.gain.value = 1;
+    N.sfx.gain.value = T.sfx; N.alarm.gain.value = T.alarms; N.static.gain.value = 1; N.radio.gain.value = T.radio; N.sting.gain.value = 0.85;
     built = true;
     applyMaster();
   }
@@ -129,32 +252,87 @@ export function createAudio(game) {
 
   // ---------- one-shots ----------
 
-  function busNode(name) { return name === 'alarm' ? N.alarm : N.sfx; }
+  function busNode(name) { return N[name] || N.sfx; }
 
   function canPlay(id) {
-    const gap = GAP[id] ?? 0.02, now = ctx.currentTime;
-    if (now - (lastPlayed[id] ?? -99) < gap) return false;
-    lastPlayed[id] = now; return true;
+    const s = SOUND_BY_ID[id];
+    const key = s && s.fn && s.fn.name === 'commsChirp' ? 'commsChirp' : s && s.fn && s.fn.name === 'thunder' ? 'thunder' : id;
+    const gap = GAP[key] ?? GAP[id] ?? 0.02, now = ctx.currentTime;
+    if (now - (lastPlayed[key] ?? -99) < gap) return false;
+    // voice cap: drop the newest non-priority sound when too many are running
+    let n = 0;
+    for (let i = live.length - 1; i >= 0; i--) { if (live[i] <= now) live.splice(i, 1); else n++; }
+    if (n >= (PRIORITY.has(id) ? MAX_SHOTS_PRIORITY : MAX_SHOTS)) return false;
+    lastPlayed[key] = now;
+    return true;
   }
 
+  function trackShot(t0, dur) { if (dur > 0) live.push(t0 + dur); if (live.length > 64) live.shift(); }
+
+  /** Plays a registry sound. extra.delay (s) postpones it. Returns its duration (0 if skipped). */
   function play(id, extra) {
-    if (!built) return;
+    if (!built) return 0;
     const s = SOUND_BY_ID[id];
-    if (!s || !canPlay(id)) return;
-    try { s.fn(ctx, busNode(s.bus), ctx.currentTime + 0.005, extra ? { ...s.opts, ...extra } : s.opts); } catch (e) { /* never break the game */ }
+    if (!s || !canPlay(id)) return 0;
+    try {
+      const t = ctx.currentTime + 0.005 + (extra && extra.delay || 0);
+      const dur = s.fn(ctx, busNode(s.bus), t, extra ? { ...s.opts, ...extra } : s.opts) || 0;
+      trackShot(t, dur);
+      if (BIG.has(id)) bigUntil = Math.max(bigUntil, t + 0.9);
+      return dur;
+    } catch (e) { return 0; }
   }
 
   function playAt(id, pos, extra) {
-    if (!built) return;
+    if (!built) return 0;
     if (!pos) return play(id, extra);
     const s = SOUND_BY_ID[id];
-    if (!s || !canPlay(id)) return;
+    if (!s || !canPlay(id)) return 0;
     try {
       listener();
       const sp = spatial(pos);
-      if (sp.gain < 0.012) return;
+      if (sp.gain < 0.012) return 0;
       const input = makeSpatialChain(ctx, busNode(s.bus), sp);
-      s.fn(ctx, input, ctx.currentTime + 0.005, extra ? { ...s.opts, ...extra } : s.opts);
+      const t = ctx.currentTime + 0.005;
+      const dur = s.fn(ctx, input, t, extra ? { ...s.opts, ...extra } : s.opts) || 0;
+      trackShot(t, dur);
+      if (BIG.has(id) && sp.dist < 120) bigUntil = Math.max(bigUntil, t + 0.9);
+      return dur;
+    } catch (e) { return 0; }
+  }
+
+  function playRadio(p) {
+    const text = String(p.text || ''), from = String(p.from || '');
+    const kind = p.kind === 'warn' || p.kind === 'good' || p.kind === 'bad' ? p.kind : 'info';
+    const s = SOUND_BY_ID.commsInfo;
+    if (!built || !s || !canPlay('commsInfo')) return;
+    try {
+      const t = ctx.currentTime + 0.005;
+      const dur = s.fn(ctx, N.radio, t, { kind, seed: hash(from + '|' + text.slice(0, 12)) % 100000, len: text.length || 24 }) || 0;
+      trackShot(t, dur);
+      radioUntil = Math.max(radioUntil, t + dur + 0.15);
+    } catch (e) { /* ignore */ }
+  }
+
+  function playThunder(p) {
+    if (!built) return;
+    const s = SOUND_BY_ID.thunderMid;
+    if (!s || !canPlay('thunderMid')) return;
+    try {
+      listener();
+      let dist = p.distance;
+      if (!(dist >= 0) && p.pos) dist = _v.copy(p.pos).sub(_lp).length();
+      if (!(dist >= 0)) dist = 900;
+      const pan = p.pos ? spatial(p.pos).pan * 0.7 : 0;
+      const delay = clamp(dist / SPEED_OF_SOUND, 0, 12);
+      const gainD = clamp(1.15 - dist / 3500, 0.25, 1);
+      const cutoff = clamp(14000 - dist * 4, 2500, 14000);
+      const input = makeSpatialChain(ctx, busNode('sfx'), { gain: gainD, pan, cutoff });
+      const t = ctx.currentTime + 0.005 + delay;
+      const dur = s.fn(ctx, input, t, { distance: dist, seed: (p.pos ? p.pos.x * 3 + p.pos.z : dist) || 1 }) || 0;
+      trackShot(t, dur);
+      bigUntil = Math.max(bigUntil, t + 0.9);
+      if (dist < 2500) play('lightningTick');   // the flash itself: a tick of static in the feed
     } catch (e) { /* ignore */ }
   }
 
@@ -178,7 +356,7 @@ export function createAudio(game) {
   function wire() {
     on('ram', p => playAt('ram' + (p.killed ? (p.boosted ? 'BoostKill' : 'Kill') : ''), p.pos, p.boosted && !p.killed ? { boosted: true } : undefined));
     on('bump', p => playAt('bump', p.pos));
-    on('enemy:killed', p => { if (p.cause !== 'despawn' && p.cause !== 'split') playAt('explosion', p.pos || (p.enemy && p.enemy.pos)); });
+    on('enemy:killed', p => { if (p.cause !== 'despawn' && p.cause !== 'split' && p.cause !== 'escape') playAt('explosion', p.pos || (p.enemy && p.enemy.pos)); });
     on('bomb:explode', p => playAt('bombExplode', p.pos));
     on('bomb:drop', p => playAt('bombDrop', p.pos));
     on('enemy:dive', p => playAt('diveWail', p.enemy && p.enemy.pos));
@@ -205,56 +383,244 @@ export function createAudio(game) {
     on('ui:start', () => play('uiStart'));
     on('ui:resume', () => play('uiClick'));
     on('ui:restart', () => play('uiStart'));
+
+    // --- campaign
+    on('player:armed', () => play('armBeeps'));
+    on('player:takeoff', () => play('takeoff'));
+    on('player:landed', p => play('landed', { speed: p.speed ?? 2, quality: p.quality ?? 0.6 }));
+    on('player:mode', () => play('uiClick'));
+    on('mission:start', () => play('missionStart'));
+    on('mission:phase', () => play('missionPhase'));
+    on('mission:objective', p => {
+      const st = p.objective && p.objective.state;
+      if (st === 'done') play('objectiveDone'); else if (st === 'failed') play('objectiveFailed');
+    });
+    on('mission:complete', () => play('missionComplete'));
+    on('mission:failed', () => play('missionFailed'));
+    on('mission:comms', playRadio);
+    on('mission:event', p => {
+      const id = p.id;
+      if (id === 'gustfront') gustBoost = 1;
+      else if (id === 'powercut') play('powerDown');
+      else if (id === 'reinforcements') play('underAttack');
+      else if (id === 'jamming') play('signalWeak');
+    });
+    on('skill:bonus', p => play((p.points || 0) >= 400 ? 'skillSparkleBig' : 'skillSparkle', { points: p.points || 100 }));
+    on('weather:lightning', playThunder);
+    on('enemy:lockon', p => {
+      if (locks.size === 0) lockTime = 0;
+      locks.add(p.enemy || p);
+      play('lockOn');
+    });
+    on('enemy:lockoff', p => { locks.delete(p.enemy || p); });
+    on('enemy:escaped', () => play('enemyEscaped'));
+    on('ram:deflect', p => {
+      const power = p.need > 0 ? clamp(0.6 + (p.speed || 0) / p.need * 0.5, 0.6, 1.3) : 1;
+      playAt('ramDeflect', p.enemy && p.enemy.pos, { power });
+    });
   }
 
   // ---------- per-frame continuous layers ----------
 
+  const LAYER_GAINS = ['engGain', 'windGain', 'hissGain', 'boostGain', 'statGain', 'propGain', 'roughGain', 'washGain', 'gndGain', 'gndHissGain',
+    'ambGain', 'howlGain', 'rainGain', 'rainLowGain', 'jamGain', 'lockGain', 'humGain'];
+
   function silenceLayers() {
-    set(N.engGain.gain, 0, 0.03); set(N.windGain.gain, 0, 0.05); set(N.boostGain.gain, 0, 0.05); set(N.statGain.gain, 0, 0.05);
+    for (const k of LAYER_GAINS) set(N[k].gain, 0, 0.04);
+    set(N.bedMix.gain, 0, 0.3);
     for (const v of voices) { set(v.g.gain, 0, 0.03); v.enemy = null; }
-    layersOn = false;
+    layersOn = false; spool = 0; wasArmed = false; locks.clear();
+  }
+
+  function worldBits(pl) {
+    const w = game.world;
+    const wx = w && w.weather;
+    const rain = clamp(wx && wx.rain || 0, 0, 1);
+    const gust = clamp(wx && wx.gust || 0, 0, 1);
+    let wmag = wx && wx.wind || 0;
+    if (w && typeof w.windAt === 'function' && pl && pl.pos) {
+      try { const r = w.windAt(pl.pos, _wv); if (r && Number.isFinite(r.x)) wmag = Math.hypot(r.x, r.y ?? 0, r.z); } catch (e) { /* ignore */ }
+    }
+    return { rain, gust, wmag: Number.isFinite(wmag) ? wmag : 0 };
   }
 
   function updatePlayerLayers(dt, pl) {
-    const alive = !!(pl && pl.alive);
+    const state = pl && pl.state;
+    const alive = !!(pl && pl.alive) && state !== 'dead';
     if (!alive) { silenceLayers(); layersOn = true; wasBoosting = false; return; }
     const fl = pl.flight || {};
-    const th = clamp(fl.throttle ?? 0.3, 0, 1);
-    const sp = clamp((pl.speed ?? 0) / 60, 0, 1.6);
-    const boost = pl.boosting ? 1 : 0;
-    const base = 68 + th * 85 + sp * 65 + boost * 35;
-    for (const e of N.engOsc) set(e.o.frequency, base * e.ratio, 0.06);
-    set(N.engBP.frequency, 450 + th * 900 + sp * 900 + boost * 500, 0.06);
-    set(N.engBP.Q, 1.2 + th * 1.2, 0.1);
-    set(N.lfo.frequency, 22 + th * 30 + sp * 20, 0.1);
-    set(N.engGain.gain, (0.2 + th * 0.28 + sp * 0.12) * T.engine * 0.9, 0.06);
+    const grounded = fl.grounded ?? (state === 'ready' || state === 'landed');
+    let armed = fl.armed;
+    if (typeof armed !== 'boolean') armed = state !== 'ready';
+    const thrustRaw = clamp(fl.thrust ?? fl.throttle ?? 0.35, 0, 1);
+    const eff = armed ? Math.max(thrustRaw, grounded ? 0.06 : 0.1) : 0;
+    const g = Math.abs(fl.gLoad ?? 1);
+    const strain = sstep(1.7, 4.2, g);
+    const airspeed = fl.airspeed ?? pl.speed ?? 0;
+    const sp = clamp(airspeed / 60, 0, 1.6);
+    const vy = (pl.vel && pl.vel.y) || 0;
+    const boost = pl.boosting && armed ? 1 : 0;
+    let agl = fl.aglHint;
+    if (agl === undefined) {
+      const w = game.world;
+      const gy = w && typeof w.surfaceAt === 'function' ? w.surfaceAt(pl.pos.x, pl.pos.z) : w && typeof w.heightAt === 'function' ? w.heightAt(pl.pos.x, pl.pos.z) : 0;
+      agl = pl.pos ? pl.pos.y - (gy || 0) : 50;
+    }
+    const ground = grounded ? 0.55 : clamp(1 - agl / 9, 0, 1);
+
+    // arming edge (the player:armed event also fires: both are de-duplicated by the gap)
+    if (typeof fl.armed === 'boolean' && armed && !wasArmed && layersOn) play('armBeeps');
+    wasArmed = armed;
+
+    // spool: spin-up takes about a second, spin-down a bit longer
+    const target = armed ? 1 : 0;
+    const tc = target > spool ? 0.42 : 0.9;
+    spool += (target - spool) * (1 - Math.exp(-dt / tc));
+    if (spool < 0.002 && target === 0) spool = 0;
+    const sCurve = spool * spool * (3 - 2 * spool);
+
+    // pitch / timbre
+    const rpm = sCurve * (0.18 + 0.62 * eff + 0.1 * Math.min(sp, 1) + 0.08 * boost + 0.05 * strain);
+    const f0 = 40 + rpm * 240;
+    for (const e of N.engOsc) set(e.o.frequency, f0 * e.ratio, 0.05);
+    set(N.engLP.frequency, 420 + rpm * 1900 + strain * 500, 0.08);
+    set(N.engLP.Q, 0.6 + strain * 1.2, 0.1);
+    set(N.engPeak.gain, ground * 6, 0.15);
+    set(N.engPeak.frequency, 190 + eff * 150, 0.15);
+    set(N.lfo.frequency, 5.5 + eff * 5, 0.2);
+    set(N.lfoG.gain, 0.03 + strain * 0.25, 0.1);
+    set(N.roughOsc.frequency, f0 * 1.482, 0.05);
+    set(N.roughLFO.frequency, 38 + strain * 40, 0.1);
+    set(N.roughGain.gain, strain * 0.2 * sCurve, 0.12);
+    // loudness: audible idle, fuller with thrust, a little more when close to the ground
+    const lvl = (0.10 + eff * 0.2 + 0.03 * Math.min(sp, 1)) * (1 + 0.25 * ground) * sCurve;
+    set(N.engGain.gain, lvl * T.engine, 0.06);
+    set(N.propBP.frequency, 1300 + eff * 1900, 0.1);
+    set(N.propGain.gain, sCurve * (0.01 + eff * eff * 0.07) * T.engine, 0.1);
+
+    // prop wash: descending fast while powered
+    const descent = grounded ? 0 : clamp((-vy - 3) / 14, 0, 1) * clamp(0.5 + eff, 0, 1) * sCurve;
+    set(N.washGain.gain, descent * 0.55 * T.engine, 0.15);
+    set(N.washLP.frequency, 160 + descent * 180, 0.15);
+    set(N.washLFO.frequency, 9 + descent * 6, 0.2);
+
+    // low over the ground: closer, boomier, turbulent
+    const spn = clamp(sp, 0, 1);
+    set(N.gndGain.gain, ground * (0.1 + 0.28 * spn) * (armed ? 1 : 0) * T.engine, 0.15);
+    set(N.gndBP.frequency, 160 + spn * 160, 0.2);
+    set(N.gndHissGain.gain, grounded ? 0 : ground * spn * 0.08 * T.wind, 0.15);
+
+    // airspeed rush
     const s15 = Math.pow(clamp(sp, 0, 1.3), 1.4);
-    set(N.windGain.gain, s15 * 0.7 * T.wind, 0.1);
-    set(N.windF.frequency, 250 + sp * 3600, 0.1);
-    set(N.boostGain.gain, boost * 0.32 * T.wind, boost ? 0.08 : 0.2);
+    set(N.windGain.gain, s15 * 0.45 * T.wind, 0.1);
+    set(N.windF.frequency, 250 + sp * 3200, 0.1);
+    set(N.hissGain.gain, Math.pow(clamp(sp, 0, 1.3), 2.2) * 0.05 * T.wind, 0.15);
+    set(N.hissBP.frequency, 1800 + sp * 2200, 0.15);
+    set(N.boostGain.gain, boost * 0.17 * T.wind, boost ? 0.08 : 0.2);
     set(N.boostBP.frequency, 700 + sp * 900, 0.1);
     if (boost && !wasBoosting) play('boostEngage');
     wasBoosting = !!boost;
 
-    // radio static, crackles below signal 0.5
+    // weather
+    const wb = worldBits(pl);
+    gustBoost = Math.max(0, gustBoost - dt * 0.18);
+    const gustT = clamp(wb.gust + gustBoost * 0.7, 0, 1.3);
+    const ambLvl = Math.pow(clamp(wb.wmag / 18, 0, 1.3), 1.2) * 0.32 + gustT * 0.12 + 0.012;
+    set(N.ambGain.gain, ambLvl * T.weather, 0.35);
+    set(N.ambLP.frequency, 170 + wb.wmag * 32 + gustT * 260, 0.4);
+    set(N.howlGain.gain, (sstep(7, 24, wb.wmag) * 0.05 + gustT * 0.035) * T.weather, 0.5);
+    set(N.howlBP.frequency, 430 + wb.wmag * 14, 0.5);
+    const rr = wb.rain;
+    set(N.rainGain.gain, Math.pow(rr, 0.85) * 0.1 * (0.85 + 0.3 * Math.min(sp, 1)) * T.weather, 0.4);
+    set(N.rainLowGain.gain, Math.pow(rr, 1.1) * 0.16 * T.weather, 0.5);
+    set(N.rainBP.frequency, 3000 + rr * 1500, 0.5);
+    // individual drops on the airframe / lens
+    if (rr > 0.02 && dt < 0.1) {
+      grainAcc += dt * rr * 20;
+      let n = Math.min(4, Math.floor(grainAcc)); grainAcc -= Math.floor(grainAcc);
+      const now = ctx.currentTime;
+      while (n-- > 0) {
+        const o = { a: 0.001, d: 0.012 + Math.random() * 0.02, peak: (0.02 + Math.random() * 0.045) * T.weather, filter: { type: 'bandpass', f0: 2500 + Math.random() * 4500, q: 1.5 } };
+        // inline burst (the shared helper is in synth.js; keep this allocation-light)
+        const { src, offset } = noiseSource(ctx, 'white', true);
+        const bp = filt('bandpass', o.filter.f0, 1.5), gg = gain(0);
+        gg.gain.setValueAtTime(0.0001, now); gg.gain.exponentialRampToValueAtTime(o.peak, now + o.a);
+        gg.gain.exponentialRampToValueAtTime(0.0001, now + o.a + o.d);
+        chain(src, bp, gg); gg.connect(N.grain);
+        src.start(now, offset); src.stop(now + o.a + o.d + 0.02);
+      }
+    }
+
+    // radio static (weak link) and jamming
     const sig = clamp(pl.signal ?? 1, 0, 1);
-    const lvl = Math.pow(clamp((0.6 - sig) / 0.6, 0, 1), 1.5);
-    set(N.statGain.gain, lvl * 0.4 * T.static, 0.05);
-    if (sig < 0.5) {
+    const jam = clamp(game.systems && game.systems.signal && game.systems.signal.jammed || 0, 0, 1);
+    const lvlS = Math.max(Math.pow(clamp((0.6 - sig) / 0.6, 0, 1), 1.5), jam * 0.7);
+    set(N.statGain.gain, lvlS * 0.4 * T.static, 0.05);
+    const sev = Math.max(clamp((0.5 - sig) / 0.5, 0, 1), jam);
+    if (sig < 0.5 || jam > 0.15) {
       crackleIn -= dt;
       if (crackleIn <= 0) {
-        const sev = (0.5 - sig) / 0.5;
         crackleIn = (0.04 + Math.random() * 0.35) / (1 + sev * 6);
         N.statBP.frequency.setValueAtTime(1500 + Math.random() * 5000, ctx.currentTime);
-        N.statGain.gain.setTargetAtTime((lvl * 0.4 + 0.18 + 0.3 * sev * Math.random()) * T.static, ctx.currentTime, 0.002);
+        N.statGain.gain.setTargetAtTime((lvlS * 0.4 + 0.18 + 0.3 * sev * Math.random()) * T.static, ctx.currentTime, 0.002);
         cache.delete(N.statGain.gain);
       }
     }
+    set(N.jamGain.gain, Math.pow(jam, 1.3) * 0.07 * T.static, 0.15);
+    set(N.jamBP.frequency, 1100 + jam * 700, 0.2);
+    // jamming also dirties the whole mix: random dropouts and a narrower, flickering band
+    if (jam > 0.2) {
+      jamT -= dt;
+      if (jamT <= 0) {
+        jamT = (0.05 + Math.random() * 0.3) / (1 + jam * 3);
+        jamDip = Math.random() < jam * 0.55 ? 0.35 + 0.4 * Math.random() : 1;
+      }
+    } else jamDip = 1;
+
     // battery critical repeat
-    if ((pl.battery ?? 1) < 0.1) {
+    if ((pl.battery ?? 1) < 0.1 && state !== 'landed') {
       critTimer -= dt;
       if (critTimer <= 0) { critTimer = 3.5; play('batteryCritical'); }
     } else critTimer = 0.4;
+
+    // recharge hum while sitting on a pad
+    const charging = state === 'landed';
+    const bat = clamp(pl.battery ?? 1, 0, 1);
+    set(N.humGain.gain, charging ? (bat < 0.995 ? 0.05 : 0.012) * T.engine : 0, 0.3);
+    set(N.humA.frequency, 140 + bat * 120, 0.4);
+    set(N.humB.frequency, (140 + bat * 120) * 2.003, 0.4);
+    set(N.humLFO.frequency, 3 + (1 - bat) * 3, 0.5);
+    if (charging && bat >= 0.995 && !wasCharged) play('rechargeDone');
+    wasCharged = charging && bat >= 0.995;
+
+    // hunter lock tone: pulses faster the longer it stays on you
+    for (const e of locks) if (e && e.alive === false) locks.delete(e);
+    if (locks.size) {
+      lockTime += dt;
+      const rate = 3 + Math.min(lockTime, 5) * 2.2;
+      const ph = (lockTime * rate) % 1, idx = Math.floor(lockTime * rate);
+      set(N.lockOsc.frequency, idx % 2 ? 1250 : 1480, 0.003);
+      set(N.lockOsc2.frequency, idx % 2 ? 2500 : 2960, 0.003);
+      set(N.lockGain.gain, ph < 0.55 ? 0.1 : 0, 0.006);
+    } else set(N.lockGain.gain, 0, 0.02);
+
+    // mission intensity bed
+    const m = game.mission;
+    const mActive = m && (m.state === 'active' || m.state === 'prelaunch');
+    const inten = mActive ? clamp(m.intensity || 0, 0, 1) : 0;
+    set(N.bedMix.gain, Math.pow(inten, 1.2) * 0.26 * T.bed, 0.9);
+    set(N.bedPulseLFO.frequency, 0.9 + inten * 2.1, 0.5);
+    set(N.bedLP.frequency, 180 + inten * 700, 0.6);
+    set(N.bedFifthG.gain, inten * inten * 0.5, 0.6);
+    set(N.bedSub.frequency, 55, 0.5);
+
+    // ducking: radio and big explosions pull the layers down, the radio also eases the one-shots
+    const now = ctx.currentTime;
+    const radioOn = now < radioUntil, bigOn = now < bigUntil;
+    const duck = Math.min(radioOn ? 0.55 : 1, bigOn ? 0.5 : 1);
+    set(N.layerDuck.gain, duck, duck < 1 ? 0.03 : 0.35);
+    set(N.sfxDuck.gain, radioOn ? 0.7 : 1, radioOn ? 0.03 : 0.3);
+    return jamDip;
   }
 
   function updatePresence(pl) {
@@ -268,7 +634,7 @@ export function createAudio(game) {
         if (!e || !e.alive || !e.pos) continue;
         const d = e.pos.distanceToSquared(_lp);
         if (d > NEAR_RANGE * NEAR_RANGE) continue;
-        // insertion into the nearest-4 list
+        // insertion into the nearest list
         let k = n < VOICES ? n : VOICES - 1;
         if (n >= VOICES && d >= nearD[k]) continue;
         if (n < VOICES) n++;
@@ -286,26 +652,35 @@ export function createAudio(game) {
       let has = false;
       for (const v of voices) if (v.enemy === near[i]) { has = true; break; }
       if (has) continue;
-      for (const v of voices) if (!v.enemy) { v.enemy = near[i]; cache.delete(v.a.frequency); break; }
+      for (const v of voices) if (!v.enemy) { v.enemy = near[i]; cache.delete(v.a.frequency); cache.delete(v.fmD.gain); break; }
     }
     for (const v of voices) {
       const e = v.enemy;
       if (!e) { set(v.g.gain, 0, 0.06); continue; }
+      const R = VOICE[e.type] ? { ...V_DEFAULT, ...VOICE[e.type] } : V_DEFAULT;
+      if (v.type !== e.type) {
+        v.type = e.type; v.a.type = R.a; v.b.type = R.b;
+        cache.delete(v.fmD.gain); cache.delete(v.amD.gain); cache.delete(v.amG.gain); cache.delete(v.lfo.frequency);
+      }
       const sp = spatial(e.pos);
       // doppler from radial relative velocity (exaggerated speed of sound so it is audible)
-      let ratio = 1;
+      let ratio = 1, evs = 0;
       if (e.vel && sp.dist > 0.5) {
         const pv = pl.vel;
         _v.copy(e.pos).sub(_lp).multiplyScalar(1 / sp.dist);
         const vr = (e.vel.x - (pv ? pv.x : 0)) * _v.x + (e.vel.y - (pv ? pv.y : 0)) * _v.y + (e.vel.z - (pv ? pv.z : 0)) * _v.z;
         ratio = clamp(160 / (160 + vr), 0.8, 1.25);
+        evs = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
       }
-      const f = (BUZZ[e.type] ?? 120) * ratio;
-      set(v.a.frequency, f, 0.08); set(v.b.frequency, f * 1.005, 0.08);
-      set(v.bp.frequency, f * 4.5, 0.1);
-      set(v.lp.frequency, clamp(7000 / (1 + sp.dist / 40), 500, 7000), 0.1);
+      const f = R.f * ratio * (e.type === 'hunter' ? 1 + clamp(evs / 120, 0, 0.4) : 1);
+      set(v.a.frequency, f, 0.08); set(v.b.frequency, f * R.ratio, 0.08);
+      set(v.bp.frequency, Math.min(f * R.bp, 6000), 0.1); set(v.bp.Q, R.q, 0.2);
+      set(v.lp.frequency, clamp(R.lp / (1 + sp.dist / 40), 500, R.lp), 0.1);
+      set(v.lfo.frequency, R.fm[1] ? R.fm[0] : R.am[0], 0.2);
+      set(v.fmD.gain, f * R.fm[1], 0.2);
+      set(v.amD.gain, R.am[1] * 0.5, 0.2); set(v.amG.gain, 1 - R.am[1] * 0.5, 0.2);
       if (v.pan) set(v.pan.pan, sp.pan, 0.06);
-      set(v.g.gain, 0.17 * Math.pow(1 / (1 + sp.dist / 22), 1.4) * (e.type === 'bomber' || e.type === 'carrier' ? 1.3 : 1), 0.08);
+      set(v.g.gain, 0.25 * R.lvl * Math.pow(1 / (1 + sp.dist / 22), 1.4), 0.08);
     }
   }
 
@@ -313,19 +688,19 @@ export function createAudio(game) {
     if (!built) return;
     try {
       applyMaster();
-      set(N.sfx.gain, T.sfx, 0.05); set(N.alarm.gain, T.alarms, 0.05); set(N.static.gain, 1, 0.05);
-      if (ctx.state !== 'running') return;
+      set(N.sfx.gain, T.sfx, 0.05); set(N.alarm.gain, T.alarms, 0.05); set(N.static.gain, 1, 0.05); set(N.radio.gain, T.radio, 0.05);
+      if (!offline && ctx.state !== 'running') return;
       if (game.state !== 'playing') { if (layersOn) silenceLayers(); return; }
       layersOn = true;
       const hit = game.time && game.time.scale < 0.98;
-      set(N.duckG.gain, hit ? 0.45 : 1, hit ? 0.01 : 0.12);
-      set(N.duckF.frequency, hit ? 800 : 20000, hit ? 0.01 : 0.1);
       const pl = game.player;
-      updatePlayerLayers(dt || 0.016, pl);
+      const dip = updatePlayerLayers(dt || 0.016, pl);
+      set(N.duckG.gain, (hit ? 0.45 : 1) * (dip || 1), hit || dip < 1 ? 0.01 : 0.12);
+      set(N.duckF.frequency, hit ? 800 : (game.systems && game.systems.signal && game.systems.signal.jammed > 0.3 ? 9000 - game.systems.signal.jammed * 5000 : 20000), hit ? 0.01 : 0.1);
       updatePresence(pl);
       const w = game.systems && game.systems.waves;
       if (w && w.state === 'countdown' && typeof w.countdown === 'number') tickFor(w.countdown);
-    } catch (e) { /* audio must never break the frame */ }
+    } catch (e) { if (options.onError) options.onError(e); /* audio must never break the frame */ }
   }
 
   // ---------- public ----------
@@ -333,13 +708,16 @@ export function createAudio(game) {
   function unlock() {
     try {
       if (!ctx) {
-        const AC = typeof globalThis !== 'undefined' && (globalThis.AudioContext || globalThis.webkitAudioContext);
-        if (!AC) return false;
-        ctx = new AC({ latencyHint: 'interactive' });
+        if (options.context) ctx = options.context;
+        else {
+          const AC = typeof globalThis !== 'undefined' && (globalThis.AudioContext || globalThis.webkitAudioContext);
+          if (!AC) return false;
+          ctx = new AC({ latencyHint: 'interactive' });
+        }
         build();
         wire();
       }
-      if (ctx.state === 'suspended') { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); }
+      if (!offline && ctx.state === 'suspended') { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); }
       return true;
     } catch (e) {
       built = false; return false;
@@ -352,7 +730,10 @@ export function createAudio(game) {
     toggleMute() { muted = !muted; applyMaster(); return muted; },
     /** Play a named one-shot directly (menus, audition page): see SOUNDS in synth.js */
     play(id, extra) { play(id, extra); },
-    dispose() { unsub.forEach(f => f && f()); unsub.length = 0; try { ctx && ctx.close(); } catch (e) { /* ignore */ } built = false; },
+    /** Radio line as if from mission:comms (audition page) */
+    radio(p) { playRadio(p || {}); },
+    dispose() { unsub.forEach(f => f && f()); unsub.length = 0; try { ctx && !offline && ctx.close(); } catch (e) { /* ignore */ } built = false; },
+    stats() { return { spool, shots: live.length, locks: locks.size }; },
     get muted() { return muted; },
     get ctx() { return ctx; },
   };

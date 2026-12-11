@@ -163,6 +163,87 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
   const rotRect = (x, z, rotY, fn) => { ctx.save(); ctx.translate(x, z); ctx.rotate(-rotY); fn(); ctx.restore(); };
   const roundRect = (x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
 
+  // ---------- river banks, lake shore and the gorge floor (per-pixel overlays) ----------
+  if (plan.water) {
+    const rgb = h => { tmpA.set(h); return [tmpA.r, tmpA.g, tmpA.b].map(v => Math.pow(v, 1 / 2.2) * 255); };   // linear -> display
+    const mixA = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const cDirt = rgb(dirtHex), cRock = rgb(theme.rock), cG1 = rgb(G1), cG0 = rgb(G0), cWhite = rgb(theme.white), cTree = rgb(theme.tree[0]);
+    const mud = mixA(cDirt, [26, 24, 20], 0.55), silt = mixA(cRock, [10, 12, 12], 0.6);
+    const shingle = mixA(cRock, cWhite, soft < 1 ? 0.15 : 0.3), sand = mixA(shingle, cDirt, 0.45);
+    const bankGrass = mixA(cG1, cDirt, 0.32), reedy = mixA(cTree, rgb(F[2]), 0.45);
+    const scree = mixA(cRock, cWhite, 0.18), floorGrass = mixA(cG1, cRock, 0.35);
+    const W = plan.water;
+    const overlay = (x0, z0, x1, z1, mpp, fn) => {
+      const w = Math.ceil((x1 - x0) / mpp), h = Math.ceil((z1 - z0) / mpp), oc = document.createElement('canvas'); oc.width = w; oc.height = h;
+      const ox = oc.getContext('2d'), img = ox.createImageData(w, h), d = img.data, out = [0, 0, 0, 0];
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const x = x0 + (i + 0.5) * mpp, z = z0 + (j + 0.5) * mpp;
+        out[3] = 0; fn(x, z, out); if (out[3] <= 0) continue;
+        const o = (j * w + i) * 4; d[o] = out[0]; d[o + 1] = out[1]; d[o + 2] = out[2]; d[o + 3] = out[3] * 255;
+      }
+      ox.putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true; ctx.drawImage(oc, x0, z0, w * mpp, h * mpp);
+    };
+    const set = (out, c, a, k = 1) => { out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = a; };
+    // river and lake: from the waterline up to the lip of the trench
+    overlay(-140, -1330, 470, 940, 1.25, (x, z, out) => {
+      const g = plan.water.aboveWater(x, z), lip = heightAt(x, z);
+      if (lip > 0.6 || W.edge(x, z) > 85) return;
+      const n1 = vnoise(x * 0.09, z * 0.09), n2 = vnoise(x * 0.31 + 7, z * 0.31), n3 = vnoise(x * 0.025 + 3, z * 0.025 + 11);
+      const grain = 0.86 + n2 * 0.26;
+      let c;
+      if (g < -0.25) c = silt;
+      else if (g < 0.45 + n1 * 0.5) c = mixA(mud, silt, 0.3 * n2);
+      else if (g < 1.6 + n3 * 2.6) c = n1 > 0.62 ? mixA(sand, mud, 0.3) : mixA(shingle, sand, n2);
+      else {
+        const t = smooth(1.6, 5.5, g - n3 * 2.5);
+        c = mixA(mixA(sand, mud, 0.25), bankGrass, t);
+        if (n3 > 0.55 && g < 4.2) c = mixA(c, reedy, (n3 - 0.55) * 2.2 * (0.6 + 0.4 * n2));
+        if (n1 > 0.7 && g > 3) c = mixA(c, mixA(cRock, cDirt, 0.5), 0.45);      // slumped earth and bare clay
+      }
+      set(out, c, (1 - smooth(-1.6, 0.6, lip)) * 0.97, grain);
+    });
+    // Kestrel Gap: a scree and gravel floor, grassy in the middle
+    if (plan.tracks) overlay(380, -1260, 1180, -330, 2, (x, z, out) => {
+      const gd = gorgeDistFast(x, z); if (gd > GORGE_HALF + 18) return;
+      const sl = plan.slopeAt(x, z), n1 = vnoise(x * 0.07, z * 0.07), n2 = vnoise(x * 0.4, z * 0.4 + 3);
+      const edge = smooth(GORGE_HALF - 14 - n1 * 8, GORGE_HALF + 2, gd);
+      const c = mixA(floorGrass, scree, Math.min(1, edge + n1 * 0.25));
+      set(out, c, (1 - smooth(0.7, 1.4, sl)) * (1 - smooth(GORGE_HALF + 6, GORGE_HALF + 18, gd)), 0.85 + n2 * 0.3);
+    });
+  }
+
+  // ---------- forward sites ----------
+  if (plan.sites) {
+    const S = plan.sites, gravelC = mixc(theme.road, dirtHex, 0.5, 0.98), mown = mixc(G0, F[1], 0.3, 1.12), mownD = mixc(G0, G1, 0.5, 0.96);
+    if (S.farmStrip) {
+      const st = S.farmStrip.strip, len = st.b[0] - st.a[0], cx = (st.a[0] + st.b[0]) / 2, cz = st.a[1];
+      ctx.fillStyle = mixc(G0, dirtHex, 0.2, 1.0, 0.8); roundRect(st.a[0] - 4, cz - st.w / 2 - 4, len + 8, st.w + 8, 6); ctx.fill();
+      for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? mown : mownD; ctx.fillRect(st.a[0], cz - st.w / 2 + i * st.w / 6, len, st.w / 6 + 0.05); }
+      ctx.strokeStyle = mixc(dirtHex, G1, 0.3, 0.95, 0.55); ctx.lineWidth = 1.1; ctx.beginPath();
+      for (const o of [-2.6, 2.6]) { ctx.moveTo(st.a[0] + 8, cz + o); ctx.lineTo(st.b[0] - 8, cz + o); } ctx.stroke();       // worn wheel tracks
+      ctx.fillStyle = mixc(theme.white, G0, 0.25, 1, 0.85);
+      for (const x0 of [st.a[0] + 4, st.b[0] - 10]) for (let k = -3; k <= 3; k++) ctx.fillRect(x0, cz + k * 2.6 - 0.6, 6, 1.2);   // threshold bars
+      for (let x = st.a[0] + 20; x < st.b[0] - 16; x += 24) ctx.fillRect(x, cz - 0.4, 9, 0.8);                                   // centre dashes
+      const hg = S.farmStrip.hangar;
+      ctx.fillStyle = gravelC; roundRect(hg.x - 14, hg.z - 13, 34, 36, 5); ctx.fill();
+      ctx.fillStyle = `rgba(0,0,0,${0.08 * soft})`; for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.ellipse(hg.x - 12 + rng() * 30, hg.z - 10 + rng() * 32, 1 + rng() * 3, 0.8 + rng() * 2, rng() * 3, 0, 6.2832); ctx.fill(); }
+    }
+    if (S.post) {
+      ctx.fillStyle = mixc(theme.road, dirtHex, 0.6, 0.95, 0.9); ctx.beginPath(); ctx.ellipse(S.post.x, S.post.z, 30, 27, 0.3, 0, 6.2832); ctx.fill();
+      ctx.strokeStyle = `rgba(0,0,0,${0.12 * soft})`; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(S.post.x, S.post.z, 19, 0.3, 4.6); ctx.stroke();
+    }
+    if (S.lakeside) {
+      ctx.fillStyle = gravelC; ctx.beginPath(); ctx.ellipse(S.lakeside.x - 12, S.lakeside.z, 34, 30, 0, 0, 6.2832); ctx.fill();
+      const { top, foot } = S.lakeside.slipway;
+      ctx.lineCap = 'butt'; ctx.strokeStyle = mixc(theme.concrete, theme.road, 0.4, 0.85); ctx.lineWidth = 5.6; ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(foot[0], foot[1]); ctx.stroke();
+      ctx.strokeStyle = `rgba(0,0,0,${0.15 * soft})`; ctx.lineWidth = 0.25; const dx = foot[0] - top[0], dz = foot[1] - top[1], L = Math.hypot(dx, dz);
+      ctx.beginPath(); for (let s = 1.5; s < L; s += 1.5) { const x = top[0] + dx * s / L, z = top[1] + dz * s / L; ctx.moveTo(x + dz / L * 2.8, z - dx / L * 2.8); ctx.lineTo(x - dz / L * 2.8, z + dx / L * 2.8); } ctx.stroke(); ctx.lineCap = 'round';
+    }
+    // jetty landing and boathouse yard
+    if (plan.water) { const b = plan.water.boathouse; ctx.fillStyle = mixc(dirtHex, G1, 0.3, 1, 0.9); ctx.beginPath(); ctx.ellipse(b.x - 4, b.z + 6, 16, 14, 0, 0, 6.2832); ctx.fill(); }
+  }
+
   // ---------- farmyards and hamlets ----------
   for (const s of plan.steads) {
     ctx.save(); ctx.translate(s.x, s.z); ctx.rotate(FIELD.angle);
@@ -237,7 +318,14 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
 
   // ---------- roads ----------
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const path = pts => { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); };
+  let curRoad = null;
+  const path = pts => {   // road points carried by the bridge deck are not painted on the ground
+    const skip = curRoad && curRoad.onBridge; ctx.beginPath(); let pen = false;
+    for (let i = 0; i < pts.length; i++) {
+      if (skip && skip[i]) { pen = false; continue; }
+      if (pen) ctx.lineTo(pts[i][0], pts[i][1]); else { ctx.moveTo(pts[i][0], pts[i][1]); pen = true; }
+    }
+  };
   const order = { track: 0, lane: 1, main: 2, service: 3 };
   const asphalt = mixc(theme.road, '#1e1e20', theme.toon ? 0 : 0.42, 1), gravel = mixc(theme.road, dirtHex, 0.45, 1.06);
   const sorted = plan.roads.slice().sort((a, b) => order[a.kind] - order[b.kind]);

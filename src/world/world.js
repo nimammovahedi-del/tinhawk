@@ -31,9 +31,21 @@ export function createWorld(game, themeId) {
   const windDir = new THREE.Vector3(1, 0, 0.3).normalize();
   game.world = world;
 
+  /** Let lit, opaque meshes take part in the sun's shadow map. */
+  function shadowFlags(root, cast) {
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m || m.isMeshBasicMaterial || m.isShaderMaterial || m.transparent || m.blending !== THREE.NormalBlending) return;
+      o.receiveShadow = true; if (cast && o.userData.noShadow !== true) o.castShadow = true;
+    });
+  }
+
   function build(id) {
     const theme = getTheme(id);
     world.theme = theme; game.theme = theme;
+    const shadows = !!(theme.shadows && game.renderer && game.settings?.shadows !== false);
+    if (game.renderer) { game.renderer.shadowMap.enabled = shadows; game.renderer.shadowMap.type = THREE.PCFShadowMap; }
     const canPaint = typeof document !== 'undefined';
     const aniso = game.renderer ? Math.min(16, game.renderer.capabilities.getMaxAnisotropy()) : 8;
     const detail = canPaint ? detailTextures(aniso) : null;
@@ -46,6 +58,7 @@ export function createWorld(game, themeId) {
     world.scenery = createScenery(game, theme, world.mat, world.plan);
     world.actors = createActors(game, theme, world.mat, world.plan);
     world.obstacles = createObstacles(game, world.plan);
+    if (shadows) { world.terrain.receiveShadow = true; shadowFlags(world.props.group, true); shadowFlags(world.scenery.group, true); if (world.actors.group) shadowFlags(world.actors.group, true); }
     if (game.scene) {
       game.scene.add(world.terrain, world.sky.group, world.props.group, world.scenery.group);
       if (world.actors.group) game.scene.add(world.actors.group);

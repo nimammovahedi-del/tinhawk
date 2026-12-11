@@ -346,7 +346,251 @@ export function uiClick(ctx, dest, t) {
   return end - t;
 }
 
-/** Registry used by audio.js, the audition page and the offline self-check. bus: sfx | alarm */
+// ---------- campaign: ground, flight events ----------
+
+const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+/** Arming: four short rising beeps (generic ESC-style start-up, not a melody). */
+export function armBeeps(ctx, dest, t) {
+  let end = 0;
+  [660, 830, 990, 1320].forEach((f, i) => {
+    const tt = t + i * 0.13;
+    end = Math.max(end, voice(ctx, dest, tt, { type: 'triangle', f0: f, a: 0.006, hold: 0.06, d: 0.05, peak: 0.16 }));
+    end = Math.max(end, voice(ctx, dest, tt, { type: 'sine', f0: f * 2, a: 0.006, hold: 0.04, d: 0.04, peak: 0.04 }));
+  });
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.52, { a: 0.002, d: 0.03, peak: 0.05, filter: { type: 'bandpass', f0: 2500, q: 1 } }));
+  return end - t;
+}
+
+/** Lift-off: rotor surge, a puff of downwash, a soft latch click. */
+export function takeoff(ctx, dest, t) {
+  let end = noiseBurst(ctx, dest, t, { a: 0.14, d: 0.9, peak: 0.16, filter: { type: 'bandpass', f0: 350, f1: 1400, q: 0.7, dur: 0.9 } });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.1, d: 1.0, peak: 0.3, filter: { type: 'lowpass', f0: 520, f1: 190, q: 0.7, dur: 1 } }));
+  end = Math.max(end, voice(ctx, dest, t + 0.02, { f0: 95, f1: 55, dur: 0.4, a: 0.02, d: 0.4, peak: 0.2 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.02, { a: 0.001, d: 0.02, peak: 0.1, filter: { type: 'bandpass', f0: 1800, q: 1.5 } }));
+  return end - t;
+}
+
+/** Touch-down. speed m/s, quality 0..1: gentle = soft taps and a small chime, hard = thump and crunch. */
+export function landed(ctx, dest, t, { speed = 2, quality = 0.6 } = {}) {
+  const s = cl(speed / 6, 0.15, 1.6), hard = 1 - cl(quality, 0, 1);
+  let end = voice(ctx, dest, t, { f0: 130, f1: 46, dur: 0.14, a: 0.002, d: 0.22, peak: Math.min(0.42, 0.1 + 0.2 * s + 0.15 * hard) });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.003, d: 0.25 + 0.4 * s, peak: 0.1 + 0.14 * s, filter: { type: 'lowpass', f0: 650, f1: 200, q: 0.7, dur: 0.4 } }));
+  for (let i = 0; i < 2; i++) end = Math.max(end, noiseBurst(ctx, dest, t + 0.03 + i * 0.08, { a: 0.001, d: 0.025, peak: 0.07 + 0.1 * s, filter: { type: 'bandpass', f0: 1500 + i * 400, q: 1.6 } }));
+  if (quality > 0.75) {
+    end = Math.max(end, voice(ctx, dest, t + 0.22, { f0: 1175, a: 0.004, d: 0.7, peak: 0.06 }));
+    end = Math.max(end, voice(ctx, dest, t + 0.32, { f0: 1568, a: 0.004, d: 0.8, peak: 0.05 }));
+  }
+  if (hard > 0.6) {
+    end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.002, d: 0.22, peak: 0.18, filter: { type: 'highpass', f0: 900, q: 0.6 } }));
+    for (let i = 0; i < 4; i++) end = Math.max(end, noiseBurst(ctx, dest, t + 0.1 + i * 0.07, { a: 0.001, d: 0.03, peak: 0.12, filter: { type: 'bandpass', f0: 700 + i * 350, q: 2 } }));
+  }
+  return end - t;
+}
+
+// ---------- missions ----------
+
+export function missionStart(ctx, dest, t) {
+  let end = 0;
+  [110, 165, 220].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t, { type: 'sawtooth', f0: f, f1: f * 1.25, dur: 1.3, a: 0.3, hold: 0.5, d: 0.9, peak: 0.07 - i * 0.01, detune: i * 5, filter: { type: 'lowpass', f0: 300, f1: 1500, q: 0.8, dur: 1.3 } }));
+  });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.7, d: 0.5, peak: 0.09, filter: { type: 'bandpass', f0: 200, f1: 3000, q: 0.8, dur: 1.2 } }));
+  end = Math.max(end, voice(ctx, dest, t + 1.05, { type: 'triangle', f0: 880, a: 0.004, d: 0.5, peak: 0.12 }));
+  end = Math.max(end, voice(ctx, dest, t + 1.2, { type: 'triangle', f0: 1320, a: 0.004, d: 0.7, peak: 0.1 }));
+  return end - t;
+}
+
+export function missionPhase(ctx, dest, t) {
+  let end = 0;
+  [784, 1047].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.16, { type: 'triangle', f0: f, a: 0.004, d: 0.4, peak: 0.14 }));
+    end = Math.max(end, voice(ctx, dest, t + i * 0.16, { f0: f * 2, a: 0.004, d: 0.3, peak: 0.03 }));
+  });
+  end = Math.max(end, voice(ctx, dest, t, { f0: 98, f1: 70, dur: 0.4, a: 0.01, d: 0.5, peak: 0.18 }));
+  return end - t;
+}
+
+export function objectiveDone(ctx, dest, t) {
+  let end = 0;
+  [659, 830, 988, 1318].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.07, { type: 'triangle', f0: f, a: 0.003, d: 0.45, peak: 0.13 }));
+    end = Math.max(end, voice(ctx, dest, t + i * 0.07, { f0: f * 2, a: 0.003, d: 0.3, peak: 0.03 }));
+  });
+  return end - t;
+}
+
+export function objectiveFailed(ctx, dest, t) {
+  let end = 0;
+  [311, 233].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.2, { type: 'sawtooth', f0: f, f1: f * 0.93, dur: 0.3, a: 0.01, hold: 0.12, d: 0.2, peak: 0.13, filter: { type: 'lowpass', f0: 900, q: 1 } }));
+  });
+  end = Math.max(end, voice(ctx, dest, t, { f0: 90, f1: 40, dur: 0.3, a: 0.004, d: 0.4, peak: 0.28 }));
+  return end - t;
+}
+
+export function missionComplete(ctx, dest, t) {
+  let end = 0;
+  const notes = [392, 494, 587, 784];
+  notes.forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.14, { type: 'triangle', f0: f, a: 0.004, d: 1.0, peak: 0.13 }));
+    end = Math.max(end, voice(ctx, dest, t + i * 0.14, { f0: f * 2, a: 0.004, d: 0.7, peak: 0.04 }));
+  });
+  notes.forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + 0.7, { type: 'sawtooth', f0: f * 0.5, a: 0.15, hold: 0.7, d: 1.4, peak: 0.045, detune: i * 6 - 9, filter: { type: 'lowpass', f0: 900, q: 0.7 } }));
+  });
+  end = Math.max(end, voice(ctx, dest, t + 0.7, { f0: 1568, a: 0.004, d: 1.6, peak: 0.05 }));
+  end = Math.max(end, voice(ctx, dest, t, { f0: 98, f1: 49, dur: 0.5, a: 0.01, d: 0.8, peak: 0.25 }));
+  return end - t;
+}
+
+export function missionFailed(ctx, dest, t) {
+  let end = 0;
+  [220, 185, 165, 110].forEach((f, i) => {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.4, { type: 'sawtooth', f0: f, f1: f * 0.96, dur: 0.5, a: 0.02, hold: 0.3, d: 0.3, peak: 0.12, filter: { type: 'lowpass', f0: 900, f1: 500, q: 1, dur: 0.6 } }));
+  });
+  end = Math.max(end, voice(ctx, dest, t + 1.1, { f0: 80, f1: 28, dur: 1.5, a: 0.01, d: 1.8, peak: 0.4 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 1.1, { kind: 'brown', a: 0.01, d: 1.6, peak: 0.25, filter: { type: 'lowpass', f0: 600, f1: 90, q: 0.7, dur: 1.6 } }));
+  return end - t;
+}
+
+/** Skill bonus sparkle: a short pentatonic run, longer and louder for bigger point values. */
+export function skillSparkle(ctx, dest, t, { points = 100 } = {}) {
+  const n = Math.min(8, 3 + Math.floor(points / 150));
+  const p = 0.05 + Math.min(points, 800) / 800 * 0.09;
+  const steps = [0, 2, 4, 7, 9, 12, 14, 16];
+  let end = 0;
+  for (let i = 0; i < n; i++) {
+    const f = 1046 * Math.pow(2, steps[i] / 12);
+    end = Math.max(end, voice(ctx, dest, t + i * 0.045, { type: i % 2 ? 'sine' : 'triangle', f0: f, a: 0.002, d: 0.22 + i * 0.03, peak: p * (1 - i * 0.04) }));
+  }
+  return end - t;
+}
+
+// ---------- radio ----------
+
+/**
+ * Radio line: squelch open, a pattern of short voice-like blips, squelch tail. No speech.
+ * kind: info (even, mid), warn (fast alternating, buzzy), good (rising, bright), bad (falling, low, buzzy).
+ * seed varies the pattern per sender / line, len (characters) sets how many blips.
+ */
+export function commsChirp(ctx, dest, t, { kind = 'info', seed = 1, len = 24 } = {}) {
+  const r = rng(Math.floor(seed) * 7919 + 13);
+  const n = cl(Math.round(len / 8), 3, 10);
+  const K = {
+    info: { base: 800, wave: 'square', q: 2.5 },
+    warn: { base: 640, wave: 'sawtooth', q: 3 },
+    good: { base: 720, wave: 'triangle', q: 2 },
+    bad: { base: 560, wave: 'sawtooth', q: 3 },
+  }[kind] || { base: 800, wave: 'square', q: 2.5 };
+  const pent = [-3, 0, 2, 4, 7];
+  let end = noiseBurst(ctx, dest, t, { a: 0.002, d: 0.08, peak: 0.2, filter: { type: 'bandpass', f0: 2600, f1: 1800, q: 0.9, dur: 0.08 } });
+  let tt = t + 0.09;
+  const start = tt;
+  const count = kind === 'warn' ? Math.max(n, 4) : n;
+  for (let i = 0; i < count; i++) {
+    const dur = (kind === 'warn' ? 0.04 : 0.045) + r() * 0.035;
+    let semis;
+    if (kind === 'warn') semis = i % 2 ? 4 : -2;
+    else if (kind === 'good') semis = pent[i % pent.length] + Math.floor(i / 2) * 2;
+    else if (kind === 'bad') semis = pent[Math.floor(r() * 3)] - i * 1.4;
+    else semis = pent[Math.floor(r() * pent.length)];
+    const f = K.base * Math.pow(2, semis / 12);
+    const form = 1300 + r() * 900;   // vowel-ish formant per blip
+    end = Math.max(end, voice(ctx, dest, tt, { type: K.wave, f0: f, f1: f * (0.97 + r() * 0.06), dur, a: 0.006, hold: dur * 0.5, d: dur * 0.6, peak: 0.2, filter: { type: 'bandpass', f0: form, q: K.q } }));
+    tt += dur * 1.1 + 0.02 + r() * 0.025;
+  }
+  if (kind === 'warn') {
+    end = Math.max(end, voice(ctx, dest, tt, { type: 'square', f0: 900, a: 0.004, hold: 0.06, d: 0.04, peak: 0.1, filter: { type: 'bandpass', f0: 1800, q: 2 } }));
+    tt += 0.12;
+  }
+  if (kind === 'bad') {
+    end = Math.max(end, voice(ctx, dest, tt, { type: 'sawtooth', f0: 150, f1: 90, dur: 0.18, a: 0.01, hold: 0.08, d: 0.12, peak: 0.1, filter: { type: 'lowpass', f0: 700, q: 1 } }));
+    tt += 0.15;
+  }
+  end = Math.max(end, noiseBurst(ctx, dest, start, { a: 0.02, hold: Math.max(0.05, tt - start - 0.06), d: 0.04, peak: 0.025, filter: { type: 'highpass', f0: 1500, q: 0.5 } }));
+  end = Math.max(end, noiseBurst(ctx, dest, tt, { a: 0.002, d: 0.07, peak: 0.14, filter: { type: 'bandpass', f0: 2200, f1: 1400, q: 0.9, dur: 0.07 } }));
+  return end - t;
+}
+
+// ---------- weather ----------
+
+/**
+ * Thunder. distance (m) decides the character: close = a sharp crack then a rolling boom,
+ * far = only a long low rumble. The caller delays it by distance / 340.
+ */
+export function thunder(ctx, dest, t, { distance = 900, seed = 3 } = {}) {
+  const r = rng(Math.floor(seed * 977) + 5);
+  const n = cl(1 - (distance - 120) / 1900, 0, 1);   // 1 = very close, 0 = far
+  const amp = 0.4 + 0.6 * n;
+  let end = 0;
+  const lead = n > 0.45 ? 0.05 : 0;
+  if (n > 0.45) {
+    end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.001, d: 0.1, peak: 0.28 * n, filter: { type: 'highpass', f0: 1800, q: 0.6 } }));
+    end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.002, d: 0.35, peak: 0.3 * n, filter: { type: 'bandpass', f0: 2200, f1: 300, q: 0.8, dur: 0.35 } }));
+  }
+  const cnt = 3 + Math.round(n * 3), len = 2.2 + (1 - n) * 2.6;
+  for (let i = 0; i < cnt; i++) {
+    const tt = t + lead + i * (len / cnt) * (0.6 + r() * 0.7);
+    const cut = (160 + 700 * n) * (1 - 0.1 * i);
+    const peak = amp * (0.42 / (1 + i * 0.45)) * (0.7 + r() * 0.5);
+    end = Math.max(end, noiseBurst(ctx, dest, tt, { kind: 'brown', a: 0.08 + 0.25 * (1 - n) + r() * 0.1, d: 0.9 + r() * 1.3 + (1 - n) * 0.8, peak, filter: { type: 'lowpass', f0: cut, f1: cut * 0.4, q: 0.7, dur: 1.5 } }));
+  }
+  end = Math.max(end, voice(ctx, dest, t + lead, { f0: 52, f1: 30, dur: 2, a: 0.1 + 0.4 * (1 - n), d: 1.8, peak: 0.22 * amp }));
+  return end - t;
+}
+
+/** Instant electrical tick in the radio and the video feed when lightning strikes within sight. */
+export function lightningTick(ctx, dest, t) {
+  let end = noiseBurst(ctx, dest, t, { a: 0.001, d: 0.035, peak: 0.16, filter: { type: 'highpass', f0: 3000, q: 0.6 } });
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.05, { a: 0.001, d: 0.02, peak: 0.1, filter: { type: 'bandpass', f0: 4200, q: 1 } }));
+  return end - t;
+}
+
+// ---------- enemies ----------
+
+export function lockOn(ctx, dest, t) {
+  let end = 0;
+  for (let i = 0; i < 3; i++) {
+    end = Math.max(end, voice(ctx, dest, t + i * 0.09, { type: 'square', f0: 1700, f1: 2300, dur: 0.06, a: 0.003, hold: 0.04, d: 0.03, peak: 0.1, filter: { type: 'bandpass', f0: 2000, q: 1.5 } }));
+  }
+  return end - t;
+}
+
+/** Armour deflecting a too-slow ram: metallic inharmonic partials plus a low thud. */
+export function ramDeflect(ctx, dest, t, { power = 1 } = {}) {
+  const p = cl(power, 0.5, 1.4);
+  let end = 0;
+  [[1, 0.2, 0.7], [2.76, 0.12, 0.45], [5.4, 0.07, 0.3], [8.93, 0.04, 0.2]].forEach(([m, pk, d]) => {
+    end = Math.max(end, voice(ctx, dest, t, { f0: 560 * m, a: 0.001, d, peak: pk * p }));
+  });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.001, d: 0.03, peak: 0.2, filter: { type: 'bandpass', f0: 3500, q: 1.2 } }));
+  end = Math.max(end, voice(ctx, dest, t, { f0: 150, f1: 70, dur: 0.15, a: 0.002, d: 0.2, peak: 0.3 * p }));
+  return end - t;
+}
+
+export function enemyEscaped(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 700, f1: 180, dur: 0.9, a: 0.02, hold: 0.4, d: 0.4, peak: 0.1, filter: { type: 'lowpass', f0: 1400, f1: 400, q: 1, dur: 0.9 } });
+  [523, 392].forEach((f, i) => { end = Math.max(end, voice(ctx, dest, t + i * 0.2, { type: 'triangle', f0: f, a: 0.006, hold: 0.06, d: 0.25, peak: 0.12 })); });
+  return end - t;
+}
+
+/** Power cut: the grid and the video link dropping out. */
+export function powerDown(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 420, f1: 35, dur: 1.4, a: 0.005, hold: 0.9, d: 0.5, peak: 0.2, filter: { type: 'lowpass', f0: 1200, f1: 100, q: 1, dur: 1.4 } });
+  end = Math.max(end, voice(ctx, dest, t + 0.05, { f0: 70, f1: 28, dur: 0.6, a: 0.005, d: 0.8, peak: 0.35 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.003, d: 0.15, peak: 0.12, filter: { type: 'highpass', f0: 2500 } }));
+  return end - t;
+}
+
+/** Soft chime when a landed drone reaches a full battery. */
+export function rechargeDone(ctx, dest, t) {
+  let end = 0;
+  [880, 1175].forEach((f, i) => { end = Math.max(end, voice(ctx, dest, t + i * 0.12, { f0: f, a: 0.004, d: 0.6, peak: 0.08 })); });
+  return end - t;
+}
+
+/** Registry used by audio.js, the audition page and the offline self-check. bus: sfx | alarm | radio | sting | static */
 export const SOUNDS = [
   { id: 'ram', fn: ram, opts: {}, bus: 'sfx' },
   { id: 'ramKill', fn: ram, opts: { killed: true }, bus: 'sfx' },
@@ -379,5 +623,30 @@ export const SOUNDS = [
   { id: 'gameOver', fn: gameOver, opts: {}, bus: 'sfx' },
   { id: 'uiStart', fn: uiStart, opts: {}, bus: 'sfx' },
   { id: 'uiClick', fn: uiClick, opts: {}, bus: 'sfx' },
+  { id: 'armBeeps', fn: armBeeps, opts: {}, bus: 'sfx' },
+  { id: 'takeoff', fn: takeoff, opts: {}, bus: 'sfx' },
+  { id: 'landed', fn: landed, opts: {}, bus: 'sfx' },
+  { id: 'landedHard', fn: landed, opts: { speed: 7, quality: 0.1 }, bus: 'sfx' },
+  { id: 'missionStart', fn: missionStart, opts: {}, bus: 'sting' },
+  { id: 'missionPhase', fn: missionPhase, opts: {}, bus: 'sting' },
+  { id: 'objectiveDone', fn: objectiveDone, opts: {}, bus: 'sting' },
+  { id: 'objectiveFailed', fn: objectiveFailed, opts: {}, bus: 'sting' },
+  { id: 'missionComplete', fn: missionComplete, opts: {}, bus: 'sting' },
+  { id: 'missionFailed', fn: missionFailed, opts: {}, bus: 'sting' },
+  { id: 'skillSparkle', fn: skillSparkle, opts: { points: 100 }, bus: 'sfx' },
+  { id: 'skillSparkleBig', fn: skillSparkle, opts: { points: 800 }, bus: 'sfx' },
+  { id: 'commsInfo', fn: commsChirp, opts: { kind: 'info', seed: 11, len: 40 }, bus: 'radio' },
+  { id: 'commsWarn', fn: commsChirp, opts: { kind: 'warn', seed: 22, len: 40 }, bus: 'radio' },
+  { id: 'commsGood', fn: commsChirp, opts: { kind: 'good', seed: 33, len: 40 }, bus: 'radio' },
+  { id: 'commsBad', fn: commsChirp, opts: { kind: 'bad', seed: 44, len: 40 }, bus: 'radio' },
+  { id: 'thunderClose', fn: thunder, opts: { distance: 250 }, bus: 'sfx' },
+  { id: 'thunderMid', fn: thunder, opts: { distance: 900 }, bus: 'sfx' },
+  { id: 'thunderFar', fn: thunder, opts: { distance: 2400 }, bus: 'sfx' },
+  { id: 'lightningTick', fn: lightningTick, opts: {}, bus: 'static' },
+  { id: 'lockOn', fn: lockOn, opts: {}, bus: 'alarm' },
+  { id: 'ramDeflect', fn: ramDeflect, opts: {}, bus: 'sfx' },
+  { id: 'enemyEscaped', fn: enemyEscaped, opts: {}, bus: 'sting' },
+  { id: 'powerDown', fn: powerDown, opts: {}, bus: 'sfx' },
+  { id: 'rechargeDone', fn: rechargeDone, opts: {}, bus: 'sfx' },
 ];
 export const SOUND_BY_ID = Object.fromEntries(SOUNDS.map(s => [s.id, s]));

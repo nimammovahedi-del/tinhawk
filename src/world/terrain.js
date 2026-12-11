@@ -10,7 +10,7 @@ export const GRID_V = GRID_N + 1;                          // vertices per side
 
 // ---------------------------------------------------------------- designed features
 /** Water surface height. The river ("the Cut") and Lake Marrow sit in a trench below the valley floor. */
-export const WATER_LEVEL = -7;
+export const WATER_LEVEL = -11;
 
 function catmull(ctrl, step = 12) {
   const out = [], n = ctrl.length;
@@ -49,7 +49,7 @@ export const RIVER = catmull([[170, -1400], [150, -1180], [178, -960], [112, -76
 export const RIVER_HALF = 31;                                  // half-width of the water at the centre of a reach
 export const LAKE = { x: 215, z: 795, rx: 165, rz: 92 };       // Lake Marrow, a rough ellipse
 /** The gorge ("Kestrel Gap") through the north-east massif: floor centreline, valley mouth first. */
-export const GORGE = catmull([[470, -400], [560, -520], [612, -660], [722, -762], [800, -880], [902, -992], [1010, -1100], [1150, -1240]]);
+export const GORGE = catmull([[470, -400], [560, -520], [612, -660], [722, -762], [800, -880], [902, -992], [1010, -1100], [1150, -1240], [1300, -1400], [1460, -1570]]);
 export const GORGE_HALF = 30;                                  // half-width of the flat floor
 /** Flat hilltop for the forward launch site on the west shoulder of the gorge. */
 export const POST = { x: 440, z: -640, y: 72, r: 30 };
@@ -67,7 +67,7 @@ export function lakeField(x, z) {
   return Math.hypot((x - LAKE.x) / (LAKE.rx * wob), (z - LAKE.z) / (LAKE.rz * wob));
 }
 /** Gorge floor height at distance s along it: it climbs gently from the valley to the pass. */
-export function gorgeFloorAt(s) { return 5 + 42 * clamp(s / 900, 0, 1.4); }
+export function gorgeFloorAt(s) { return 5 + 42 * clamp(s / 900, 0, 1.25) + 30 * clamp((s - 1125) / 900, 0, 1); }
 
 function rawHeight(x, z) {
   const { village, plant, relay } = LAYOUT.sites;
@@ -95,7 +95,7 @@ function rawHeight(x, z) {
     if (gd < 130) {
       const floor = gorgeFloorAt(gs), w = Math.max(0, gd - GORGE_HALF) / 62;
       const wall = floor + 175 * Math.pow(w, 1.55) + (gd > GORGE_HALF ? 3 * fbm(x * 0.03, z * 0.03 + 8, 2) : 0);
-      const fade = 1 - smoothstep(1500, 1750, r);                 // the cut closes beyond the playable area
+      const fade = 1 - smoothstep(1900, 2150, r);                 // the pass runs on into the mountains, out of sight
       h = h + (Math.min(h, wall) - h) * fade * smoothstep(-40, 60, gs);
     }
   }
@@ -107,7 +107,7 @@ function rawHeight(x, z) {
   const rv = polyDist(RIVER, x, z, _r), rd = rv.d, rs = rv.s;
   const reach = 1 - smoothstep(1130, 1330, r);                    // the river rises out of a dry ravine at the rim
   if (reach > 0 && rd < 190) {
-    const hw = riverHalfAt(rs), bank = 36 + 0.55 * Math.max(0, h);
+    const hw = riverHalfAt(rs), bank = 24 + 0.6 * Math.max(0, h);      // steep banks: a real corridor to fly in
     const bed = WATER_LEVEL - 3.4 + 3.0 * smoothstep(hw * 0.3, hw, rd);      // deepest in the middle, shallow at the edge
     const cut = bed + (h - bed) * smoothstep(hw, hw + bank, rd);
     h = h + (Math.min(h, cut) - h) * reach;

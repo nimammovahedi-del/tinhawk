@@ -28,6 +28,29 @@ export function createSky(game, theme) {
   const hemi = new THREE.HemisphereLight(cur.hemiSky, cur.hemiGround, cur.hemiI);
   const sun = new THREE.DirectionalLight(cur.dir, cur.dirI);
   group.add(hemi, sun, sun.target);
+  // Real-time shadows: one shadow map that follows the camera (themes with `shadows`, setting on).
+  const SH = { on: !!(theme.shadows && game.renderer && game.settings?.shadows !== false), R: 190, size: game.settings?.quality === 'low' ? 1024 : 2048 };
+  const sRight = new THREE.Vector3(), sUp = new THREE.Vector3(), sDir = new THREE.Vector3(), sFocus = new THREE.Vector3(), sFwd = new THREE.Vector3();
+  if (SH.on) {
+    sun.castShadow = true;
+    const s = sun.shadow;
+    s.mapSize.set(SH.size, SH.size);
+    s.camera.left = -SH.R; s.camera.right = SH.R; s.camera.top = SH.R; s.camera.bottom = -SH.R; s.camera.near = 20; s.camera.far = 1500;
+    s.bias = -0.0005; s.normalBias = 0.7;
+    s.camera.updateProjectionMatrix();
+  }
+  /** Keep the shadow box around what the camera sees, snapped to whole texels so shadows do not swim. */
+  function followShadow() {
+    const cam = game.camera; if (!cam) return;
+    sDir.copy(cur.sunDir); if (sDir.y < 0.24) { sDir.y = 0.24; } sDir.normalize();      // no endless shadows at a low sun
+    cam.getWorldDirection(sFwd); sFwd.y = 0; if (sFwd.lengthSq() > 1e-6) sFwd.normalize();
+    sFocus.copy(cam.position).addScaledVector(sFwd, SH.R * 0.55);
+    sRight.set(sDir.z, 0, -sDir.x).normalize(); sUp.crossVectors(sDir, sRight).normalize();
+    const texel = (2 * SH.R) / SH.size, a = Math.round(sFocus.dot(sRight) / texel) * texel, b = Math.round(sFocus.dot(sUp) / texel) * texel, c = sFocus.dot(sDir);
+    sFocus.set(0, 0, 0).addScaledVector(sRight, a).addScaledVector(sUp, b).addScaledVector(sDir, c);
+    sun.target.position.copy(sFocus); sun.position.copy(sFocus).addScaledVector(sDir, 700);
+    sun.target.updateMatrixWorld();
+  }
 
   const uniforms = {
     top: { value: cur.top }, mid: { value: cur.mid }, hor: { value: cur.hor }, bot: { value: cur.bot },
@@ -121,6 +144,7 @@ export function createSky(game, theme) {
     // follow the camera so the dome never clips
     if (game.camera) { dome.position.copy(game.camera.position); stars.position.copy(game.camera.position); }
     uniforms.time.value = time;
+    if (SH.on) followShadow();
     // lightning flash: brief extra sky and ambient light
     if (flashV > 0.001 || uniforms.flash.value > 0) { flashV = Math.max(0, flashV - dt * 5.5); uniforms.flash.value = flashV; hemi.intensity = cur.hemiI + flashV * 3.2; }
     // clouds drift

@@ -2,6 +2,10 @@
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
 <script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
 </head><body><script type="module">
+// World sandbox. Query:
+//   theme=A|B|C|D  mood=<id>  view=<name> or cam=x,y,z&look=x,y,z  fov=75
+//   enemies=1  wreck=1 (destroy every third target)  bridge=0|1|2 (damage the bridge spans: 1 smoking, 2 destroyed)
+//   actors=1 (spawn a demo convoy, gates, beacons, searchlights)  t=<seconds to simulate before the shot>
 import * as THREE from 'three';
 import { createEvents } from '../src/core/events.js';
 import { createWorld } from '../src/world/world.js';
@@ -15,11 +19,35 @@ if (q.get('mood')) world.setMood(q.get('mood'), 0);
 const views = {
   village: [[-330, 70, 330], [-240, 10, 110]], plant: [[120, 80, 60], [290, 40, -170]], relay: [[150, 95, 300], [40, 80, 400]],
   wide: [[-700, 420, 900], [60, 0, 0]], top: [[0, 2400, 1], [0, 0, 0]], pad: [[-130, 14, 55], [-108, 3, 28]], fpv: [[-60, 60, 330], [200, 30, -120]],
+  river: [[-40, 60, 240], [30, -6, -120]], bridge: [[-60, 4, 30], [20, 0, -50]], under: [[22, -3, 40], [18, -3, -140]], trench: [[30, -2, -330], [16, -3, -40]],
+  lake: [[420, 40, 900], [200, -7, 760]], gorge: [[430, 40, -330], [600, 40, -600]], gorgein: [[600, 30, -540], [740, 50, -790]],
+  post: [[360, 110, -560], [440, 72, -640]], farm: [[-560, 40, -90], [-660, 0, -150]], lakeside: [[440, 30, 540], [510, 0, 610]],
+  plantgate: [[160, 40, 40], [240, 0, -60]], massif: [[200, 300, 100], [700, 50, -700]],
 };
-const v = views[q.get('view') || 'wide']; camera.position.set(...v[0]); camera.lookAt(...v[1]);
+const P = k => q.get(k) && q.get(k).split(',').map(Number);
+const v = P('cam') ? [P('cam'), P('look') || [0, 0, 0]] : views[q.get('view') || 'wide'];
+camera.position.set(...v[0]); camera.lookAt(...v[1]);
 if (q.get('enemies')) ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrierPod', 'carrier'].forEach((t, i) => { const m = createEnemyMesh(t); const d = new THREE.Vector3(); camera.getWorldDirection(d); m.position.copy(camera.position).addScaledVector(d, t === 'carrier' ? 90 : 22).add(new THREE.Vector3((i - 3) * 7, t === 'carrier' ? 20 : -2, 0)); m.lookAt(camera.position); scene.add(m); });
 if (q.get('wreck')) { world.targets.filter((t, i) => i % 3 === 0).forEach(t => { t.hp = 0; t.alive = false; }); world.props.sync(); }
-window.__game = game; let n = 0;
-function frame(t) { world.update(1 / 60, t / 1000); renderer.render(scene, camera); if (++n === 5) { window.__info = renderer.info.render; window.__ready = true; } requestAnimationFrame(frame); }
+if (q.get('bridge')) {
+  const lvl = Number(q.get('bridge'));
+  world.extraTargets.forEach((t, i) => {
+    if (lvl >= 2 && i !== 1) return;   // level 2: centre span destroyed, the others smoking
+    t.hp = lvl >= 1 ? t.maxHp * 0.3 : t.maxHp; game.events.emit('target:damaged', { target: t, amount: 1, pos: t.pos });
+  });
+  if (lvl >= 2) { const t = world.extraTargets[1]; t.hp = 0; t.alive = false; game.events.emit('target:destroyed', { target: t, pos: t.pos }); }
+}
+if (q.get('actors')) {
+  const A = world.actors, r = world.routes;
+  if (r?.convoy) { const n = r.convoy.length; for (let k = 0; k < 3; k++) { const a = A.spawn(k === 1 ? 'tanker' : 'truck', { path: r.convoy, speed: 9, at: 0.42 - k * 0.012 }); } A.spawn('radarVan', { pos: new THREE.Vector3(-420, 0, -60), yaw: 0.6 }); }
+  if (r?.river) [0.2, 0.32, 0.44].forEach(s => { const i = Math.floor(s * r.river.length); A.spawn('gate', { pos: r.river[i].clone().setY(-1), yaw: 0, radius: 9 }); });
+  A.spawn('gate', { pos: new THREE.Vector3(-30, 14, 20), radius: 8, yaw: 1.2 });
+  if (world.landmarks?.gorgeMouth) A.spawn('beacon', { pos: world.landmarks.gorgeMouth.pos.clone() });
+  A.spawn('searchlight', { pos: new THREE.Vector3(200, 0, -90) });
+}
+window.__game = game; window.__world = world; let n = 0, simT = 0;
+const pre = Number(q.get('t') || 0);
+for (let i = 0; i < pre * 30; i++) { simT += 1 / 30; world.update(1 / 30, simT); }
+function frame(t) { world.update(1 / 60, simT + t / 1000); renderer.render(scene, camera); if (++n === 5) { window.__info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; window.__ready = true; } requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 </script></body></html>

@@ -1,9 +1,13 @@
-// Wave director: authored waves 1..10, then endless looping with scaling counts.
+// Wave director (Long Watch / endless mode): authored waves 1..10, then endless looping with scaling counts.
+// The campaign's enemy types join from wave 6 on (heavy raiders, hunters that go for the pilot, jammers),
+// and every loop adds a hunter pair and a heavy so late loops keep changing. Missing types fall back
+// to stand-ins (see missions/spawn.js) so the mode runs while the enemy module is mid-update.
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
 import { mulberry32 } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
+import { safeSpawn } from '../missions/spawn.js';
 
 const T = registerTuning('waves', {
   firstCountdown: 5,      // s before wave 1
@@ -23,7 +27,8 @@ const T = registerTuning('waves', {
   minJitter: { min: 0, max: 30, step: 1 },
 });
 
-// Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees), interval? (s between members) }
+// Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees), interval? (s between members),
+//          skill? (0..1, passed to the enemy) }
 export const WAVES = [
   { name: 'First Contact', groups: [
     { type: 'scout', count: 3, delay: 0, spread: 40, sector: 'N' },
@@ -50,14 +55,17 @@ export const WAVES = [
     { type: 'scout', count: 4, delay: 0, spread: 50, sector: 'N' },
     { type: 'kamikaze', count: 3, delay: 5, spread: 60, sector: 'S' },
     { type: 'splitter', count: 1, delay: 10, spread: 0, sector: 'E' },
+    { type: 'heavy', count: 1, delay: 18, spread: 0, sector: 'NW', skill: 0.4 },
   ] },
   { name: 'Bomb Run', groups: [
     { type: 'bomber', count: 2, delay: 0, spread: 80, sector: 'E', interval: 4 },
     { type: 'scout', count: 4, delay: 4, spread: 50, sector: 'W' },
+    { type: 'hunter', count: 1, delay: 9, spread: 0, sector: 'SE', skill: 0.45 },
     { type: 'swarmlet', count: 8, delay: 12, spread: 60, sector: 'NW' },
   ] },
   { name: 'Dive Bombers', groups: [
     { type: 'kamikaze', count: 5, delay: 0, spread: 80, sector: 'N' },
+    { type: 'jammer', count: 1, delay: 2, spread: 0, sector: 'E', skill: 0.5 },
     { type: 'splitter', count: 2, delay: 6, spread: 60, sector: 'S' },
     { type: 'bomber', count: 1, delay: 12, spread: 0, sector: 'SW' },
   ] },
@@ -66,6 +74,8 @@ export const WAVES = [
     { type: 'kamikaze', count: 4, delay: 6, spread: 70, sector: 'SW' },
     { type: 'bomber', count: 2, delay: 10, spread: 80, sector: 'E', interval: 3 },
     { type: 'splitter', count: 2, delay: 16, spread: 60, sector: 'W' },
+    { type: 'heavy', count: 2, delay: 20, spread: 70, sector: 'N', interval: 5, skill: 0.5 },
+    { type: 'hunter', count: 2, delay: 26, spread: 40, sector: 'SE', skill: 0.55 },
     { type: 'swarmlet', count: 8, delay: 22, spread: 60, sector: 'S' },
   ] },
   { name: 'Carrier Prime', groups: [
@@ -73,8 +83,15 @@ export const WAVES = [
     { type: 'scout', count: 6, delay: 4, spread: 60, sector: 'NW' },
     { type: 'bomber', count: 2, delay: 12, spread: 80, sector: 'E', interval: 3 },
     { type: 'kamikaze', count: 4, delay: 24, spread: 80, sector: 'N' },
+    { type: 'jammer', count: 1, delay: 8, spread: 0, sector: 'SW', skill: 0.6 },
     { type: 'swarmlet', count: 8, delay: 34, spread: 60, sector: 'S' },
   ] },
+];
+
+/** Groups every loop past wave 10 adds on top of the authored wave (count grows with the loop). */
+const LOOP_EXTRAS = [
+  { type: 'hunter', count: 2, delay: 10, spread: 40, sector: 'any', interval: 3 },
+  { type: 'heavy', count: 1, delay: 16, spread: 0, sector: 'any' },
 ];
 
 const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
@@ -87,8 +104,9 @@ export function waveDef(n, scaleBy = T.loopScale) {
   const scale = 1 + scaleBy * loop;
   const groups = base.groups.map(g => {
     let count = g.type === 'carrier' ? 1 + Math.floor(loop / 2) : Math.ceil(g.count * scale);
-    return { ...g, count, delay: loop > 0 ? g.delay * Math.max(0.5, 1 - 0.08 * loop) : g.delay };
+    return { ...g, count, delay: loop > 0 ? g.delay * Math.max(0.5, 1 - 0.08 * loop) : g.delay, skill: g.skill != null ? Math.min(1, g.skill + 0.1 * loop) : undefined };
   });
+  if (loop > 0) for (const g of LOOP_EXTRAS) groups.push({ ...g, count: g.count + Math.floor((loop - 1) / 2), skill: Math.min(1, 0.45 + 0.1 * loop) });
   return {
     index: n,
     name: loop > 0 ? `${base.name} +${loop}` : base.name,
@@ -127,7 +145,7 @@ export function createWaves(game) {
       for (let k = 0; k < g.count; k++) {
         const a = rng() * Math.PI * 2;
         const r = Math.sqrt(rng()) * Math.max(g.spread || 0, g.count > 1 ? T.minJitter : 0);
-        list.push({ t: g.delay + k * (g.interval || 0), type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng() });
+        list.push({ t: g.delay + k * (g.interval || 0), type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng(), skill: g.skill });
       }
     }
     list.sort((a, b) => a.t - b.t);
@@ -164,7 +182,7 @@ export function createWaves(game) {
     if (!game.enemies) return;
     while (pending.length && pending[0].t <= waveTime) {
       const p = pending.shift();
-      game.enemies.spawn(p.type, spawnPos(p), {});
+      safeSpawn(game, p.type, spawnPos(p), p.skill != null ? { skill: p.skill, tag: 'wave' } : {});
       lastSpawnAt = waveTime;
     }
   }

@@ -1,6 +1,11 @@
 // In-game HUD: one full-window 2D canvas drawn from live `game` state.
 // Contract: docs/ARCHITECTURE.md. All colours / fonts / weights come from game.theme.hud.
-// No three.js import: projection is done with the camera's matrices directly (zero allocation).
+// Projection is done with the camera's matrices directly (zero allocation). three is only imported for
+// one scratch vector handed to world.windAt.
+// Campaign additions (docs/CAMPAIGN.md "UI"): pre-flight / landed panels, mission block (objectives, timer,
+// radio), mission markers on screen and on the scope, dynamic site bars, airframes, g, wind, flight mode,
+// skill pops, hunter lock, jamming, armour deflect. Everything reads game.* lazily and tolerates missing data.
+import { Vector3 } from 'three';
 import { LAYOUT } from '../world/layout.js';
 import { TUNING } from '../config.js';
 
@@ -18,13 +23,26 @@ const TYPES = {
   swarmlet: { name: 'SWARM', danger: 0.45, radar: 1.8 },
   carrier: { name: 'CARRIER', danger: 1.8, radar: 8 },
   carrierPod: { name: 'POD', danger: 0.8, radar: 3 },
+  jammer: { name: 'JAMMER', danger: 1.2, radar: 3.4 },
+  hunter: { name: 'HUNTER', danger: 1.7, radar: 3.4 },
+  courier: { name: 'COURIER', danger: 1.5, radar: 3.2 },
+  heavy: { name: 'HEAVY', danger: 1.5, radar: 4.4 },
 };
 const SITE_IDS = ['village', 'plant', 'relay'];
-const SITE_SHORT = { village: 'VILLAGE', plant: 'PLANT', relay: 'RELAY' };
+const SITE_SHORT = { village: 'VILLAGE', plant: 'PLANT', relay: 'RELAY', bridge: 'BRIDGE', convoy: 'CONVOY' };
 const CAUSES = {
   ram: 'Wrecked in a collision', terrain: 'Crashed into terrain', building: 'Crashed into a structure',
   blast: 'Caught in a bomb blast', battery: 'Battery depleted', signal: 'Control signal lost', self: 'Self-destructed',
+  water: 'Went into the water', obstacle: 'Hit an obstacle', hunter: 'Taken down by a hunter', landing: 'Hard landing',
 };
+const COMMS = 4;          // radio lines kept
+const SKILLS = 4;         // skill pops visible at once
+const MAX_SITES = 6;
+const MAX_MARKERS = 24;
+const OBJ_CH = 28;        // objective wrap width (characters)
+const COM_CH = 50;        // radio wrap width (characters)
+const _wind = new Vector3();
+const NEW_BLIP = { jammer: 1, hunter: 1, courier: 1, heavy: 1 };
 
 const CAP = 384;          // max enemies processed per frame
 const LABELS = 12;        // max labelled brackets
@@ -49,7 +67,7 @@ const OSD_EMPTY = 'rgba(255,255,255,.2)';
 const OSD_PACK_MAH = 1300;          // fictional pack size for the consumed-capacity counter
 const OSD_CELL_FULL = 4.2, OSD_CELL_EMPTY = 3.3;
 const OSD_CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-const OSD_SITE = { village: 'VLG', plant: 'PWR', relay: 'RLY' };
+const OSD_SITE = { village: 'VLG', plant: 'PWR', relay: 'RLY', bridge: 'BRG', convoy: 'CVY' };
 const RAD2DEG = 57.29578, DEG2RAD = 0.0174533;
 const pad2 = n => (n < 10 ? '0' : '') + n;
 const mmss = t => { t = Math.max(0, Math.floor(t)); return pad2(Math.floor(t / 60)) + ':' + pad2(t % 60); };
@@ -69,6 +87,11 @@ export function createHud(game) {
     for (const k in FALLBACK) H[k] = t[k] !== undefined ? t[k] : FALLBACK[k];
     if (H.outline === undefined) H.outline = null;
     H.good = t.good || H.col;
+    // derived roles shared by the campaign elements of both draw paths
+    H.hot = H.osd ? OSD_HOT : H.enemy;      // threats, failures
+    H.hi = H.osd ? H.col : H.accent;        // emphasis
+    H.wrn = H.osd ? OSD_HOT : H.warn;       // cautions
+    H.dim = H.osd ? OSD_DIM : 'rgba(255,255,255,.66)';
   }
 
   // ---- layout state ----
@@ -94,6 +117,22 @@ export function createHud(game) {
   const warns = [];
   for (let i = 0; i < 10; i++) warns.push({ text: '', sub: '', color: '', blink: false });
   let nWarns = 0;
+  // ---- campaign HUD state (all preallocated) ----
+  const comms = [];
+  for (let i = 0; i < COMMS; i++) comms.push({ from: '', text: '', l1: '', l2: '', kind: 'info', t: -99, src: null, len: 0 });
+  let commsHead = 0, commsN = 0, lastSeenComm = null;
+  const skillPops = [];
+  for (let i = 0; i < SKILLS; i++) skillPops.push({ label: '', pts: '', age: 99 });
+  let skillHead = 0, lastSkillLabel = '', lastSkillClock = -1;
+  const hunters = [null, null, null, null, null, null];
+  const deflect = { age: 99, need: 0, speed: 0 };
+  let armFailT = -99, armFailReason = '';
+  let rechargeT = -99, landT = -99, landQ = 1, armedT = -99, modeT = -99;
+  const objHl = new Map();               // objective id -> clock when its state changed
+  const siteList = []; let nSites = 0;   // site ids shown this frame
+  const wrapCache = new Map(), upCache = new Map(), shortCache = new Map();
+  // mission snapshot for this frame
+  let misDef = null, misOn = false;
   // enemy scratch
   const eSX = new Float32Array(CAP), eSY = new Float32Array(CAP), eDist = new Float32Array(CAP);
   const eState = new Uint8Array(CAP); // 0 skip, 1 on-screen, 2 off-screen
@@ -129,20 +168,126 @@ export function createHud(game) {
   });
   on('score:add', e => {
     if (!e) return;
+    // skill bonuses get their own pop; skip the duplicate score popup the score module raises for them
+    if (e.label && e.label === lastSkillLabel && lastSkillClock === clock) return;
     const p = popups[popupHead]; popupHead = (popupHead + 1) % POPUPS;
     if (e.pos) { p.x = e.pos.x; p.y = e.pos.y; p.z = e.pos.z; p.has = true; } else p.has = false;
     p.text = '+' + e.points; p.sub = e.label || ''; p.combo = e.combo || 1; p.age = 0;
   });
   on('site:critical', e => {
     const s = e && e.site; const nm = siteName(s);
-    toast(nm + ' CRITICAL', 'bad');
+    if (!H.osd) toast(nm + ' CRITICAL', 'bad'); // the OSD shows it as its single warning line instead
   });
   on('ui:toast', e => { if (e) toast(e.text, e.kind); });
   on('game:start', () => {
     for (const p of popups) p.age = 99;
     for (const t of toasts) t.age = 99;
     banner.t = banner.dur = 0; redFlash = whiteFlash = 0; lastCause = '';
+    for (const s of skillPops) s.age = 99;
+    for (const c of comms) { c.t = -99; c.src = null; }
+    commsN = 0; lastSeenComm = null;
+    for (let i = 0; i < hunters.length; i++) hunters[i] = null;
+    deflect.age = 99; rechargeT = landT = armedT = modeT = -99; objHl.clear();
+    flyTime = 0; mah = 0; lastBat = -1;
   });
+  // ---- campaign events ----
+  on('player:takeoff', () => { lastCause = ''; flyTime = 0; mah = 0; lastBat = -1; });
+  on('player:armed', () => { armedT = clock; });
+  on('player:armfail', e => { armFailT = clock; armFailReason = (e && e.reason) || 'throttle'; });
+  on('player:recharge', () => { rechargeT = clock; });
+  on('player:landed', e => { landT = clock; landQ = e && e.quality != null ? e.quality : 1; });
+  on('player:mode', e => { modeT = clock; if (e && e.mode) toast('MODE ' + (e.mode === 'acro' ? 'ACRO' : 'ANGLE'), 'info'); });
+  on('mission:comms', e => pushComm(e));
+  on('mission:phase', e => {
+    const p = e && e.phase; if (!p || p.id === 'prelaunch' || !p.name) return;
+    const d = game.mission && game.mission.def;
+    setBanner(String(p.name).toUpperCase(), d && d.name ? String(d.name).toUpperCase() : '', 2.8, false);
+  });
+  on('mission:objective', e => {
+    const o = e && e.objective; if (!o) return;
+    objHl.set(o.id, clock);
+    if (o.state === 'done') toast((o.kind === 'bonus' ? 'BONUS DONE: ' : 'OBJECTIVE DONE: ') + (o.text || ''), 'good');
+    else if (o.state === 'failed') toast('OBJECTIVE FAILED: ' + (o.text || ''), 'bad');
+    else if (o.state === 'active' && o.kind === 'bonus') toast('NEW BONUS: ' + (o.text || ''), 'info');
+  });
+  on('skill:bonus', e => {
+    if (!e) return;
+    const s = skillPops[skillHead]; skillHead = (skillHead + 1) % SKILLS;
+    s.label = upper(e.label || e.kind || 'BONUS'); s.pts = e.points ? '+' + e.points : ''; s.age = 0;
+    lastSkillLabel = e.label || ''; lastSkillClock = clock;
+    // the score module may have raised its popup for this bonus first: hide it
+    for (let i = 0; i < POPUPS; i++) { const p = popups[i]; if (p.age === 0 && p.sub === e.label) p.age = 99; }
+  });
+  on('enemy:lockon', e => {
+    const en = e && e.enemy; if (!en) return;
+    let free = -1;
+    for (let i = 0; i < hunters.length; i++) { if (hunters[i] === en) return; if (free < 0 && !hunters[i]) free = i; }
+    if (free >= 0) hunters[free] = en;
+  });
+  const dropHunter = e => { const en = e && e.enemy; if (!en) return; for (let i = 0; i < hunters.length; i++) if (hunters[i] === en) hunters[i] = null; };
+  on('enemy:lockoff', dropHunter);
+  on('enemy:killed', dropHunter);
+  on('enemy:escaped', e => { dropHunter(e); toast('RUNNER ESCAPED', 'bad'); });
+  on('ram:deflect', e => {
+    deflect.age = 0; deflect.speed = e && e.speed != null ? e.speed : 0;
+    deflect.need = e && e.need != null ? e.need : (e && e.enemy && e.enemy.def && e.enemy.def.armorSpeed) || 0;
+  });
+
+  function pushComm(c) {
+    if (!c || !c.text) return;
+    if (commsN) {
+      const l = comms[(commsHead - 1 + COMMS) % COMMS];
+      if (l.src === c || (l.raw === c.text && clock - l.t < 2)) return;
+    }
+    const s = comms[commsHead]; commsHead = (commsHead + 1) % COMMS; if (commsN < COMMS) commsN++;
+    s.src = c; s.raw = c.text; s.kind = c.kind || 'info'; s.t = clock;
+    s.from = String(c.from || 'CTRL').toUpperCase();
+    const body = s.from + ': ' + String(c.text);
+    const lines = wrapText(body, COM_CH, 2);
+    s.l1 = lines[0] || ''; s.l2 = lines[1] || ''; s.len = s.l1.length + s.l2.length;
+  }
+  /** Word wrap into at most `max` lines of `w` characters (cached, OSD text upper-cased). */
+  function wrapText(str, w, max) {
+    const key = (H.osd ? 'U' : 'l') + w + '|' + str;
+    let r = wrapCache.get(key);
+    if (r) return r;
+    if (wrapCache.size > 160) wrapCache.clear();
+    const s = H.osd ? String(str).toUpperCase() : String(str);
+    r = [];
+    let line = '';
+    const words = s.split(/\s+/);
+    for (let i = 0; i < words.length; i++) {
+      const wd = words[i]; if (!wd) continue;
+      if (!line) line = wd;
+      else if (line.length + 1 + wd.length <= w) line += ' ' + wd;
+      else { r.push(line); line = wd; if (r.length === max) break; }
+    }
+    if (r.length < max && line) r.push(line);
+    else if (r.length === max && line && r[max - 1] !== line) r[max - 1] = r[max - 1].length > w - 2 ? r[max - 1].slice(0, w - 2) + '..' : r[max - 1] + '..';
+    wrapCache.set(key, r);
+    return r;
+  }
+  function upper(s) {
+    s = String(s == null ? '' : s);
+    let r = upCache.get(s);
+    if (r === undefined) { if (upCache.size > 200) upCache.clear(); r = s.toUpperCase(); upCache.set(s, r); }
+    return r;
+  }
+  function siteShort(id) {
+    let r = shortCache.get(id);
+    if (r === undefined) { r = OSD_SITE[id] || String(id).slice(0, 3).toUpperCase(); shortCache.set(id, r); }
+    return r;
+  }
+  const measureCache = new Map();
+  /** Cached text width at px in the current HUD font (OSD fonts are monospace: estimated). */
+  function measure(str, px) {
+    if (H.osd) return str.length * px * 0.56;
+    const key = lastFontKey + px + '|' + str;
+    let w = measureCache.get(key);
+    if (w === undefined) { if (measureCache.size > 300) measureCache.clear(); font(px); w = ctx.measureText(str).width; measureCache.set(key, w); }
+    return w;
+  }
+  function siteLong(id) { return SITE_SHORT[id] || upper(id); }
 
   function siteName(id) {
     const s = layoutSites()[id];
@@ -190,6 +335,9 @@ export function createHud(game) {
     else if (H.osd) { ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 0; ctx.shadowOffsetX = ctx.shadowOffsetY = 1.5 * u; }
     else { ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 3 * u; ctx.shadowOffsetX = ctx.shadowOffsetY = 0; }
   }
+  let layerA = 1;  // alpha multiplier for the secondary (game) layer in the OSD look
+  function ga(a) { ctx.globalAlpha = a * layerA; }
+  function layer(a) { layerA = a; ctx.globalAlpha = a; }
   function plain() { ctx.shadowBlur = 0; ctx.shadowOffsetX = ctx.shadowOffsetY = 0; }
   const lwu = () => H.lw * (0.6 + 0.4 * u);
 
@@ -248,6 +396,12 @@ export function createHud(game) {
     if (banner.dur > 0) { banner.t += dt; if (banner.t >= banner.dur) banner.dur = 0; }
     for (let i = 0; i < POPUPS; i++) popups[i].age += dt;
     for (let i = 0; i < TOASTS; i++) toasts[i].age += dt;
+    for (let i = 0; i < SKILLS; i++) skillPops[i].age += dt;
+    deflect.age += dt;
+    for (let i = 0; i < hunters.length; i++) { const h = hunters[i]; if (h && (h.alive === false || h.hp <= 0)) hunters[i] = null; }
+    // radio: pick up lines the director stored without an event
+    const mc = game.mission && game.mission.comms;
+    if (mc && mc.length) { const l = mc[mc.length - 1]; if (l !== lastSeenComm) { lastSeenComm = l; pushComm(l); } }
 
     const pl = game.player;
     // OSD flight timer, consumed capacity, link readouts
@@ -269,7 +423,7 @@ export function createHud(game) {
     // terrain proximity / bounds
     pullUp = false; outOfBounds = false; altitude = 0;
     if (pl && pl.pos && game.world && game.world.heightAt && (pl.state === 'flying' || pl.state === 'launching')) {
-      const hAt = game.world.heightAt, p = pl.pos, v = pl.vel;
+      const hAt = game.world.surfaceAt || game.world.heightAt, p = pl.pos, v = pl.vel;
       const ground = hAt(p.x, p.z);
       altitude = p.y - ground;
       const spd = v ? Math.hypot(v.x, v.y, v.z) : 0;
@@ -320,26 +474,307 @@ export function createHud(game) {
     const pl = game.player;
     const pstate = pl ? pl.state : 'flying';
     const piloting = !pl || pstate === 'flying' || pstate === 'launching';
+    const ground = !!pl && (pstate === 'ready' || pstate === 'landed' || pstate === 'flipped');
+    const live = piloting || ground;
     const sys = game.systems || {};
+    readMission();
+    collectSites(sys);
 
-    if (whiteFlash > 0.01) { ctx.globalAlpha = whiteFlash; ctx.fillStyle = flashWhite; ctx.fillRect(0, 0, W, Hh); ctx.globalAlpha = 1; }
-    if (redFlash > 0.01) { ctx.globalAlpha = Math.min(1, redFlash); ctx.fillStyle = flashRed; ctx.fillRect(0, 0, W, Hh); ctx.globalAlpha = 1; }
+    if (whiteFlash > 0.01) { ga(whiteFlash); ctx.fillStyle = flashWhite; ctx.fillRect(0, 0, W, Hh); ga(1); }
+    if (redFlash > 0.01) { ga(Math.min(1, redFlash)); ctx.fillStyle = flashRed; ctx.fillRect(0, 0, W, Hh); ga(1); }
 
-    if (H.osd) { drawOSD(pl, pstate, piloting, sys); ctx.restore(); return; }
+    if (H.osd) { drawOSD(pl, pstate, piloting, sys, ground); ctx.restore(); return; }
 
-    if (piloting && M) {
+    if (live && M) {
       drawEnemies();
-      drawFlightPath();
+      drawMarkers();
+      if (piloting) drawFlightPath();
     }
-    if (piloting) drawReticle();
+    if (live) drawReticle();
     drawScoreBlock(sys);
+    drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u);
     drawTopCentre(sys);
-    if (piloting) drawGauges(pl);
+    if (live) drawGauges(pl, pstate);
     drawRadar(pl, sys);
-    if (pstate !== 'selecting') { drawPopups(); buildWarnings(pl, sys); drawWarnings(); drawBanner(sys); }
+    drawComms(cx, Hh - 34 * u, true);
+    if (pstate !== 'selecting') { drawPopups(); drawSkillPops(); buildWarnings(pl, sys); drawWarnings(); drawBanner(sys); drawDeflect(); }
     if (pl && pstate === 'selecting') drawSelect(pl, sys);
     else if (pl && pstate === 'launching') drawLaunching();
+    else if (ground) drawGroundPanel(pl, pstate);
     ctx.restore();
+  }
+
+  // ================================================================ shared campaign elements (both styles)
+  function readMission() {
+    const m = game.mission;
+    misDef = (m && m.def) || null;
+    misOn = !!misDef && misDef.id !== 'endless' && game.mode !== 'endless';
+  }
+  const isBaseSite = id => id === 'village' || id === 'plant' || id === 'relay';
+  /** Sites shown this frame: the mission's own sites first, then extra (non-base) sites that appeared. */
+  function collectSites(sys) {
+    nSites = 0;
+    const ds = sys.defense && sys.defense.sites; if (!ds) return;
+    const want = misDef && misDef.sites && misDef.sites.length ? misDef.sites : null;
+    if (want) {
+      for (let i = 0; i < want.length && nSites < MAX_SITES; i++) if (ds[want[i]]) siteList[nSites++] = want[i];
+      for (const id in ds) {
+        if (nSites >= MAX_SITES) break;
+        if (isBaseSite(id) || want.indexOf(id) >= 0) continue;
+        siteList[nSites++] = id;
+      }
+    } else for (const id in ds) { if (nSites < MAX_SITES) siteList[nSites++] = id; }
+  }
+  /** Can this site lose the run (gets the fail tick)? */
+  function siteCritical(id) {
+    if (misOn && misDef.sites) return misDef.sites.indexOf(id) >= 0;
+    return id === 'village' || id === 'plant';
+  }
+  function siteFail(id) {
+    const f = misDef && (misDef.failAt || misDef.fail);
+    return f && typeof f[id] === 'number' ? f[id] : FAIL_FRACTION;
+  }
+  const tx = (str, x, y, c, align, px) => (H.osd ? ot(str, x, y, c, align, px) : text(str, x, y, c, align, px));
+  const segBar = (x, y, w, h, v, n, c, tick) => (H.osd ? oseg(x, y, w, h, v, n, c, tick) : bar(x, y, w, h, v, c, tick));
+  const line = (c, lw) => (H.osd ? ol(c, lw) : stk(c, lw));
+  const fill = c => (H.osd ? ofl(c) : fil(c));
+  function hunting(e) { for (let i = 0; i < hunters.length; i++) if (hunters[i] === e) return true; return false; }
+  function anyHunter() { for (let i = 0; i < hunters.length; i++) if (hunters[i]) return true; return false; }
+  const jamLevel = () => { const s = game.systems && game.systems.signal; return s && s.jammed > 0 ? clamp01(s.jammed) : 0; };
+
+  // ---- objectives: box = primary, diamond = bonus; filled + tick when done, X when failed
+  function drawObjectives(x, y0, px, lh) {
+    const m = game.mission, list = m && m.objectives;
+    if (!list || !list.length) return y0;
+    let y = y0, shown = 0;
+    const bs = px * 0.62;
+    for (let i = 0; i < list.length && shown < 8; i++) {
+      const o = list[i]; if (!o || o.state === 'hidden') continue;
+      shown++;
+      const done = o.state === 'done', failed = o.state === 'failed', bonus = o.kind === 'bonus';
+      const hlAt = objHl.get(o.id), hl = hlAt != null && clock - hlAt < 2.2;
+      const c = failed ? H.hot : done ? H.dim : H.col;
+      if (hl && !blinkOn(4)) ga(0.35);
+      // glyph
+      const gx = x + bs * 0.6, gy = y;
+      ctx.beginPath();
+      if (bonus) { ctx.moveTo(gx, gy - bs * 0.62); ctx.lineTo(gx + bs * 0.62, gy); ctx.lineTo(gx, gy + bs * 0.62); ctx.lineTo(gx - bs * 0.62, gy); ctx.closePath(); }
+      else ctx.rect(gx - bs / 2, gy - bs / 2, bs, bs);
+      if (done) fill(c); else line(c, Math.max(1.2, 1.4 * u));
+      if (done || failed) {
+        ctx.beginPath();
+        if (done) { ctx.moveTo(gx - bs * 0.3, gy); ctx.lineTo(gx - bs * 0.05, gy + bs * 0.28); ctx.lineTo(gx + bs * 0.38, gy - bs * 0.3); plain(); ctx.strokeStyle = H.osd ? '#000' : '#101418'; ctx.lineWidth = Math.max(1.4, 1.6 * u); ctx.stroke(); }
+        else { ctx.moveTo(gx - bs * 0.32, gy - bs * 0.32); ctx.lineTo(gx + bs * 0.32, gy + bs * 0.32); ctx.moveTo(gx + bs * 0.32, gy - bs * 0.32); ctx.lineTo(gx - bs * 0.32, gy + bs * 0.32); line(H.hot, Math.max(1.2, 1.4 * u)); }
+      }
+      const lines = wrapText(bonus ? 'Bonus: ' + (o.text || '') : (o.text || ''), OBJ_CH, 2);
+      const tx0 = x + bs * 1.6 + 6 * u;
+      for (let k = 0; k < lines.length; k++) {
+        const last = k === lines.length - 1;
+        tx(lines[k], tx0, y, c, 'left', px);
+        if (last && o.count && !done) tx(String(o.count), tx0 + measure(lines[k], px) + px * 0.6, y, H.hi, 'left', px);
+        y += lh;
+      }
+      if (o.progress != null && !done && !failed) {
+        segBar(tx0, y - lh * 0.45, 110 * u, 4 * u, o.progress, 10, H.col, null);
+        y += lh * 0.45;
+      }
+      ga(1);
+      y += lh * 0.25;
+    }
+    return y;
+  }
+
+  // ---- mission timer
+  function drawTimer(y, px) {
+    const t = game.mission && game.mission.timer; if (!t || t.seconds == null) return false;
+    const warn = t.warn === true || (typeof t.warn === 'number' && t.seconds <= t.warn);
+    const s = Math.max(0, t.seconds), str = (t.label ? upper(t.label) + ' ' : '') + mmss(Math.ceil(s));
+    if (warn && !blinkOn(2)) ga(0.45);
+    tx(H.osd ? str : str, cx, y, warn ? H.wrn : H.col, 'center', px);
+    ga(1);
+    return true;
+  }
+
+  // ---- radio: newest line typed out, the one before it dimmed
+  function drawComms(x, yb, centred) {
+    if (!commsN) return;
+    const sm = Math.round(fs * (H.osd ? 0.74 : 0.85)), lh = sm * 1.3, al = centred ? 'center' : 'left';
+    let y = yb, shown = 0;
+    for (let k = 0; k < commsN && shown < 2; k++) {
+      const c = comms[(commsHead - 1 - k + COMMS * 2) % COMMS];
+      const age = clock - c.t, life = 7 + c.len * 0.06;
+      if (age > life + (k === 0 ? 0 : 3)) break;
+      const fade = k === 0 ? 1 - smooth(life - 0.6, life, age) : 0.55 * (1 - smooth(life + 2.4, life + 3, age));
+      if (fade <= 0.02) continue;
+      const typed = k === 0 ? Math.floor(age * 60) : 999;
+      const hot = c.kind === 'bad' || c.kind === 'warn';
+      const l1 = typed >= c.l1.length ? c.l1 : c.l1.slice(0, typed);
+      const l2 = c.l2 ? (typed >= c.l1.length + c.l2.length ? c.l2 : typed > c.l1.length ? c.l2.slice(0, typed - c.l1.length) : '') : '';
+      ga(fade);
+      if (!H.osd) {
+        const w = Math.min(W * 0.6, COM_CH * sm * 0.55 + 24 * u), hh = (c.l2 ? 2 : 1) * lh + 8 * u;
+        plain(); ctx.fillStyle = H.panel; ctx.fillRect(centred ? x - w / 2 : x - 8 * u, y - hh + lh * 0.5 + 4 * u, w, hh);
+      }
+      const col = hot ? H.hot : c.kind === 'good' ? H.good : H.col;
+      if (c.l2) { tx(l1, x, y - lh, col, al, sm); tx(l2, x, y, col, al, sm); y -= lh * 2; }
+      else { tx(l1, x, y, col, al, sm); y -= lh; }
+      y -= lh * 0.4;
+      shown++;
+    }
+    ga(1);
+  }
+
+  // ---- skill bonus pops (above the crosshair, stacked)
+  function drawSkillPops() {
+    // one short centred line (the newest bonus) that fades out over 1.2 s
+    const s = skillPops[(skillHead - 1 + SKILLS) % SKILLS];
+    if (s.age > 1.2) return;
+    const px = Math.round(fs * (H.osd ? 0.95 : 1.1));
+    ga(s.age < 0.08 ? s.age / 0.08 : 1 - smooth(0.7, 1.2, s.age));
+    tx(s.label + (s.pts ? ' ' + s.pts : ''), cx, cy - 64 * u, H.hi, 'center', px);
+    ga(1);
+  }
+
+  // ---- armour deflect cue under the crosshair
+  function drawDeflect() {
+    if (deflect.age > 1.5) return;
+    ga(1 - smooth(1.1, 1.5, deflect.age));
+    tx('TOO SLOW', cx, cy + 48 * u, H.hot, 'center', Math.round(fs * (H.osd ? 1.3 : 1.5)));
+    tx('ARMOUR NEEDS ' + Math.round(deflect.need) + (H.osd ? 'M/S' : ' m/s') + (deflect.speed ? '  HIT AT ' + Math.round(deflect.speed) : ''), cx, cy + 70 * u, H.col, 'center', Math.round(fs * 0.78));
+    ga(1);
+  }
+
+  // ---- mission markers on screen (edge-clamped with an arrow when off screen)
+  function markerColor(k) { return k === 'threat' ? H.hot : k === 'friendly' && !H.osd ? H.good : H.col; }
+  function markerGlyph(kind, x, y, s, c) {
+    ctx.beginPath();
+    if (kind === 'objective' || kind === 'threat') { ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath(); line(c, Math.max(1.4, 1.7 * u)); if (kind === 'threat') { ctx.beginPath(); ctx.arc(x, y, s * 0.28, 0, 6.2832); fill(c); } }
+    else if (kind === 'friendly') { ctx.rect(x - s * 0.8, y - s * 0.8, s * 1.6, s * 1.6); line(c, Math.max(1.4, 1.6 * u)); ctx.beginPath(); ctx.rect(x - s * 0.3, y - s * 0.3, s * 0.6, s * 0.6); fill(c); }
+    else if (kind === 'land') {
+      ctx.rect(x - s, y - s, s * 2, s * 2); line(c, Math.max(1.4, 1.6 * u));
+      ctx.beginPath(); ctx.moveTo(x - s * 0.45, y - s * 0.55); ctx.lineTo(x - s * 0.45, y + s * 0.55); ctx.moveTo(x + s * 0.45, y - s * 0.55); ctx.lineTo(x + s * 0.45, y + s * 0.55); ctx.moveTo(x - s * 0.45, y); ctx.lineTo(x + s * 0.45, y); line(c, Math.max(1.3, 1.5 * u));
+    } else if (kind === 'gate') { ctx.arc(x, y, s, 0, 6.2832); line(c, Math.max(1.4, 1.7 * u)); }
+    else { ctx.arc(x, y, s * 0.55, 0, 6.2832); line(c, Math.max(1.3, 1.5 * u)); ctx.beginPath(); ctx.arc(x, y, s * 0.18, 0, 6.2832); fill(c); }
+  }
+  function drawMarkers() {
+    const list = game.mission && game.mission.markers;
+    if (!list || !list.length || !M) return;
+    const pp = game.player && game.player.pos;
+    const n = Math.min(list.length, MAX_MARKERS), sm = Math.round(fs * (H.osd ? 0.68 : 0.8));
+    const mg = 34 * u, rx = W * 0.36, ry = Hh * 0.38;
+    let firstGate = true;
+    for (let i = 0; i < n; i++) {
+      const m = list[i]; if (!m || !m.pos) continue;
+      const kind = m.kind || 'waypoint', c = markerColor(kind);
+      view(m.pos.x, m.pos.y, m.pos.z);
+      const d = pp ? Math.hypot(m.pos.x - pp.x, m.pos.y - pp.y, m.pos.z - pp.z) : Math.sqrt(vx * vx + vy * vy + vz * vz);
+      const isGate = kind === 'gate', nextGate = isGate && firstGate;
+      if (isGate) firstGate = false;
+      const dStr = d >= 1000 ? (d / 1000).toFixed(1) + (H.osd ? 'KM' : ' km') : Math.round(d) + (H.osd ? 'M' : ' m');
+      if (vz < -0.5) {
+        toScreen();
+        if (sx > mg && sx < W - mg && sy > mg && sy < Hh - mg) {
+          if (isGate) {
+            const r = clamp((m.radius || 8) * P5 / -vz * Hh * 0.5, 7 * u, Hh * 0.46);
+            ga(nextGate ? (r > Hh * 0.2 ? 0.7 : 1) : 0.45);
+            ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.2832); line(c, Math.max(1.6, (nextGate ? 2.2 : 1.4) * u));
+            if (nextGate) { // four inner ticks make it read as a ring to fly through
+              ctx.beginPath();
+              for (let k = 0; k < 4; k++) { const a = k * 1.5708 + 0.785; ctx.moveTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r); ctx.lineTo(sx + Math.cos(a) * (r - 7 * u), sy + Math.sin(a) * (r - 7 * u)); }
+              line(c, Math.max(1.4, 1.6 * u));
+              if (r < Hh * 0.3) tx((m.label ? upper(m.label) + ' ' : 'GATE ') + dStr, sx, sy + r + 11 * u, c, 'center', sm);
+            }
+            ga(1);
+          } else {
+            const s = (kind === 'waypoint' ? 6 : 8) * u;
+            markerGlyph(kind, sx, sy, s, c);
+            if (m.label) tx(H.osd ? upper(m.label) : m.label, sx, sy - s - 9 * u, c, 'center', sm);
+            tx(dStr, sx, sy + s + 10 * u, c, 'center', sm);
+          }
+          continue;
+        }
+      }
+      if (isGate && !nextGate) continue;
+      // off screen: clamp to an ellipse and point toward it
+      let ax = vx, ay = -vy;
+      if (vz > -0.5 && Math.abs(ax) < 1e-3 && Math.abs(ay) < 1e-3) ay = 1;
+      const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
+      const px = cx + ax * rx, py = cy + ay * ry, ang = Math.atan2(ay * ry, ax * rx), s = 7 * u;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+      ctx.beginPath(); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, -s * 0.8); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, s * 0.8);
+      line(c, Math.max(1.6, 2 * u));
+      ctx.restore();
+      markerGlyph(kind, px, py, 5.5 * u, c);
+      tx(dStr, px - ax * 18 * u, py - ay * 14 * u + (ay > 0.5 ? -4 * u : 6 * u), c, 'center', sm);
+    }
+    plain();
+  }
+  /** Markers on a radar / scope disc (centre rx, ry, radius R). */
+  function radarMarkers(pp, rx, ry, R, rightX, rightZ) {
+    const list = game.mission && game.mission.markers; if (!list || !list.length) return;
+    const n = Math.min(list.length, MAX_MARKERS);
+    let firstGate = true;
+    for (let i = 0; i < n; i++) {
+      const m = list[i]; if (!m || !m.pos) continue;
+      const kind = m.kind || 'waypoint';
+      if (kind === 'gate') { if (!firstGate) continue; firstGate = false; }
+      radarXY(m.pos.x - pp.x, m.pos.z - pp.z, rightX, rightZ, R, 0.94);
+      markerGlyph(kind, rx + rpx, ry + rpy, (kind === 'waypoint' ? 3.6 : 3.4) * u, markerColor(kind));
+    }
+  }
+
+  // ---- pre-flight (ready) and landed panels
+  function deviceIsPad() { const c = game.input && game.input.controls; return !!c && c.device === 'gamepad'; }
+  function padName(pl) {
+    const p = pl.onPad || (game.world && game.world.pads && game.world.pads[pl.lastPad || 0]);
+    if (!p) return '';
+    const nm = upper(p.name || 'PAD'), lb = p.label ? upper(p.label) : '';
+    return lb && lb !== nm ? nm + ' - ' + lb : nm;
+  }
+  function drawGroundPanel(pl, pstate) {
+    const fl = pl.flight || {}, pad = deviceIsPad();
+    const big = Math.round(fs * (H.osd ? 2.0 : 2.2)), md = Math.round(fs * 0.9), sm = Math.round(fs * 0.76);
+    const pn = padName(pl), yS = cy + 44 * u;
+    if (!H.osd) { plain(); ctx.fillStyle = H.panel; ctx.fillRect(cx - 250 * u, yS - 30 * u, 500 * u, 140 * u); ctx.beginPath(); ctx.rect(cx - 250 * u, yS - 30 * u, 500 * u, 140 * u); stk(H.col, lwu()); }
+    if (pstate === 'flipped') {
+      if (blinkOn(1.5)) tx('TURTLE', cx, yS, H.hot, 'center', big);
+      tx(pad ? 'HOLD  A  TO FLIP OVER' : 'HOLD  ENTER  TO FLIP OVER', cx, yS + 30 * u, H.hi, 'center', md);
+      return;
+    }
+    if (pstate === 'ready') {
+      const armed = !!fl.armed;
+      if (pn) tx(pn, cx, cy - 58 * u, H.col, 'center', md);
+      if (!armed) {
+        tx('DISARMED', cx, yS, H.col, 'center', big);
+        if (blinkOn(1)) tx(pad ? 'PRESS  A  TO ARM' : 'PRESS  ENTER  TO ARM', cx, yS + 30 * u, H.hi, 'center', md);
+      } else if (clock - armedT < 1.5 && armedT > -99) {
+        if (blinkOn(3)) tx('ARMED', cx, yS, H.osd ? H.col : H.good, 'center', big);
+      } else {
+        tx('THROTTLE UP', cx, yS, H.col, 'center', big);
+        tx(pad ? 'HOLD  RT  TO LIFT OFF' : 'HOLD  SPACE  (OR W)  TO LIFT OFF', cx, yS + 30 * u, H.hi, 'center', md);
+        const thr = clamp01(fl.thrust != null ? fl.thrust : fl.throttle || 0);
+        tx('THR', cx - 104 * u, yS + 54 * u, H.col, 'right', sm);
+        segBar(cx - 96 * u, yS + 50 * u, 192 * u, 8 * u, thr, 16, H.col, null);
+        tx(Math.round(thr * 100) + '%', cx + 104 * u, yS + 54 * u, H.col, 'left', sm);
+      }
+      // pre-flight checklist (well below the centre)
+      const bat = pl.battery == null ? 1 : clamp01(pl.battery), q = pl.signal == null ? 1 : clamp01(pl.signal);
+      const mode = (fl.mode || (game.settings && game.settings.flightMode) || 'angle') === 'acro' ? 'ACRO' : 'ANGL';
+      const ok = (v, lim) => (v >= lim ? 'OK' : 'LOW');
+      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode, cx, cy + 150 * u, H.dim, 'center', sm);
+    } else {
+      const charging = clock - rechargeT < 0.7;
+      const bat = pl.battery == null ? 1 : clamp01(pl.battery), hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;
+      const full = bat > 0.985 && hull > 0.985;
+      tx('LANDED' + (pn ? '  ' + pn : ''), cx, cy - 58 * u, H.col, 'center', md);
+      if (clock - landT < 2.5) tx(landQ > 0.75 ? 'SOFT LANDING' : landQ > 0.4 ? 'FIRM LANDING' : 'HARD LANDING', cx, cy - 80 * u, landQ > 0.4 ? H.hi : H.hot, 'center', sm);
+      const st = charging ? (full ? 'CHARGED' : 'CHARGING') : full ? 'READY' : pl.onPad === null ? 'NOT ON A PAD' : 'ON PAD';
+      if (!charging || full || blinkOn(1.2)) tx(st, cx, yS, charging || full ? H.col : H.wrn, 'center', Math.round(fs * 1.5));
+      const bw = 190 * u, bx = cx - bw / 2 + 16 * u;
+      tx('BATT', bx - 10 * u, yS + 30 * u, H.col, 'right', sm); segBar(bx, yS + 26 * u, bw, 9 * u, bat, 16, bat < 0.25 ? H.wrn : H.col, null); tx(Math.round(bat * 100) + '%', bx + bw + 8 * u, yS + 30 * u, H.col, 'left', sm);
+      tx('REPAIR', bx - 10 * u, yS + 50 * u, H.col, 'right', sm); segBar(bx, yS + 46 * u, bw, 9 * u, hull, 16, hull < 0.3 ? H.wrn : H.col, null); tx(Math.round(hull * 100) + '%', bx + bw + 8 * u, yS + 50 * u, H.col, 'left', sm);
+      tx(pad ? 'THROTTLE UP (RT) TO TAKE OFF' : 'THROTTLE UP (SPACE) TO TAKE OFF', cx, cy + 150 * u, H.dim, 'center', sm);
+    }
   }
 
   // ---------------------------------------------------------------- reticle
@@ -384,7 +819,21 @@ export function createHud(game) {
   function typeOf(e) { return TYPES[e.type] || TYPES.scout; }
   function nameOf(e) {
     const t = TYPES[e.type]; if (t) return t.name;
-    return String((e.def && e.def.name) || e.type || 'ENEMY').toUpperCase();
+    return upper((e.def && (e.def.label || e.def.name)) || e.type || 'ENEMY');
+  }
+  function dangerOf(e) {
+    const t = TYPES[e.type];
+    const d = t ? t.danger : e.def && e.def.threat != null ? 0.4 + e.def.threat * 0.45 : 1;
+    return hunting(e) ? d * 3 : d;
+  }
+  /** Ram rule for the locked target: { slow, need }. Armour (def.armorSpeed) needs closing speed. */
+  let ramNeed = 0;
+  function ramSlow(e, closing, own) {
+    const armor = e.def && e.def.armorSpeed;
+    if (armor) { ramNeed = armor; return closing < armor; }
+    const minSpd = game.combat && game.combat.ramMinSpeed;
+    ramNeed = minSpd || 0;
+    return minSpd != null && closing < minSpd && own < minSpd;
   }
 
   function drawEnemies() {
@@ -417,7 +866,7 @@ export function createHud(game) {
         const tp = e.target.pos, dx = e.pos.x - tp.x, dy = e.pos.y - tp.y, dz = e.pos.z - tp.z;
         dt = Math.sqrt(dx * dx + dy * dy + dz * dz);
       }
-      const score = typeOf(e).danger * (1 / (1 + dt / 220) + 0.35 / (1 + d / 350)) * (e.isBoss ? 1.5 : 1);
+      const score = dangerOf(e) * (1 / (1 + dt / 220) + 0.35 / (1 + d / 350)) * (e.isBoss ? 1.5 : 1);
       insertArrow(i, score);
     }
     const lockE = game.combat && game.combat.lock;
@@ -473,11 +922,11 @@ export function createHud(game) {
   function drawBracketSmall(x, y, d, locked) {
     if (H.osd) { osdBracketSmall(x, y, d); return; }
     const a = 0.85 * (1 - smooth(500, 1300, d) * 0.6);
-    ctx.globalAlpha = a;
+    ga(a);
     const s = clamp(2600 / d, 5, 12) * u;
     bracketPath(x, y, s, diamondStyle());
     stk(H.enemy, Math.max(1.2, lwu() * 0.7));
-    ctx.globalAlpha = 1; plain();
+    ga(1); plain();
   }
 
   function drawBracket(e, i, locked, pp) {
@@ -490,7 +939,7 @@ export function createHud(game) {
     if (boss) s = clamp(rad * 1.2, 26 * u, 80 * u);
     if (locked) s = Math.max(s, 24 * u) * 1.25;
     const fade = locked ? 1 : 1 - smooth(450, 1500, d) * 0.65;
-    ctx.globalAlpha = fade;
+    ga(fade);
     const col = H.enemy;
     bracketPath(x, y, s, diamondStyle() || boss);
     if (locked) {
@@ -503,6 +952,7 @@ export function createHud(game) {
     const lx = x + s + 7 * u, ly = locked ? y - s * 0.5 : y;
     const nm = boss ? 'CARRIER CORE' : nameOf(e);
     text(nm + ' ' + Math.round(d) + 'm', lx, ly, col, 'left', Math.round(small));
+    if (hunting(e) && blinkOn(3)) { ctx.beginPath(); ctx.arc(x, y, s + 12 * u, 0, 6.2832); stk(H.enemy, lwu() + u); text('HUNTING YOU', x, y - s - 18 * u, H.enemy, 'center', Math.round(small)); }
     if (locked) {
       // closing speed along the line of sight
       let closing = 0;
@@ -511,12 +961,11 @@ export function createHud(game) {
         const dx = e.pos.x - pp.x, dy = e.pos.y - pp.y, dz = e.pos.z - pp.z, dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
         closing = -((ev.x - pv.x) * dx + (ev.y - pv.y) * dy + (ev.z - pv.z) * dz) / dl;
       }
-      const minSpd = game.combat && game.combat.ramMinSpeed;
       const own = game.player.vel ? Math.hypot(game.player.vel.x, game.player.vel.y, game.player.vel.z) : 0;
-      // a ram needs either our own speed or the closing speed above the threshold
-      const slow = minSpd != null && closing < minSpd && own < minSpd;
+      // a ram needs either our own speed or the closing speed above the threshold (armour: closing speed)
+      const slow = ramSlow(e, closing, own), armor = !!(e.def && e.def.armorSpeed);
       text('CLOSING ' + Math.max(0, Math.round(closing)) + ' m/s', lx, ly + small * 1.25, slow ? H.warn : H.good, 'left', Math.round(small * 0.95));
-      text(H.osd ? '>> RAM <<' : (slow ? 'TOO SLOW' : 'RAM!'), x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0), slow ? H.warn : H.accent, 'center', Math.round(fs * 1.1));
+      text(slow ? (armor ? 'ARMOUR: NEED ' + Math.round(ramNeed) + ' m/s' : 'TOO SLOW') : 'RAM!', x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0), slow ? H.warn : H.accent, 'center', Math.round(fs * 1.1));
     }
     // hp pips
     if (e.maxHp > 1 && !boss) {
@@ -527,7 +976,7 @@ export function createHud(game) {
       }
       plain();
     }
-    ctx.globalAlpha = 1; plain();
+    ga(1); plain();
   }
 
   function drawArrow(e, i, rank) {
@@ -544,16 +993,16 @@ export function createHud(game) {
     ctx.save();
     ctx.translate(px, py); ctx.rotate(ang);
     const pulse = urg > 0.75 ? 0.65 + 0.35 * Math.sin(clock * 12) : 1;
-    ctx.globalAlpha = (0.55 + urg * 0.45) * pulse;
+    ga((0.55 + urg * 0.45) * pulse);
     ctx.beginPath(); ctx.moveTo(size, 0); ctx.lineTo(-size * 0.7, -size * 0.75); ctx.lineTo(-size * 0.3, 0); ctx.lineTo(-size * 0.7, size * 0.75); ctx.closePath();
     fil(H.enemy);
     ctx.restore();
-    ctx.globalAlpha = (0.6 + urg * 0.4) * pulse;
+    ga((0.6 + urg * 0.4) * pulse);
     if (rank < 3) {
       const tx = px - ax * (size + 14 * u), ty = py - ay * (size + 8 * u);
       text(Math.round(eDist[i]) + 'm', clamp(tx, 30 * u, W - 30 * u), clamp(ty, 20 * u, Hh - 20 * u), H.enemy, 'center', Math.round(fs * 0.8));
     }
-    ctx.globalAlpha = 1; plain();
+    ga(1); plain();
   }
 
   // ---------------------------------------------------------------- score
@@ -584,14 +1033,18 @@ export function createHud(game) {
         if (vz > -0.5) continue;
         toScreen(); x = sx; y = sy;
       } else { x = cx; y = cy - 80 * u; }
-      y -= (p.age * 46 + Math.sqrt(p.age) * 10) * u;
+      if (H.osd && Math.abs(x - cx) < W * 0.26 && Math.abs(y - cy) < Hh * 0.28) {
+        // keep the centre box clear: score pops rise beside the score block instead
+        x = 30 * u + 190 * u; y = 28 * u + 100 * u + (i % 3) * 4 * u;
+      }
+      y -= (p.age * 46 + Math.sqrt(p.age) * 10) * u * (H.osd ? 0.4 : 1);
       const a = p.age < 0.15 ? p.age / 0.15 : 1 - smooth(0.7, 1.4, p.age);
       const pop = 1 + Math.max(0, 0.35 - p.age * 1.4);
-      ctx.globalAlpha = a;
+      ga(a);
       const tf = H.osd ? ot : text;
       tf(p.text, x, y, p.combo > 1 ? H.accent : H.col, 'center', Math.round(fs * (H.osd ? 1.1 : 1.35 * pop)));
       if (p.sub) tf(p.combo > 1 ? p.sub + (H.osd ? ' X' : ' x') + p.combo : p.sub, x, y + 17 * u, H.col, 'center', Math.round(fs * (H.osd ? 0.68 : 0.8)));
-      ctx.globalAlpha = 1;
+      ga(1);
     }
     plain();
   }
@@ -604,18 +1057,27 @@ export function createHud(game) {
       if (wv.state === 'countdown' && wv.countdown > 0) line = 'NEXT WAVE ' + Math.ceil(wv.countdown) + 's';
       else line = (wv.current && wv.current.boss ? 'BOSS WAVE ' : 'WAVE ') + wv.index + (wv.remaining != null ? '  /  ' + wv.remaining + ' LEFT' : '');
     }
-    if (line) text(line, cx, 22 * u, H.col, 'center', Math.round(fs * 1.1));
-    if (!def || !def.sites) return;
-    const bw = 118 * u, gap = 24 * u, total = bw * 3 + gap * 2, x0 = cx - total / 2, by = 50 * u, bh = 10 * u;
-    for (let i = 0; i < 3; i++) {
-      const id = SITE_IDS[i], s = def.sites[id]; if (!s) continue;
-      const x = x0 + i * (bw + gap), v = clamp01(s.integrity == null ? 1 : s.integrity);
-      const flash = s.underAttack && Math.floor(clock * 5) % 2 === 0;
-      const c = v < FAIL_FRACTION ? H.enemy : v < 0.6 ? H.warn : H.col;
-      text(SITE_SHORT[id], x, 38 * u, flash ? H.enemy : H.col, 'left', Math.round(fs * 0.8));
-      text(Math.round(v * 100) + '%', x + bw, 38 * u, flash ? H.enemy : c, 'right', Math.round(fs * 0.8));
-      bar(x, by, bw, bh, v, flash ? H.enemy : c, id === 'relay' ? null : FAIL_FRACTION);
+    if (!line && misOn) {
+      const ph = game.mission && game.mission.phase;
+      line = 'M' + (misDef.index || '') + '  ' + upper(misDef.name || '') + (ph && ph.name && ph.id !== 'prelaunch' ? '  /  ' + upper(ph.name) : '');
     }
+    if (line) text(line, cx, 22 * u, H.col, 'center', Math.round(fs * 1.1));
+    let by = 50 * u;
+    const bh = 10 * u;
+    if (def && def.sites && nSites) {
+      const bw = (nSites > 3 ? 96 : 118) * u, gap = 20 * u, total = bw * nSites + gap * (nSites - 1), x0 = cx - total / 2;
+      for (let i = 0; i < nSites; i++) {
+        const id = siteList[i], s = def.sites[id]; if (!s) continue;
+        const x = x0 + i * (bw + gap), v = clamp01(s.integrity == null ? 1 : s.integrity);
+        const flash = s.underAttack && Math.floor(clock * 5) % 2 === 0;
+        const crit = siteCritical(id), fail = siteFail(id);
+        const c = crit && v < fail ? H.enemy : v < 0.6 ? H.warn : H.col;
+        text(siteLong(id), x, 38 * u, flash ? H.enemy : H.col, 'left', Math.round(fs * 0.8));
+        text(Math.round(v * 100) + '%', x + bw, 38 * u, flash ? H.enemy : c, 'right', Math.round(fs * 0.8));
+        bar(x, by, bw, bh, v, flash ? H.enemy : c, crit ? fail : null);
+      }
+    } else by = 20 * u;
+    if (drawTimer(by + bh + 22 * u, Math.round(fs * 1.25))) by += 30 * u;
     drawBossBar(by + bh + 22 * u);
   }
 
@@ -645,10 +1107,22 @@ export function createHud(game) {
   }
 
   // ---------------------------------------------------------------- bottom-left gauges
-  function drawGauges(pl) {
+  function drawGauges(pl, pstate) {
     if (!pl) return;
     const x = 22 * u, bw = 140 * u, bh = 12 * u, lh = 24 * u, lx = x + 70 * u;
-    let y = Hh - 22 * u - lh * 4;
+    let y = Hh - 22 * u - lh * 5;
+    // flight mode, g, wind, airframes
+    {
+      const fl = pl.flight || {}, sm = Math.round(fs * 0.85);
+      const mode = (fl.mode || (game.settings && game.settings.flightMode) || 'angle') === 'acro' ? 'ACRO' : 'ANGLE';
+      let xx = x;
+      text(mode, xx, y, clock - modeT < 1.5 && blinkOn(4) ? H.accent : H.col, 'left', sm); xx += 62 * u;
+      if (fl.gLoad != null) { const g = fl.gLoad; text(g.toFixed(1) + ' G', xx, y, g > 5 ? H.warn : H.col, 'left', sm); xx += 58 * u; }
+      xx = drawWind(pl, xx, y, sm);
+      const af = pl.airframes;
+      if (af != null && af !== Infinity) text('DRONES ' + af, xx + 14 * u, y, af <= 1 ? H.warn : H.col, 'left', sm);
+      y += lh;
+    }
     const blink = Math.floor(clock * 4) % 2 === 0;
     const small = Math.round(fs * 0.88);
     // battery
@@ -658,8 +1132,9 @@ export function createHud(game) {
     bar(lx, y - bh / 2, bw, bh, bat, bc); text(Math.round(bat * 100) + '%', lx + bw + 8 * u, y, bc, 'left', small);
     y += lh;
     // signal
-    const sg = pl.signal == null ? 1 : pl.signal;
-    text(H.osd ? 'RSSI' : 'SIGNAL', x, y, H.col, 'left', small);
+    const sg = pl.signal == null ? 1 : pl.signal, jam = jamLevel();
+    if (jam > 0.05) text('JAMMED', x, y, blink ? H.enemy : H.warn, 'left', small);
+    else text(H.osd ? 'RSSI' : 'SIGNAL', x, y, H.col, 'left', small);
     const n = sg <= 0.01 ? 0 : Math.max(1, Math.ceil(sg * 5 - 1e-6));
     const sc2 = sg < 0.2 ? (blink ? H.enemy : H.warn) : sg < 0.45 ? H.warn : H.col;
     for (let i = 0; i < 5; i++) {
@@ -683,6 +1158,28 @@ export function createHud(game) {
     plain();
   }
 
+  /** Wind relative to the nose: an arrow pointing where the air is going (up = tailwind) and its speed.
+   *  Draws from x (left aligned) and returns the x after it. */
+  function drawWind(pl, x, y, px) {
+    const w = game.world;
+    if (!w || !pl || !pl.pos) return x;
+    let wx = 0, wz = 0;
+    if (w.windAt) { const o = w.windAt(pl.pos, _wind); const r = o || _wind; wx = r.x || 0; wz = r.z || 0; }
+    else if (w.wind) { wx = w.wind.x || 0; wz = w.wind.z || 0; }
+    const spd = Math.hypot(wx, wz);
+    if (spd < 0.5) return x;
+    const along = wx * fwdX + wz * fwdZ, side = wx * -fwdZ + wz * fwdX; // forward / right components
+    const ang = Math.atan2(side, along);
+    const s = px * 0.45, ax = x + s + 2 * u;
+    ctx.save(); ctx.translate(ax, y); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(0, s * 1.1); ctx.lineTo(0, -s * 1.1); ctx.moveTo(-s * 0.6, -s * 0.4); ctx.lineTo(0, -s * 1.1); ctx.lineTo(s * 0.6, -s * 0.4);
+    line(spd > 10 ? H.wrn : H.col, Math.max(1.4, 1.6 * u));
+    ctx.restore();
+    const str = (H.osd ? 'W' : 'WIND ') + Math.round(spd) + (H.osd ? 'M/S' : ' m/s');
+    tx(str, ax + s + 5 * u, y, spd > 10 ? H.wrn : H.col, 'left', px);
+    return ax + s + 5 * u + str.length * px * 0.56;
+  }
+
   // ---------------------------------------------------------------- radar
   function drawRadar(pl, sys) {
     const R = 64 * u, rx = W - R - 26 * u, ry = Hh - R - 26 * u;
@@ -693,12 +1190,12 @@ export function createHud(game) {
     // range rings + crosshair
     ctx.beginPath(); ctx.arc(rx, ry, R / 3, 0, 6.2832); ctx.moveTo(rx + R * 2 / 3, ry); ctx.arc(rx, ry, R * 2 / 3, 0, 6.2832);
     ctx.moveTo(rx, ry - R); ctx.lineTo(rx, ry + R); ctx.moveTo(rx - R, ry); ctx.lineTo(rx + R, ry);
-    ctx.globalAlpha = 0.35; ctx.strokeStyle = H.col; ctx.lineWidth = Math.max(1, u); plain(); ctx.stroke(); ctx.globalAlpha = 1;
+    ga(0.35); ctx.strokeStyle = H.col; ctx.lineWidth = Math.max(1, u); plain(); ctx.stroke(); ga(1);
     // fov wedge
     if (M) {
       const hf = hfov / 2; ctx.beginPath(); ctx.moveTo(rx, ry);
       ctx.lineTo(rx - Math.sin(hf) * R, ry - Math.cos(hf) * R); ctx.moveTo(rx, ry); ctx.lineTo(rx + Math.sin(hf) * R, ry - Math.cos(hf) * R);
-      ctx.globalAlpha = 0.5; ctx.strokeStyle = H.col; ctx.lineWidth = Math.max(1, u); ctx.stroke(); ctx.globalAlpha = 1;
+      ga(0.5); ctx.strokeStyle = H.col; ctx.lineWidth = Math.max(1, u); ctx.stroke(); ga(1);
     }
     // north tick
     text('N', rx - fwdX * (R + 9 * u), ry + fwdZ * (R + 9 * u), H.col, 'center', Math.round(fs * 0.7));
@@ -711,20 +1208,23 @@ export function createHud(game) {
         radarXY(p.pos.x - pp.x, p.pos.z - pp.z, rightX, rightZ, R, 0.92);
         ctx.moveTo(rx + rpx - 3 * u, ry + rpy); ctx.lineTo(rx + rpx + 3 * u, ry + rpy); ctx.moveTo(rx + rpx, ry + rpy - 3 * u); ctx.lineTo(rx + rpx, ry + rpy + 3 * u);
       }
-      ctx.globalAlpha = 0.8; stk(H.col, Math.max(1.2, 1.4 * u)); ctx.globalAlpha = 1;
+      ga(0.8); stk(H.col, Math.max(1.2, 1.4 * u)); ga(1);
     }
     // sites
     const ls = layoutSites(), ds = sys.defense && sys.defense.sites;
-    for (let i = 0; i < 3; i++) {
-      const id = SITE_IDS[i], s = ls[id]; if (!s) continue;
+    const ns = nSites || 3;
+    for (let i = 0; i < ns; i++) {
+      const id = nSites ? siteList[i] : SITE_IDS[i], s = ls[id]; if (!s || s.x == null) continue;
       radarXY(s.x - pp.x, s.z - pp.z, rightX, rightZ, R, 0.9);
       const st = ds && ds[id], v = st ? st.integrity : 1;
       const flash = st && st.underAttack && Math.floor(clock * 5) % 2 === 0;
-      const c = flash ? H.enemy : v < FAIL_FRACTION ? H.enemy : v < 0.6 ? H.warn : H.col;
+      const c = flash ? H.enemy : siteCritical(id) && v < siteFail(id) ? H.enemy : v < 0.6 ? H.warn : H.col;
       const sz = 4.2 * u;
       ctx.beginPath(); ctx.rect(rx + rpx - sz, ry + rpy - sz, sz * 2, sz * 2); fil(c);
-      text(id === 'village' ? 'V' : id === 'plant' ? 'P' : 'R', rx + rpx, ry + rpy + 0.5 * u, H.outline ? H.col : '#101418', 'center', Math.round(fs * 0.62));
+      text(siteShort(id)[0], rx + rpx, ry + rpy + 0.5 * u, H.outline ? H.col : '#101418', 'center', Math.round(fs * 0.62));
     }
+    plain();
+    radarMarkers(pp, rx, ry, R, rightX, rightZ);
     plain();
     // enemies
     const list = game.enemies && game.enemies.list;
@@ -742,10 +1242,12 @@ export function createHud(game) {
           const t = typeOf(e);
           const c = e.type === 'kamikaze' ? H.warn : H.enemy;
           const sz = t.radar * u * (out ? 0.8 : 1);
-          if (out) ctx.globalAlpha = 0.55;
+          if (out) ga(0.55);
           if (e.isBoss && e.type !== 'carrierPod') {
             ctx.beginPath(); ctx.arc(rx + rpx, ry + rpy, sz, 0, 6.2832); fil(c);
             ctx.beginPath(); ctx.arc(rx + rpx, ry + rpy, sz + 3 * u, 0, 6.2832); stk(c, Math.max(1.2, u));
+          } else if (NEW_BLIP[e.type]) {
+            newBlip(e, rx + rpx, ry + rpy, sz, R, c);
           } else if (e.type === 'kamikaze') {
             const X = rx + rpx, Y = ry + rpy; ctx.beginPath(); ctx.moveTo(X, Y - sz); ctx.lineTo(X + sz, Y + sz); ctx.lineTo(X - sz, Y + sz); ctx.closePath(); fil(c);
           } else if (e.type === 'bomber' || e.type === 'splitter') {
@@ -753,7 +1255,7 @@ export function createHud(game) {
           } else {
             ctx.fillStyle = c; plain(); ctx.beginPath(); ctx.arc(rx + rpx, ry + rpy, sz * 0.75, 0, 6.2832); ctx.fill();
           }
-          ctx.globalAlpha = 1;
+          ga(1);
         }
       }
     }
@@ -762,6 +1264,24 @@ export function createHud(game) {
     ctx.beginPath(); ctx.moveTo(rx, ry - 6 * u); ctx.lineTo(rx + 4.5 * u, ry + 5 * u); ctx.lineTo(rx, ry + 2.5 * u); ctx.lineTo(rx - 4.5 * u, ry + 5 * u); ctx.closePath(); fil(H.accent);
     if (beyond > 0) text('+' + beyond + ' OUT OF RANGE', rx, ry + R + 14 * u, H.enemy, 'center', Math.round(fs * 0.68));
     plain();
+  }
+  /** Scope glyphs for the campaign enemy types: jammer = ring (+ its jam radius), hunter = X,
+   *  courier = diamond, heavy = big square with a frame. */
+  function newBlip(e, X, Y, sz, R, c) {
+    const t = e.type;
+    if (t === 'jammer') {
+      ctx.beginPath(); ctx.arc(X, Y, sz * 0.9, 0, 6.2832); line(c, Math.max(1.3, 1.5 * u));
+      const jr = e.def && e.def.jam && e.def.jam.radius;
+      if (jr) { ctx.globalAlpha *= 0.35; ctx.beginPath(); ctx.arc(X, Y, Math.min(R, jr / RADAR_RANGE * R), 0, 6.2832); line(c, Math.max(1, u)); ga(1); }
+    } else if (t === 'hunter') {
+      const s = sz * (hunting(e) && blinkOn(3) ? 1.3 : 1);
+      ctx.beginPath(); ctx.moveTo(X - s, Y - s); ctx.lineTo(X + s, Y + s); ctx.moveTo(X + s, Y - s); ctx.lineTo(X - s, Y + s); line(c, Math.max(1.6, 2 * u));
+    } else if (t === 'courier') {
+      ctx.beginPath(); ctx.moveTo(X, Y - sz); ctx.lineTo(X + sz * 0.75, Y); ctx.lineTo(X, Y + sz); ctx.lineTo(X - sz * 0.75, Y); ctx.closePath(); fill(c);
+    } else {
+      ctx.beginPath(); ctx.rect(X - sz * 0.7, Y - sz * 0.7, sz * 1.4, sz * 1.4); fill(c);
+      ctx.beginPath(); ctx.rect(X - sz * 1.15, Y - sz * 1.15, sz * 2.3, sz * 2.3); line(c, Math.max(1, u));
+    }
   }
   let rpx = 0, rpy = 0;
   function radarXY(dx, dz, rightX, rightZ, R, edge) {
@@ -780,9 +1300,11 @@ export function createHud(game) {
   function buildWarnings(pl, sys) {
     nWarns = 0;
     const piloting = pl && (pl.state === 'flying' || pl.state === 'launching');
+    if (pl && pl.alive !== false && anyHunter()) addWarn('HUNTER LOCKED ON', 'BREAK HARD - LURE IT INTO TERRAIN', H.enemy, true);
+    if (piloting && jamLevel() > 0.4) addWarn('LINK JAMMED', 'FIND AND RAM THE JAMMER', H.warn, true);
     if (piloting) {
       const bat = pl.battery == null ? 1 : pl.battery;
-      if (bat < 0.1) addWarn('BATTERY CRITICAL', '', H.enemy, true);
+      if (bat < 0.1) addWarn('BATTERY CRITICAL', 'LAND ON A PAD TO RECHARGE', H.enemy, true);
       else if (bat < 0.25) addWarn('LOW BATTERY', '', H.warn, false);
       const sg = sys.signal, q = pl.signal == null ? 1 : pl.signal;
       if (sg && sg.lostFor > 0) {
@@ -793,8 +1315,8 @@ export function createHud(game) {
       if (outOfBounds) addWarn('OUT OF BOUNDS', 'RETURN TO THE VALLEY', H.enemy, true);
     }
     const ds = sys.defense && sys.defense.sites;
-    if (ds) for (let i = 0; i < 3; i++) {
-      const id = SITE_IDS[i], s = ds[id]; if (!s) continue;
+    if (ds) for (let i = 0; i < nSites; i++) {
+      const id = siteList[i], s = ds[id]; if (!s) continue;
       if (s.underAttack) addWarn(siteName(id) + (s.integrity < 0.5 ? ' CRITICAL' : ' UNDER ATTACK'), '', s.integrity < 0.5 ? H.enemy : H.warn, s.integrity < 0.5);
     }
     // toasts: newest first
@@ -805,7 +1327,7 @@ export function createHud(game) {
   }
   function drawWarnings() {
     const blink = Math.floor(clock * 5) % 2 === 0;
-    let y = 118 * u + (bossShown() ? 34 * u : 0);
+    let y = 118 * u + (bossShown() ? 34 * u : 0) + (game.mission && game.mission.timer ? 30 * u : 0) - (nSites ? 0 : 30 * u);
     const max = Math.min(nWarns, 5);
     for (let i = 0; i < max; i++) {
       const w = warns[i];
@@ -831,11 +1353,11 @@ export function createHud(game) {
       const a = t < 0.2 ? t / 0.2 : 1 - smooth(0.7, 1, k);
       const sc = 1 + Math.max(0, 0.3 - t * 0.9);
       const y = Hh * 0.66;
-      ctx.globalAlpha = a;
+      ga(a);
       const col = banner.boss ? H.enemy : banner.text === 'WAVE CLEAR' ? H.good : H.accent;
       text(banner.text, cx, y, col, 'center', Math.round(fs * 3.4 * sc));
       if (banner.sub && banner.sub !== banner.text) text(banner.sub, cx, y + 40 * u, H.col, 'center', Math.round(fs * 1.05));
-      ctx.globalAlpha = 1; plain();
+      ga(1); plain();
       return;
     }
     const wv = sys.waves;
@@ -886,17 +1408,17 @@ export function createHud(game) {
       const tw = Math.min(total, 360 * u), maxT = pl.selectTimeout || pl.selectMax || 8;
       bar(cx - tw / 2, by + 16 * u, tw, 8 * u, clamp01(st / maxT), H.accent);
     }
-    text('PRESS 1  2  3 TO DEPLOY', cx, y1 + ch + 90 * u, H.col, 'center', Math.round(fs * 0.9));
+    text(pads.length === 1 ? 'PRESS 1 TO DEPLOY' : pads.length === 2 ? 'PRESS 1 OR 2 TO DEPLOY' : 'PRESS 1  2  3 TO DEPLOY', cx, y1 + ch + 90 * u, H.col, 'center', Math.round(fs * 0.9));
     plain();
   }
   function drawLaunching() {
     const y = Hh * 0.7, w = 300 * u;
     const a = 0.7 + 0.3 * Math.sin(clock * 14);
-    ctx.globalAlpha = a;
+    ga(a);
     plain(); ctx.fillStyle = H.panel; ctx.fillRect(cx - w / 2, y - 20 * u, w, 40 * u);
     ctx.beginPath(); ctx.rect(cx - w / 2, y - 20 * u, w, 40 * u); stk(H.accent, lwu());
     text(H.osd ? '>> LAUNCHING <<' : 'LAUNCHING', cx, y, H.accent, 'center', Math.round(fs * 1.4));
-    ctx.globalAlpha = 1; plain();
+    ga(1); plain();
   }
 
   // ================================================================ OSD (goggle feed) draw path
@@ -907,6 +1429,7 @@ export function createHud(game) {
   //   bottom-left: site integrity   bottom centre: messages, mode / throttle / boost   bottom-right: scope
   const ow = () => Math.max(1, 0.9 * u);
   function ot(str, x, y, c, align, px) {
+    if (px < 12 * u) px = Math.round(12 * u);
     font(px); ctx.textAlign = align || 'left';
     ctx.lineWidth = Math.max(2.6, px * 0.26); ctx.strokeStyle = OSD_INK; ctx.strokeText(str, x, y);
     ctx.fillStyle = c; ctx.fillText(str, x, y);
@@ -937,22 +1460,31 @@ export function createHud(game) {
   }
   const blinkOn = hz => Math.floor(clock * hz * 2) % 2 === 0;
 
-  function drawOSD(pl, pstate, piloting, sys) {
+  function drawOSD(pl, pstate, piloting, sys, ground) {
     const flying = !!pl && (pstate === 'flying' || pstate === 'launching');
+    const live = piloting || ground;
     const mx = 30 * u, my = 28 * u; // safe-area margins
     if (pstate === 'selecting') { plain(); ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, W, Hh); }
-    if (piloting && M) { osdAttitude(pl); drawEnemies(); drawFlightPath(); }
-    if (piloting) osdCross();
-    osdLinkBlock(pl, sys, mx, my, flying);
-    osdTopCentre(pl, sys, my, flying, piloting);
-    if (flying) { osdBattery(pl, sys, W - mx, my); osdTapes(pl); osdFlightRow(pl, pstate); }
-    osdSites(sys, mx, Hh - my);
+    if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); layer(1); if (piloting) drawFlightPath(); }
+    if (live) osdCross();
+    const yObj = osdLinkBlock(pl, sys, mx, my, live || !pl);
+    layer(0.75);
+    if (pstate !== 'selecting') drawObjectives(mx, yObj, Math.round(fs * 0.76), 17 * u);
+    layer(1);
+    osdTopCentre(pl, sys, my, flying, live);
+    if (live) { osdBattery(pl, sys, W - mx, my); osdFlightRow(pl, pstate); }
+    if (flying) osdTapes(pl);
+    layer(0.75);
+    const sitesTop = osdSites(sys, mx, Hh - my);
     osdScope(pl, sys);
-    if (pstate !== 'selecting') { drawPopups(); osdWarnings(pl, sys); osdBanner(sys); }
+    layer(1);
+    if (pstate !== 'selecting') drawComms(mx, sitesTop - 26 * u, false);
+    if (pstate !== 'selecting') { drawPopups(); drawSkillPops(); osdWarnings(pl, sys); osdBanner(sys); drawDeflect(); }
     osdMessages(pstate === 'selecting' ? Hh - 70 * u : Hh - 54 * u);
     if (pl && pstate === 'selecting') osdSelect(pl, sys);
     else if (pl && pstate === 'launching') osdLaunching();
     else if (pl && pstate === 'dead') osdDead();
+    else if (ground) drawGroundPanel(pl, pstate);
     plain();
   }
 
@@ -978,6 +1510,27 @@ export function createHud(game) {
     const hx = -uy, hy = ux; // along the horizon
     const f = P5 * Hh * 0.5;
     const bx = 190 * u, by = 130 * u, sm = Math.round(fs * 0.62);
+    if (!(game.settings && game.settings.hudLadder)) {
+      // goggle default: one horizon line through the centre plus two fixed side bars
+      const off = f * Math.tan(clamp(pitch, -0.7, 0.7)), px = cx - ux * off, py = cy - uy * off;
+      const g = 26 * u, L = 118 * u;
+      ctx.save(); ctx.beginPath(); ctx.rect(cx - bx, cy - by, bx * 2, by * 2); ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(px + hx * g, py + hy * g); ctx.lineTo(px + hx * L, py + hy * L);
+      ctx.moveTo(px - hx * g, py - hy * g); ctx.lineTo(px - hx * L, py - hy * L);
+      ga(0.9); ol(H.col, Math.max(1.4, 1.6 * u)); ga(1);
+      ctx.restore(); curFont = '';
+      const sbx = 142 * u, sbh = 44 * u;
+      ctx.beginPath();
+      for (let side = -1; side <= 1; side += 2) {
+        const x = cx + side * sbx;
+        ctx.moveTo(x, cy - sbh); ctx.lineTo(x, cy + sbh);
+        for (let k = -2; k <= 2; k++) { if (!k) continue; const yy = cy + k * sbh / 2; ctx.moveTo(x, yy); ctx.lineTo(x - side * 4 * u, yy); }
+        ctx.moveTo(x - side * 3 * u, cy); ctx.lineTo(x - side * 9 * u, cy - 4 * u); ctx.moveTo(x - side * 3 * u, cy); ctx.lineTo(x - side * 9 * u, cy + 4 * u);
+      }
+      ga(0.75); ol(H.col, Math.max(1, 1.1 * u)); ga(1);
+      return;
+    }
     ctx.save();
     ctx.beginPath(); ctx.rect(cx - bx, cy - by, bx * 2, by * 2); ctx.clip();
     for (let k = -4; k <= 4; k++) {
@@ -989,7 +1542,7 @@ export function createHud(game) {
         const g = 24 * u, L = 165 * u;
         ctx.moveTo(px + hx * g, py + hy * g); ctx.lineTo(px + hx * L, py + hy * L);
         ctx.moveTo(px - hx * g, py - hy * g); ctx.lineTo(px - hx * L, py - hy * L);
-        ctx.globalAlpha = 0.9; ol(H.col, Math.max(1.3, 1.5 * u));
+        ga(0.9); ol(H.col, Math.max(1.3, 1.5 * u));
       } else {
         const g = 34 * u, L = 62 * u, sg = k > 0 ? 1 : -1, tx = -ux * 5 * u * sg, ty = -uy * 5 * u * sg;
         for (let side = -1; side <= 1; side += 2) {
@@ -1002,12 +1555,12 @@ export function createHud(game) {
           }
           ctx.moveTo(ex, ey); ctx.lineTo(ex + tx, ey + ty);
         }
-        ctx.globalAlpha = 0.7; ol(H.col, Math.max(1, 1.1 * u));
+        ga(0.7); ol(H.col, Math.max(1, 1.1 * u));
         const lab = k > 0 ? String(k * 10) : String(-k * 10), lo = L + 11 * u;
         ot(lab, px + hx * lo, py + hy * lo, H.col, 'center', sm);
         ot(lab, px - hx * lo, py - hy * lo, H.col, 'center', sm);
       }
-      ctx.globalAlpha = 1;
+      ga(1);
     }
     ctx.restore();
     curFont = ''; // restore() reset the context font
@@ -1015,10 +1568,10 @@ export function createHud(game) {
 
   // ---- enemy trackers (called from drawEnemies when H.osd)
   function osdBracketSmall(x, y, d) {
-    ctx.globalAlpha = 0.9 * (1 - smooth(500, 1300, d) * 0.55);
+    ga(0.9 * (1 - smooth(500, 1300, d) * 0.55));
     const s = clamp(2600 / d, 4, 9) * u;
     bracketPath(x, y, s, false); ol(OSD_HOT, Math.max(1, 1.1 * u));
-    ctx.globalAlpha = 1;
+    ga(1);
   }
 
   function osdBracket(e, i, locked, pp) {
@@ -1028,14 +1581,20 @@ export function createHud(game) {
     let s = clamp(rad * 1.6, 9 * u, 26 * u);
     if (boss) s = clamp(rad * 1.15, 24 * u, 80 * u);
     if (locked) s = Math.max(s, 20 * u) * 1.2;
-    ctx.globalAlpha = locked ? 1 : 1 - smooth(450, 1500, d) * 0.5;
+    ga(locked ? 1 : 1 - smooth(450, 1500, d) * 0.5);
     const sm = Math.round(fs * 0.68);
     bracketPath(x, y, s, false);
     ol(locked ? H.col : OSD_HOT, locked ? Math.max(1.6, 2 * u) : Math.max(1.2, 1.4 * u));
-    const lx = x + s + 5 * u, ty = y - s + sm * 0.5;
+    const lx = x + s + 5 * u;
+    let ty = y - s + sm * 0.5;
+    if (ty < 80 * u) ty = y + s + sm * 1.2 + (e.maxHp > 1 ? 10 * u : 0); // near the top strip: labels below
     ot(boss ? 'CARRIER CORE' : nameOf(e), lx, ty, H.col, 'left', sm);
     ot(Math.round(d) + 'M', lx, ty + sm * 1.15, H.col, 'left', sm);
     const pips = e.maxHp > 1 && !boss;
+    if (hunting(e)) {
+      if (blinkOn(3)) { ctx.beginPath(); ctx.arc(x, y, s * 1.45 + 4 * u, 0, 6.2832); ol(OSD_HOT, Math.max(1.4, 1.8 * u)); }
+      ot('HUNTING', x, y - s * 1.45 - 12 * u, OSD_HOT, 'center', sm);
+    } else if (!locked && e.def && e.def.armorSpeed) ot('ARMR', lx, ty + sm * 2.3, H.col, 'left', sm);
     if (locked) {
       // tracker gate: inner ticks + LOCK tag
       const q = s * 0.38;
@@ -1051,14 +1610,14 @@ export function createHud(game) {
         const ev = e.vel, dx = e.pos.x - pp.x, dy = e.pos.y - pp.y, dz = e.pos.z - pp.z, dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
         closing = -((ev.x - pv.x) * dx + (ev.y - pv.y) * dy + (ev.z - pv.z) * dz) / dl;
       }
-      const minSpd = game.combat && game.combat.ramMinSpeed;
       const own = pv ? Math.hypot(pv.x, pv.y, pv.z) : 0;
-      // ram rule: own speed OR closing speed >= ramMinSpeed, otherwise it is a harmful bump
-      const slow = minSpd != null && closing < minSpd && own < minSpd;
+      // ram rule: own speed OR closing speed >= ramMinSpeed, otherwise it is a harmful bump;
+      // armoured types need closing speed above def.armorSpeed
+      const slow = ramSlow(e, closing, own), armor = !!(e.def && e.def.armorSpeed);
       ot('CLS ' + Math.max(0, Math.round(closing)) + 'M/S', lx, ty + sm * 2.3, slow ? OSD_HOT : H.col, 'left', sm);
       const cy2 = y + s + 13 * u + (pips ? 9 * u : 0);
       if (!slow) oinv('RAM', x, cy2, Math.round(fs * 0.9), H.col, '#000');
-      else { ctx.globalAlpha = blinkOn(3) ? 1 : 0.4; ot('TOO SLOW <' + Math.round(minSpd) + 'M/S', x, cy2, OSD_HOT, 'center', sm); ctx.globalAlpha = 1; }
+      else { ga(blinkOn(3) ? 1 : 0.4); ot((armor ? 'ARMOUR <' : 'TOO SLOW <') + Math.round(ramNeed) + 'M/S', x, cy2, OSD_HOT, 'center', sm); ga(1); }
     }
     if (pips) {
       const pw = 5 * u, gap = 3 * u, n = Math.min(e.maxHp, 8), tot = n * pw + (n - 1) * gap, py = y + s + 5 * u;
@@ -1068,7 +1627,7 @@ export function createHud(game) {
         if (k < e.hp) ofl(H.col); else ol(H.col, Math.max(1, u));
       }
     }
-    ctx.globalAlpha = 1; plain();
+    ga(1); plain();
   }
 
   function osdArrow(e, i, rank) {
@@ -1084,16 +1643,16 @@ export function createHud(game) {
     const a = (0.6 + urg * 0.4) * (urg > 0.75 && !blinkOn(3) ? 0.45 : 1);
     ctx.save();
     ctx.translate(px, py); ctx.rotate(ang);
-    ctx.globalAlpha = a;
+    ga(a);
     ctx.beginPath(); ctx.moveTo(-size * 0.55, -size * 0.85); ctx.lineTo(size * 0.45, 0); ctx.lineTo(-size * 0.55, size * 0.85);
     if (urg > 0.5) { ctx.moveTo(-size * 1.15, -size * 0.85); ctx.lineTo(-size * 0.15, 0); ctx.lineTo(-size * 1.15, size * 0.85); }
     ol(OSD_HOT, Math.max(1.6, 2 * u));
     ctx.restore();
     if (rank < 3) {
-      ctx.globalAlpha = a;
+      ga(a);
       const tx = px - ax * (size + 16 * u), ty = py - ay * (size + 10 * u);
       ot(Math.round(eDist[i]) + 'M', clamp(tx, 30 * u, W - 30 * u), clamp(ty, 20 * u, Hh - 20 * u), H.col, 'center', Math.round(fs * 0.68));
-      ctx.globalAlpha = 1;
+      ga(1);
     }
   }
 
@@ -1112,15 +1671,27 @@ export function createHud(game) {
         ctx.fillStyle = OSD_INK; ctx.fillRect(bx - b, base - h - b, bw + 2 * b, h + 2 * b);
         ctx.fillStyle = i < n ? c : OSD_EMPTY; ctx.fillRect(bx, base - h, bw, h);
       }
-      ctx.globalAlpha = q < 0.25 && !blinkOn(2) ? 0.35 : 1;
+      ga(q < 0.25 && !blinkOn(2) ? 0.35 : 1);
       ot('LQ ' + (lost ? 0 : Math.round(q * 100)), x + 36 * u, y, c, 'left', px);
-      ctx.globalAlpha = 1;
+      ga(1);
       ot('RSSI ' + rssi + 'DBM  LAT ' + latMs + 'MS', x, y + 19 * u, OSD_DIM, 'left', sm);
+      const jam = jamLevel();
+      if (jam > 0.03) {
+        ga(jam > 0.5 && !blinkOn(3) ? 0.4 : 1);
+        ot('JAM', x + 104 * u, y, OSD_HOT, 'left', px);
+        oseg(x + 142 * u, y - 4 * u, 50 * u, 8 * u, jam, 5, OSD_HOT, null);
+        ga(1);
+      }
     }
     // mission
     let yy = y + 50 * u;
     const wv = sys.waves;
-    if (wv && wv.index > 0) {
+    if (misOn) {
+      const ph = game.mission && game.mission.phase;
+      ot('M' + (misDef.index || '') + ' ' + upper(misDef.name || ''), x, yy, H.col, 'left', px);
+      if (ph && ph.name && ph.id !== 'prelaunch') ot(upper(ph.name), x, yy + 19 * u, OSD_DIM, 'left', sm);
+      else if (misDef.tagline && pl && pl.state === 'ready') ot(upper(misDef.tagline).slice(0, 34), x, yy + 19 * u, OSD_DIM, 'left', sm);
+    } else if (wv && wv.index > 0) {
       if (wv.state === 'countdown' && wv.countdown > 0) {
         ot((nextBoss ? 'BOSS IN ' : 'NEXT WAVE ') + Math.ceil(wv.countdown) + 'S', x, yy, nextBoss ? OSD_HOT : H.col, 'left', px);
       } else {
@@ -1129,9 +1700,10 @@ export function createHud(game) {
         if (wv.remaining != null) ot('HOSTILES ' + wv.remaining, x, yy + 19 * u, H.col, 'left', sm);
       }
     }
-    // score
-    const sc = sys.score; if (!sc) return;
+    // score (secondary game layer)
+    const sc = sys.score; if (!sc) return y + 150 * u;
     yy = y + 100 * u;
+    layer(0.75);
     ot('SCORE ' + fmt(sc.score || 0), x, yy, H.col, 'left', px);
     const combo = sc.combo || 1;
     ot('KILLS ' + (sc.kills || 0) + (combo > 1 ? '  X' + (Number.isInteger(combo) ? combo : combo.toFixed(1)) : ''), x, yy + 19 * u, H.col, 'left', sm);
@@ -1141,6 +1713,8 @@ export function createHud(game) {
       ctx.fillStyle = OSD_EMPTY; ctx.fillRect(x, by, bw3, 3 * u);
       ctx.fillStyle = H.col; ctx.fillRect(x, by, bw3 * v, 3 * u);
     }
+    layer(1);
+    return y + 150 * u;
   }
 
   // ---- top centre: REC, heading tape, flight timer, home arrow, boss
@@ -1153,7 +1727,8 @@ export function createHud(game) {
     if (flying) ot('FLY ' + mmss(flyTime), cx + 150 * u, y, H.col, 'left', sm);
     if (piloting) osdCompass(y);
     if (flying) osdHome(pl, y + 44 * u);
-    osdBoss(y + 70 * u);
+    const t = drawTimer(y + 70 * u, Math.round(fs * 1.05));
+    osdBoss(y + (t ? 96 : 70) * u);
   }
 
   function osdCompass(y) {
@@ -1229,24 +1804,62 @@ export function createHud(game) {
     const crit = bat < 0.1, low = bat < 0.25, on = blinkOn(2);
     const c = crit ? OSD_HOT : H.col;
     const big = Math.round(fs * 1.3), sm = Math.round(fs * 0.72);
-    const vs = (OSD_CELL_EMPTY + (OSD_CELL_FULL - OSD_CELL_EMPTY) * bat).toFixed(2) + 'V';
-    ctx.globalAlpha = low && !on ? 0.35 : 1; ot(vs, xr, y, c, 'right', big); ctx.globalAlpha = 1;
+    const bs = sys.battery || {};
+    // loaded cell voltage (the battery system's sag when present), else derived from the charge
+    let cell = typeof bs.voltage === 'number' ? bs.voltage : OSD_CELL_EMPTY + (OSD_CELL_FULL - OSD_CELL_EMPTY) * bat;
+    if (cell > 5) cell /= Math.max(1, Math.round(cell / 3.9)); // a pack voltage: show it per cell
+    const vs = cell.toFixed(2) + 'V';
+    ga(low && !on ? 0.35 : 1); ot(vs, xr, y, c, 'right', big); ga(1);
     const iw = 24 * u, ih = 12 * u, ix = xr - vs.length * big * 0.56 - 10 * u - iw - 3 * u, iy = y - ih / 2;
     ctx.beginPath(); ctx.rect(ix, iy, iw, ih); ctx.rect(ix + iw, iy + ih * 0.3, 3 * u, ih * 0.4);
     ol(c, Math.max(1.2, 1.4 * u));
     plain(); ctx.fillStyle = c; ctx.fillRect(ix + 2.5 * u, iy + 2.5 * u, (iw - 5 * u) * bat, ih - 5 * u);
-    const amps = sys.battery && sys.battery.drainRate ? sys.battery.drainRate * OSD_PACK_MAH * 3.6 : 0;
-    ot(Math.round(bat * 100) + '%  ' + Math.round(mah) + 'MAH  ' + amps.toFixed(1) + 'A', xr, y + 21 * u, H.col, 'right', sm);
+    const amps = typeof bs.amps === 'number' ? bs.amps : bs.drainRate ? bs.drainRate * OSD_PACK_MAH * 3.6 : 0;
+    const used = typeof bs.mah === 'number' ? bs.mah : mah;
+    ot(Math.round(used) + 'MAH  ' + amps.toFixed(1) + 'A', xr, y + 21 * u, H.col, 'right', sm);
+    // crash damage: a small line, only once the frame has taken hits
     const hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;
-    ctx.globalAlpha = hull < 0.3 && !on ? 0.35 : 1; ot('FRAME ' + Math.round(hull * 100) + '%', xr, y + 41 * u, hull < 0.3 ? OSD_HOT : H.col, 'right', Math.round(fs * 0.88)); ctx.globalAlpha = 1;
+    if (hull < 0.995) { ga(hull < 0.3 && !on ? 0.35 : 1); ot('ARM DMG ' + Math.round((1 - hull) * 100) + '%', xr, y + 40 * u, hull < 0.3 ? OSD_HOT : H.col, 'right', sm); ga(1); }
+    const af = pl.airframes;
+    if (af != null && af !== Infinity) {
+      // spare airframes as small quad glyphs
+      const n = Math.max(0, Math.min(6, af | 0)), g = 9 * u, gy = y + 62 * u;
+      ot((af <= 1 ? 'LAST ' : '') + 'AIRFRAMES', xr - n * (g + 4 * u) - 4 * u, gy, af <= 1 ? OSD_HOT : H.col, 'right', sm);
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const gx = xr - g / 2 - i * (g + 4 * u);
+        ctx.moveTo(gx - g * 0.3, gy - g * 0.3); ctx.lineTo(gx + g * 0.3, gy + g * 0.3); ctx.moveTo(gx + g * 0.3, gy - g * 0.3); ctx.lineTo(gx - g * 0.3, gy + g * 0.3);
+        for (let k = 0; k < 4; k++) { const ex = gx + (k & 1 ? 0.36 : -0.36) * g, ey = gy + (k & 2 ? 0.36 : -0.36) * g; ctx.moveTo(ex + g * 0.17, ey); ctx.arc(ex, ey, g * 0.17, 0, 6.2832); }
+      }
+      ol(af <= 1 ? OSD_HOT : H.col, Math.max(1, 1.1 * u));
+    }
   }
 
   // ---- speed (left) and altitude (right) tapes
   function osdTapes(pl) {
     const spd = pl.speed != null ? pl.speed : (pl.vel ? Math.hypot(pl.vel.x, pl.vel.y, pl.vel.z) : 0);
-    const off = Math.min(300 * u, W * 0.3);
-    osdTape(cx - off, spd * 3.6, 'KM/H', 1);
-    osdTape(cx + off, altitude, 'M', -1);
+    let off = Math.min(300 * u, W * 0.3);
+    if (game.settings && game.settings.hudLadder) {
+      osdTape(cx - off, spd * 3.6, 'KM/H', 1);
+      osdTape(cx + off, altitude, 'M', -1);
+    } else {
+      // plain readouts beside the side bars, like a goggle OSD
+      off = 166 * u;
+      const big = Math.round(fs * 1.15), sm0 = Math.round(fs * 0.78);
+      ot(String(Math.round(spd * 3.6)), cx - off, cy, H.col, 'right', big);
+      ot('KM/H', cx - off, cy + 18 * u, H.col, 'right', sm0);
+      ot(String(Math.round(altitude)), cx + off, cy, H.col, 'left', big);
+      ot('M', cx + off, cy + 18 * u, H.col, 'left', sm0);
+      off -= 14 * u;
+    }
+    const sm = Math.round(fs * 0.78), fl = pl.flight;
+    if (fl && fl.gLoad != null) {
+      const g = fl.gLoad, hot = g > 5;
+      ga(hot && !blinkOn(3) ? 0.45 : 1);
+      ot(g.toFixed(1) + 'G', cx - off - 14 * u, cy + 42 * u, hot ? OSD_HOT : H.col, 'right', Math.round(fs * 0.95));
+      ga(1);
+    }
+    drawWind(pl, cx + off + 14 * u, cy + 42 * u, sm);
   }
   function osdTape(x, val, unit, side) {
     const half = 62 * u, pp = 1.3 * u, step = 10, major = 50;
@@ -1256,7 +1869,7 @@ export function createHud(game) {
       ctx.moveTo(x, y); ctx.lineTo(x + side * len, y);
     }
     ctx.moveTo(x, cy - half); ctx.lineTo(x, cy + half);
-    ctx.globalAlpha = 0.7; ol(H.col, Math.max(1, 1.1 * u)); ctx.globalAlpha = 1;
+    ga(0.7); ol(H.col, Math.max(1, 1.1 * u)); ga(1);
     // pointer at the current value
     const t = 7 * u;
     ctx.beginPath(); ctx.moveTo(x - side * 2 * u, cy); ctx.lineTo(x - side * (2 * u + t), cy - t * 0.7); ctx.lineTo(x - side * (2 * u + t), cy + t * 0.7); ctx.closePath();
@@ -1271,26 +1884,36 @@ export function createHud(game) {
     const fl = pl.flight;
     const thr = fl && fl.throttle != null ? Math.round(clamp01(fl.throttle) * 100) : -1;
     const bo = Math.round(clamp01(pl.boost == null ? 1 : pl.boost) * 100);
-    const mode = pstate === 'launching' ? 'LAUNCH' : pl.boosting ? 'BOOST' : 'ANGL';
-    ot(mode + '   THR ' + (thr < 0 ? '--' : thr) + '%   BST ' + bo + '%', cx, Hh - 28 * u, H.col, 'center', Math.round(fs * 0.82));
+    const m = (fl && fl.mode) || (game.settings && game.settings.flightMode) || 'angle';
+    const armed = !fl || fl.armed !== false || pstate === 'flying' || pstate === 'launching';
+    const mode = !armed ? 'DISARMED' : pstate === 'launching' ? 'LAUNCH' : m === 'acro' ? 'ACRO' : 'ANGL';
+    const t = fl && fl.thrust != null ? Math.round(clamp01(fl.thrust) * 100) : thr;
+    if (clock - modeT < 1.5 && !blinkOn(4)) ga(0.4);
+    const fr = Math.round(fs * 0.82);
+    ot(mode + '   THR ' + (t < 0 ? '--' : t) + '%', cx, Hh - 28 * u, H.col, 'center', fr);
+    // boost flag only while boosting (blinking) or while it refills
+    if (pl.boosting) { if (blinkOn(3)) oinv('BST', cx + 112 * u, Hh - 28 * u, fr, H.col, '#000'); }
+    else if (bo < 100) ot('BST ' + bo + '%', cx + 92 * u, Hh - 28 * u, H.col, 'left', fr);
+    ga(1);
   }
 
   // ---- bottom-left: site integrity
   function osdSites(sys, x, yb) {
-    const def = sys.defense; if (!def || !def.sites) return;
+    const def = sys.defense; if (!def || !def.sites || !nSites) return yb + 8 * u;
     const sm = Math.round(fs * 0.78), rowH = 19 * u, cw = sm * 0.56, on = blinkOn(2.5);
-    for (let i = 0; i < 3; i++) {
-      const id = SITE_IDS[i], s = def.sites[id]; if (!s) continue;
-      const y = yb - (2 - i) * rowH, v = clamp01(s.integrity == null ? 1 : s.integrity);
-      const fail = id !== 'relay';
-      const danger = (fail && v < FAIL_FRACTION + 0.1) || (s.underAttack && v < 0.5);
+    for (let i = 0; i < nSites; i++) {
+      const id = siteList[i], s = def.sites[id]; if (!s) continue;
+      const y = yb - (nSites - 1 - i) * rowH, v = clamp01(s.integrity == null ? 1 : s.integrity);
+      const fail = siteCritical(id), ff = siteFail(id);
+      const danger = (fail && v < ff + 0.1) || (s.underAttack && v < 0.5);
       const c = danger ? OSD_HOT : H.col;
       if (s.underAttack && on) ot('!', x, y, OSD_HOT, 'left', sm);
-      ot(SITE_SHORT[id], x + cw * 1.5, y, c, 'left', sm);
+      ot(siteLong(id), x + cw * 1.5, y, c, 'left', sm);
       const bx = x + cw * 10, bw = 84 * u;
-      oseg(bx, y - 3.5 * u, bw, 7 * u, v, 10, c, fail ? FAIL_FRACTION : null);
+      oseg(bx, y - 3.5 * u, bw, 7 * u, v, 10, c, fail ? ff : null);
       ot(Math.round(v * 100) + '%', bx + bw + 7 * u, y, c, 'left', sm);
     }
+    return yb - (nSites - 1) * rowH;
   }
 
   // ---- bottom-right: minimal scope
@@ -1310,7 +1933,7 @@ export function createHud(game) {
       ctx.moveTo(rx + Math.sin(hf) * r1, ry - Math.cos(hf) * r1); ctx.lineTo(rx + Math.sin(hf) * R * 0.75, ry - Math.cos(hf) * R * 0.75);
       ctx.moveTo(rx - Math.sin(hf) * r1, ry - Math.cos(hf) * r1); ctx.lineTo(rx - Math.sin(hf) * R * 0.75, ry - Math.cos(hf) * R * 0.75);
     }
-    ctx.globalAlpha = 0.6; ol(H.col, Math.max(1, u)); ctx.globalAlpha = 1;
+    ga(0.6); ol(H.col, Math.max(1, u)); ga(1);
     ot('N', rx - fwdX * (R + 9 * u), ry + fwdZ * (R + 9 * u), H.col, 'center', sm);
     ot(RADAR_RANGE + 'M', rx + R + 4 * u, ry + R + 6 * u, OSD_DIM, 'right', sm);
     // pads
@@ -1326,13 +1949,15 @@ export function createHud(game) {
     }
     // sites
     const ls = layoutSites(), ds = sys.defense && sys.defense.sites, on = blinkOn(2.5);
-    for (let i = 0; i < 3; i++) {
-      const id = SITE_IDS[i], s = ls[id]; if (!s) continue;
+    const ns = nSites || 3;
+    for (let i = 0; i < ns; i++) {
+      const id = nSites ? siteList[i] : SITE_IDS[i], s = ls[id]; if (!s || s.x == null) continue;
       radarXY(s.x - pp.x, s.z - pp.z, rightX, rightZ, R, 0.86);
       const st = ds && ds[id], v = st ? st.integrity : 1;
-      const hot = (id !== 'relay' && v < FAIL_FRACTION + 0.1) || (st && st.underAttack && on);
-      ot(id === 'village' ? 'V' : id === 'plant' ? 'P' : 'R', rx + rpx, ry + rpy, hot ? OSD_HOT : H.col, 'center', Math.round(fs * 0.7));
+      const hot = (siteCritical(id) && v < siteFail(id) + 0.1) || (st && st.underAttack && on);
+      ot(siteShort(id)[0], rx + rpx, ry + rpy, hot ? OSD_HOT : H.col, 'center', Math.round(fs * 0.7));
     }
+    radarMarkers(pp, rx, ry, R, rightX, rightZ);
     // enemies
     const list = game.enemies && game.enemies.list;
     let beyond = 0;
@@ -1347,6 +1972,8 @@ export function createHud(game) {
         const X = rx + rpx, Y = ry + rpy;
         if (e.isBoss && e.type !== 'carrierPod') {
           ctx.beginPath(); ctx.arc(X, Y, 4.5 * u, 0, 6.2832); ol(OSD_HOT, Math.max(1.2, 1.5 * u));
+        } else if (NEW_BLIP[e.type]) {
+          newBlip(e, X, Y, 3 * u, R, OSD_HOT);
         } else if (e.type === 'kamikaze') {
           const sz = 3.2 * u; ctx.beginPath(); ctx.moveTo(X, Y - sz); ctx.lineTo(X + sz, Y + sz); ctx.lineTo(X - sz, Y + sz); ctx.closePath(); ofl(OSD_HOT);
         } else {
@@ -1362,39 +1989,38 @@ export function createHud(game) {
   }
 
   // ---- warnings (centre, below the crosshair), messages, banner
+  /** ONE warning line at a time, goggle style. Priority: RXLOSS > LAND NOW > BATT LOW > PULL UP >
+   *  hunter > jamming > arming refusals > range / link > site alerts. */
   function osdWarnings(pl, sys) {
     nWarns = 0;
     const piloting = pl && (pl.state === 'flying' || pl.state === 'launching');
-    if (piloting) {
-      const bat = pl.battery == null ? 1 : pl.battery;
-      if (bat < 0.1) addWarn('LAND NOW', 'BATTERY CRITICAL', OSD_HOT, true);
-      else if (bat < 0.25) addWarn('LOW BATTERY', '', H.col, false);
-      const sg = sys.signal, q = pl.signal == null ? 1 : pl.signal;
-      if (sg && sg.lostFor > 0) {
-        const lim = (TUNING.signal && TUNING.signal.graceTime) || sg.lostLimit || 3;
-        addWarn('RX LOSS', 'FAILSAFE IN ' + Math.max(0, lim - sg.lostFor).toFixed(1) + 'S', OSD_HOT, true);
-      } else if (q < 0.25) addWarn('LINK LOW', '', H.col, true);
-      if (pullUp) addWarn('PULL UP', '', OSD_HOT, true);
-      if (outOfBounds) addWarn('OUT OF RANGE', 'TURN BACK TO THE VALLEY', OSD_HOT, true);
-      if (pl.maxHull && pl.hull / pl.maxHull < 0.3) addWarn('FRAME DAMAGE', '', H.col, false);
+    const sg = sys.signal, q = pl && pl.signal != null ? pl.signal : 1;
+    const bat = pl && pl.battery != null ? pl.battery : 1;
+    if (piloting && sg && sg.lostFor > 0) {
+      const lim = (TUNING.signal && TUNING.signal.graceTime) || sg.lostLimit || 3;
+      addWarn('RXLOSS', 'FAILSAFE IN ' + Math.max(0, lim - sg.lostFor).toFixed(1) + 'S', OSD_HOT, true);
     }
+    if (piloting && bat < 0.1) addWarn('LAND NOW', 'LAND ON A PAD TO RECHARGE', OSD_HOT, true);
+    else if (piloting && bat < 0.25) addWarn('BATT LOW', '', OSD_HOT, false);
+    if (piloting && pullUp) addWarn('PULL UP', '', OSD_HOT, true);
+    if (pl && pl.alive !== false && anyHunter()) addWarn('HUNTER LOCK', 'BREAK - DRAG IT INTO TERRAIN', OSD_HOT, true);
+    if (piloting && jamLevel() > 0.4) addWarn('JAMMED', 'RAM THE JAMMER', OSD_HOT, true);
+    if (clock - armFailT < 2) addWarn(armFailReason === 'angle' ? 'ANGLE' : 'THROTTLE', armFailReason === 'angle' ? 'NOT LEVEL - CANNOT ARM' : 'LOWER THROTTLE TO ARM', OSD_HOT, false);
+    if (piloting && outOfBounds) addWarn('OUT OF RANGE', 'TURN BACK TO THE VALLEY', OSD_HOT, true);
+    if (piloting && !(sg && sg.lostFor > 0) && q < 0.25) addWarn('LINK LOW', '', H.col, true);
     const ds = sys.defense && sys.defense.sites;
-    if (ds) for (let i = 0; i < 3; i++) {
-      const id = SITE_IDS[i], s = ds[id]; if (!s || !s.underAttack) continue;
+    if (ds) for (let i = 0; i < nSites; i++) {
+      const id = siteList[i], s = ds[id]; if (!s || !s.underAttack) continue;
       const crit = s.integrity < 0.5;
-      addWarn(siteName(id) + (crit ? ' CRITICAL' : ' UNDER ATTACK'), '', crit ? OSD_HOT : H.col, crit);
+      addWarn(siteLong(id) + (crit ? ' CRITICAL' : ' UNDER ATTACK'), '', crit ? OSD_HOT : H.col, crit);
     }
-    const on = blinkOn(2.5), px = Math.round(fs * 1.0), sm = Math.round(fs * 0.75);
-    let y = cy + 124 * u;
-    const max = Math.min(nWarns, 4);
-    for (let i = 0; i < max; i++) {
-      const w = warns[i];
-      ctx.globalAlpha = w.blink && !on ? 0.3 : 1;
-      ot(w.text, cx, y, w.color, 'center', px);
-      if (w.sub) ot(w.sub, cx, y + 17 * u, w.color, 'center', sm);
-      y += (w.sub ? 38 : 21) * u;
-    }
-    ctx.globalAlpha = 1;
+    if (!nWarns) return;
+    const w = warns[0], px = Math.round(fs * 1.05), sm = Math.round(fs * 0.75);
+    const y = cy + 112 * u;
+    ga(w.blink && !blinkOn(2.5) ? 0.3 : 1);
+    ot(w.text, cx, y, w.color, 'center', px);
+    if (w.sub) ot(w.sub, cx, y + 18 * u, w.color, 'center', sm);
+    ga(1);
   }
 
   function osdMessages(yBase) {
@@ -1403,22 +2029,23 @@ export function createHud(game) {
     for (let k = 0; k < TOASTS && shown < 3; k++) {
       const t = toasts[(toastHead - 1 - k + TOASTS * 2) % TOASTS];
       if (t.age >= 3.2) continue;
-      ctx.globalAlpha = 1 - smooth(2.7, 3.2, t.age);
+      ga(1 - smooth(2.7, 3.2, t.age));
       ot(t.text, cx, y, t.kind === 'bad' ? OSD_HOT : H.col, 'center', sm);
       y -= 18 * u; shown++;
     }
-    ctx.globalAlpha = 1;
+    ga(1);
   }
 
   function osdBanner(sys) {
-    const y = Hh * 0.29;
+    // top third, under the heading strip / home / timer / boss rows, so it never covers the trackers
+    const y = 28 * u + (game.mission && game.mission.timer ? 124 : 98) * u + (bossShown() ? 30 * u : 0);
     if (banner.dur > 0) {
       const t = banner.t;
       if (t < 0.45 && Math.floor(t * 12) % 2 === 1) return; // blink in
-      ctx.globalAlpha = 1 - smooth(banner.dur - 0.35, banner.dur, t);
-      ot(banner.text, cx, y, banner.boss ? OSD_HOT : H.col, 'center', Math.round(fs * 2.1));
-      if (banner.sub && banner.sub !== banner.text) ot(banner.sub, cx, y + 28 * u, H.col, 'center', Math.round(fs * 0.85));
-      ctx.globalAlpha = 1;
+      ga(0.72 * (1 - smooth(banner.dur - 0.35, banner.dur, t)));
+      ot(banner.text, cx, y, banner.boss ? OSD_HOT : H.col, 'center', Math.round(fs * 1.5));
+      if (banner.sub && banner.sub !== banner.text) ot(banner.sub, cx, y + 22 * u, H.col, 'center', Math.round(fs * 0.8));
+      ga(1);
       return;
     }
     const wv = sys.waves;
@@ -1435,13 +2062,13 @@ export function createHud(game) {
     if (lastCause) ot((CAUSES[lastCause] || lastCause).toUpperCase(), cx, y0 + 30 * u, H.col, 'center', Math.round(fs * 0.85));
     const pads = (game.world && game.world.pads) || [];
     const ds = sys.defense && sys.defense.sites, on = blinkOn(2.5);
-    const md = Math.round(fs * 0.95), sm = Math.round(fs * 0.7), x0 = cx - 270 * u, rowH = 32 * u;
+    const md = Math.round(fs * 0.95), sm = Math.round(fs * 0.7), x0 = cx - 300 * u, rowH = 32 * u;
     let y = Hh * 0.36;
     if (lastCause) ot('SELECT LAUNCH PAD', x0, y - 6 * u, H.col, 'left', md);
     y += 18 * u;
     ot('KEY', x0, y, OSD_DIM, 'left', sm); ot('PAD', x0 + 50 * u, y, OSD_DIM, 'left', sm);
-    ot('COVERS', x0 + 130 * u, y, OSD_DIM, 'left', sm); ot('SITE', x0 + 290 * u, y, OSD_DIM, 'left', sm);
-    ctx.beginPath(); ctx.moveTo(x0, y + 10 * u); ctx.lineTo(x0 + 540 * u, y + 10 * u); ctx.globalAlpha = 0.6; ol(H.col, Math.max(1, u)); ctx.globalAlpha = 1;
+    ot('COVERS', x0 + 196 * u, y, OSD_DIM, 'left', sm); ot('NEAREST SITE', x0 + 340 * u, y, OSD_DIM, 'left', sm);
+    ctx.beginPath(); ctx.moveTo(x0, y + 10 * u); ctx.lineTo(x0 + 600 * u, y + 10 * u); ga(0.6); ol(H.col, Math.max(1, u)); ga(1);
     y += 10 * u;
     for (let i = 0; i < pads.length; i++) {
       const p = pads[i], ry = y + rowH * (i + 0.65);
@@ -1450,10 +2077,10 @@ export function createHud(game) {
       const c = fail && v < FAIL_FRACTION + 0.1 ? OSD_HOT : H.col;
       ot('[' + (i + 1) + ']', x0, ry, H.col, 'left', md);
       ot(String(p.name || 'PAD ' + (i + 1)).toUpperCase(), x0 + 50 * u, ry, H.col, 'left', md);
-      ot(String(p.label || SITE_SHORT[id]).toUpperCase(), x0 + 130 * u, ry, H.col, 'left', md);
-      ot(OSD_SITE[id] + ' ' + Math.round(v * 100) + '%', x0 + 290 * u, ry, c, 'left', md);
-      oseg(x0 + 390 * u, ry - 4 * u, 90 * u, 8 * u, v, 10, c, fail ? FAIL_FRACTION : null);
-      if (atk && on) ot('ATTACK', x0 + 540 * u, ry, OSD_HOT, 'right', sm);
+      ot(String(p.label || SITE_SHORT[id]).toUpperCase(), x0 + 196 * u, ry, H.col, 'left', md);
+      ot(OSD_SITE[id] + ' ' + Math.round(v * 100) + '%', x0 + 340 * u, ry, c, 'left', md);
+      oseg(x0 + 440 * u, ry - 4 * u, 90 * u, 8 * u, v, 10, c, fail ? FAIL_FRACTION : null);
+      if (atk && on) ot('ATTACK', x0 + 600 * u, ry, OSD_HOT, 'right', sm);
     }
     y += rowH * pads.length + 26 * u;
     const st = pl.selectTimer;
@@ -1463,7 +2090,7 @@ export function createHud(game) {
       oseg(cx - tw / 2, y + 14 * u, tw, 6 * u, st / maxT, 26, H.col);
       y += 46 * u;
     }
-    ot('PRESS 1 2 3 TO DEPLOY', cx, y, OSD_DIM, 'center', sm);
+    ot(pads.length === 1 ? 'PRESS 1 TO DEPLOY' : pads.length === 2 ? 'PRESS 1 OR 2 TO DEPLOY' : 'PRESS 1 2 3 TO DEPLOY', cx, y, OSD_DIM, 'center', sm);
   }
   function osdLaunching() {
     if (blinkOn(2)) ot('ARMED', cx, cy - 64 * u, H.col, 'center', Math.round(fs * 1.9));
@@ -1471,12 +2098,14 @@ export function createHud(game) {
   }
   function osdDead() {
     const sig = lastCause === 'signal';
-    if (blinkOn(1.5)) ot(sig ? 'RX LOSS' : 'DISARMED', cx, cy - 12 * u, OSD_HOT, 'center', Math.round(fs * 2.1));
+    if (blinkOn(1.5)) ot(sig ? 'RX LOSS' : 'DRONE DOWN', cx, cy - 12 * u, OSD_HOT, 'center', Math.round(fs * 2.1));
     if (lastCause) ot((CAUSES[lastCause] || lastCause).toUpperCase(), cx, cy + 20 * u, H.col, 'center', Math.round(fs * 0.85));
   }
 
   const api = {
     update, draw, resize, toast, canvas, visible: true, wasHidden: false,
+    /** Wipe the canvas (used when the HUD is hidden for clean screenshots). */
+    clear() { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); },
     destroy() { for (const o of offs) o && o(); window.removeEventListener('resize', resize); canvas.remove(); },
   };
   return api;

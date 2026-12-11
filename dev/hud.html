@@ -7,163 +7,254 @@
 <script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #223; }
-  body { transition: background .3s; }
   body.tA { background: linear-gradient(#3f6fb4, #9fc0de 45%, #e6b88a 60%, #6c9a56 62%, #4d7a42); }
   body.tB { background: linear-gradient(#878c92, #a2a5a6 50%, #6b6f55 52%, #4c5040); }
   body.tC { background: linear-gradient(#2386e8, #c4ecff 55%, #6fd04a 57%, #3da838); }
   body.tD { background: linear-gradient(#0d0826, #4a1c66 40%, #ff6a3c 56%, #1d1740 57%, #0c0a18); }
-  #note { position: fixed; left: 8px; top: 8px; font: 11px monospace; color: #fff8; z-index: 1; display: none; }
 </style>
 </head>
 <body>
-<div id="note"></div>
+<!--
+  HUD + menu sandbox. Query options:
+    theme=A|B|C|D
+    state=flying (default) | ready | armed | landed | selecting | launching | dead
+          | title | missions | briefing | pause | debrief | debrieffail | gameover | settings
+    mission=0          endless mock (waves) instead of the campaign mock (objectives, markers, timer, radio)
+    pads=1|2|3         active pads          id=m1..m8 (briefing)      airframes=N (Infinity hides)
+    jam=1  lockon=1  deflect=1  heavy=1 (locked target is armoured)  newtypes=0  skill=0  acro=1
+    warn=1  boss=0|1  slow=1  roll=<sway multiplier>  gate=0
+  window.__game, window.__hud, window.__menus are exposed for --script use.
+-->
 <script type="module">
 import * as THREE from 'three';
 import { createHud } from '../src/ui/hud.js';
 import { createMenus } from '../src/ui/menus.js';
 import { createEvents } from '../src/core/events.js';
 import { LAYOUT } from '../src/world/layout.js';
+import { heightAt, surfaceAt } from '../src/world/terrain.js';
+import { MISSIONS, missionById } from '../src/missions/missions.js';
 
 const q = new URLSearchParams(location.search);
-const THEME = (q.get('theme') || 'A').toUpperCase();
-const STATE = q.get('state') || 'playing';
-const WARN = q.get('warn') === '1';
-const BOSS = q.get('boss') !== '0';
-const SLOW = q.get('slow') === '1';   // player and locked target too slow to ram: shows the TOO SLOW cue
-const ROLL = q.get('roll') == null ? 1 : Number(q.get('roll')); // camera roll/pitch sway multiplier (horizon test)
+const flag = (k, d = false) => (q.has(k) ? q.get(k) !== '0' : d);
+const THEME = (q.get('theme') || 'B').toUpperCase();
+const STATE = q.get('state') || 'flying';
+const MENU_STATES = ['title', 'missions', 'briefing', 'pause', 'debrief', 'debrieffail', 'gameover', 'settings'];
+const isMenu = MENU_STATES.includes(STATE);
+const CAMPAIGN = flag('mission', true);
+const WARN = flag('warn'), SLOW = flag('slow'), JAM = flag('jam'), LOCKON = flag('lockon'), DEFLECT = flag('deflect');
+const HEAVY = flag('heavy'), NEWTYPES = flag('newtypes', true), SKILL = flag('skill', true), GATE = flag('gate', true);
+const BOSS = flag('boss', !CAMPAIGN);
+const NPADS = Math.max(1, Math.min(3, Number(q.get('pads') || (CAMPAIGN ? 2 : 3))));
+const AIRFRAMES = q.has('airframes') ? Number(q.get('airframes')) : (CAMPAIGN ? 3 : Infinity);
+const ROLL = q.get('roll') == null ? 1 : Number(q.get('roll'));
+const ground = STATE === 'ready' || STATE === 'armed' || STATE === 'landed';
 
 const THEMES = {
-  A: { id: 'A', hud: { col: '#ffffff', enemy: '#ff5a4a', accent: '#ffd24a', warn: '#ffb020', font: '"Segoe UI", system-ui, sans-serif', weight: 600, lw: 1.5, glow: 0, outline: null, osd: false, panel: 'rgba(20,30,40,.35)' } },
-  B: { id: 'B', hud: { col: '#f4f4f4', enemy: '#f4f4f4', accent: '#f4f4f4', warn: '#f4f4f4', font: '"Consolas", "Courier New", monospace', weight: 700, lw: 1.5, glow: 0, outline: null, osd: true, panel: 'rgba(0,0,0,.25)' } }, // matches src/world/theme.js
-  C: { id: 'C', hud: { col: '#ffffff', enemy: '#ff3c3c', accent: '#ffcf2a', warn: '#ffa31a', font: '"Segoe UI", "Arial Black", sans-serif', weight: 800, lw: 3.5, glow: 0, outline: '#1c2a44', osd: false, panel: 'rgba(28,42,68,.55)' } },
-  D: { id: 'D', hud: { col: '#4af2ff', enemy: '#ff3aa0', accent: '#ffe14a', warn: '#ffb84a', font: '"Consolas", "Segoe UI", monospace', weight: 600, lw: 1.5, glow: 10, outline: null, osd: false, panel: 'rgba(10,20,40,.45)' } },
+  A: { id: 'A', hud: { col: '#ffffff', enemy: '#ff5040', accent: '#ffd24a', warn: '#ffb020', font: '"Segoe UI", system-ui, sans-serif', weight: 600, lw: 1.5, glow: 0, outline: null, osd: false, panel: 'rgba(20,30,40,.35)' } },
+  B: { id: 'B', hud: { col: '#f4f4f4', enemy: '#f4f4f4', accent: '#f4f4f4', warn: '#f4f4f4', font: '"Consolas", "Courier New", monospace', weight: 700, lw: 1.5, glow: 0, outline: null, osd: true, panel: 'rgba(0,0,0,.25)' } },
+  C: { id: 'C', hud: { col: '#ffffff', enemy: '#ff3c3c', accent: '#ffcf2a', warn: '#ffa31a', font: '"Segoe UI", "Arial Black", system-ui, sans-serif', weight: 800, lw: 3.2, glow: 0, outline: '#1c2a44', osd: false, panel: 'rgba(28,42,68,.55)' } },
+  D: { id: 'D', hud: { col: '#4af2ff', enemy: '#ff3aa0', accent: '#ffe04a', warn: '#ffb020', font: '"Consolas", "Segoe UI", monospace', weight: 600, lw: 1.5, glow: 10, outline: null, osd: false, panel: 'rgba(10,20,40,.45)' } },
 };
 
-const heightAt = (x, z) => 24 + 14 * Math.sin(x / 110) * Math.cos(z / 140);
+// ---- world mock: real layout + terrain data
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 4000);
-const pads = LAYOUT.pads.map(p => ({ ...p, pos: new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z) }));
+const allPads = [...LAYOUT.pads, ...LAYOUT.forwardPads].map(p => ({ ...p, pos: new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z) }));
+const padIds = NPADS === 1 ? ['pad-e'] : NPADS === 2 ? ['pad-a', 'pad-d'] : ['pad-a', 'pad-b', 'pad-c'];
+const pads = padIds.map(id => allPads.find(p => p.id === id));
+const wind = new THREE.Vector3(7, 0, 4);
+const world = {
+  heightAt, surfaceAt, layout: LAYOUT, pads, allPads, wind,
+  windAt: (pos, out) => out.set(wind.x + Math.sin(T * 0.7) * 2, 0, wind.z),
+  routes: {}, landmarks: {},
+};
+
+const startPad = pads[0];
+const pos = ground ? new THREE.Vector3(startPad.pos.x, startPad.pos.y + 0.4, startPad.pos.z) : new THREE.Vector3(-120, 95, 160);
+const flight = { throttle: 0.64, thrust: 0.6, pitch: 0, roll: 0, yaw: 0, mode: flag('acro') ? 'acro' : 'angle', armed: STATE !== 'ready', grounded: ground, gLoad: 1.6, airspeed: 30, forward: new THREE.Vector3(0, 0, -1) };
+const player = {
+  pos, vel: ground ? new THREE.Vector3() : new THREE.Vector3(2, 0, -34), flight,
+  state: ground ? (STATE === 'landed' ? 'landed' : 'ready') : ['selecting', 'launching', 'dead'].includes(STATE) ? STATE : 'flying',
+  alive: !['selecting', 'dead'].includes(STATE),
+  hull: STATE === 'landed' ? 55 : 78, maxHull: 100, battery: WARN ? 0.08 : STATE === 'landed' ? 0.35 : STATE === 'ready' || STATE === 'armed' ? 1 : 0.62,
+  signal: WARN ? 0 : JAM ? 0.35 : ground ? 0.98 : 0.7, boost: 0.55, boosting: false, speed: ground ? 0 : 34, selectTimer: 5.3, selectTimeout: 7,
+  airframes: AIRFRAMES, onPad: ground ? startPad : null, lastPad: 0,
+};
+const sites = CAMPAIGN
+  ? { village: { integrity: 0.92, underAttack: false }, plant: { integrity: 1 }, relay: { integrity: 1 }, bridge: { integrity: 0.64, underAttack: true }, convoy: { integrity: 0.81, underAttack: false } }
+  : { village: { integrity: 0.87, underAttack: true }, plant: { integrity: 0.52, underAttack: false }, relay: { integrity: 1, underAttack: false } };
+
+const mdef = CAMPAIGN ? { ...(missionById('m3') || {}), sites: ['convoy', 'bridge', 'village'] } : (missionById('endless') || { id: 'endless', name: 'Long Watch' });
+const mission = {
+  def: mdef, state: 'active', time: 312,
+  phase: CAMPAIGN ? (ground ? { id: 'prelaunch', name: 'Pre-flight', index: 0, count: 3 } : { id: 'escort', name: 'Convoy rolling', index: 1, count: 3 }) : null,
+  objectives: CAMPAIGN ? [
+    { id: 'escort', text: 'Escort the convoy to the plant gate', kind: 'primary', state: 'active', progress: 0.42, count: null },
+    { id: 'bridge', text: 'Keep Brindle Bridge standing', kind: 'primary', state: 'active', progress: null, count: null },
+    { id: 'hunters', text: 'Down the hunters', kind: 'primary', state: 'done', progress: null, count: '2/2' },
+    { id: 'ram', text: 'Ram scouts on the road', kind: 'primary', state: 'active', progress: 0.6, count: '3/5' },
+    { id: 'under', text: 'Fly under the bridge', kind: 'bonus', state: 'active', progress: null, count: null },
+    { id: 'notruck', text: 'Lose no trucks', kind: 'bonus', state: 'failed', progress: null, count: null },
+  ] : [],
+  markers: [],
+  timer: CAMPAIGN ? { label: 'Convoy ETA', seconds: 151, warn: 30 } : null,
+  comms: [], intensity: 0.5,
+};
+if (CAMPAIGN) {
+  const M = mission.markers;
+  if (GATE) { M.push({ id: 'g1', kind: 'gate', pos: new THREE.Vector3(-110, 92, 40), label: 'Gate 1', radius: 9 }); M.push({ id: 'g2', kind: 'gate', pos: new THREE.Vector3(-60, 80, -120), label: 'Gate 2', radius: 9 }); }
+  M.push({ id: 'cv', kind: 'friendly', pos: new THREE.Vector3(60, 70, -30), label: 'Convoy' });
+  M.push({ id: 'obj', kind: 'objective', pos: new THREE.Vector3(-300, 60, -260), label: 'Plant gate' });
+  M.push({ id: 'thr', kind: 'threat', pos: new THREE.Vector3(500, 120, 300), label: 'Raid' });
+  M.push({ id: 'land', kind: 'land', pos: new THREE.Vector3(-380, 30, 420), label: 'Land' });
+  M.push({ id: 'wp', kind: 'waypoint', pos: new THREE.Vector3(-900, 80, 120), label: 'Waypoint' });
+}
+
+const campaignData = MISSIONS.map((m, i) => ({ id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: i < 5, medal: ['gold', 'silver', 'bronze', null][i] || null, best: [18450, 12200, 9100, 3000][i] || 0, done: i < 3 }));
+const settings = { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1 };
 
 const game = {
-  camera, events: createEvents(), state: STATE === 'title' ? 'menu' : STATE === 'pause' ? 'paused' : STATE === 'gameover' ? 'gameover' : 'playing',
-  theme: THEMES[THEME] || THEMES.A,
-  world: { heightAt, layout: LAYOUT, pads },
-  player: {
-    pos: new THREE.Vector3(0, 125, 0), vel: new THREE.Vector3(2, 0, -34), state: STATE === 'selecting' ? 'selecting' : STATE === 'launching' ? 'launching' : STATE === 'dead' ? 'dead' : 'flying',
-    hull: 78, maxHull: 100, battery: WARN ? 0.08 : 0.62, signal: WARN ? 0 : 0.7, boost: 0.55, boosting: false, speed: 34, selectTimer: 5.3, selectTimeout: 7,
-    flight: { throttle: 0.64, pitch: 0, roll: 0, yaw: 0 },
-  },
+  camera, events: createEvents(), mode: CAMPAIGN ? 'campaign' : 'endless',
+  state: isMenu ? ({ title: 'menu', missions: 'menu', briefing: 'menu', settings: 'menu', pause: 'paused', gameover: 'gameover' }[STATE] || 'debrief') : 'playing',
+  theme: THEMES[THEME] || THEMES.B, settings,
+  world, player, mission,
+  campaign: { list: () => campaignData, isUnlocked: id => !!campaignData.find(m => m.id === id)?.unlocked, next: id => { const i = MISSIONS.findIndex(m => m.id === id); return MISSIONS[i + 1]?.id || null; } },
+  input: { controls: { device: q.get('device') || 'keyboard' } },
   enemies: { list: [] },
   combat: { lock: null, ramMinSpeed: 20 },
   systems: {
-    defense: { sites: { village: { integrity: 0.87, underAttack: true, alive: 30, total: 40 }, plant: { integrity: 0.52, underAttack: false }, relay: { integrity: 1, underAttack: false } } },
-    waves: { index: 8, state: 'active', countdown: 0, remaining: 11, current: { index: 8, name: 'Wave 8', boss: false } },
-    signal: { quality: WARN ? 0 : 0.7, lostFor: WARN ? 1.7 : 0 },
+    defense: { sites },
+    waves: CAMPAIGN ? { index: 0, state: 'idle' } : { index: 8, state: 'active', countdown: 0, remaining: 11, current: { index: 8, name: 'Wave 8', boss: false } },
+    signal: { quality: player.signal, lostFor: WARN ? 1.7 : 0, jammed: JAM ? 0.72 : 0 },
     battery: { level: 0.62, drainRate: 0.0042 },
     score: { score: 12450, combo: 3, comboTimer: 0.6, kills: 7, stats: { time: 754 } },
   },
 };
-if (WARN) { game.player.pos.y = 38; game.player.vel.set(5, -9, -30); }
-if (STATE === 'selecting') window.__cause = 'signal';
-if (SLOW) { game.player.vel.set(0, 0, -9); game.player.speed = 9; }
+if (WARN) { player.pos.y = 38; player.vel.set(5, -9, -30); }
+if (SLOW) { player.vel.set(0, 0, -9); player.speed = 9; }
 
-// ---- fake enemies ----
-const TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet'];
-const HP = { scout: 1, kamikaze: 1, bomber: 2, splitter: 2, swarmlet: 1, carrier: 4, carrierPod: 2 };
-const RAD = { scout: 1.2, kamikaze: 1.6, bomber: 3, splitter: 3, swarmlet: .8, carrier: 14, carrierPod: 4 };
-const tgts = [new THREE.Vector3(-260, 40, 120), new THREE.Vector3(280, 40, -160)];
+// ---- fake enemies
+const DEFS = {
+  scout: { hp: 1, r: 1.2, label: 'SCT', threat: 1 }, kamikaze: { hp: 1, r: 1.6, label: 'KMK', threat: 3 }, bomber: { hp: 2, r: 3, label: 'BMB', threat: 3 },
+  splitter: { hp: 2, r: 3, label: 'SPL', threat: 2 }, swarmlet: { hp: 1, r: 0.8, label: 'SWM', threat: 1 }, carrier: { hp: 4, r: 14, label: 'BOSS', threat: 3 }, carrierPod: { hp: 2, r: 4, label: 'POD', threat: 2 },
+  jammer: { hp: 2, r: 2, label: 'JAM', threat: 2, jam: { radius: 260, strength: 0.8 } }, hunter: { hp: 1, r: 1.4, label: 'HNT', threat: 3 },
+  courier: { hp: 1, r: 1.3, label: 'CUR', threat: 2 }, heavy: { hp: 3, r: 3.2, label: 'HVY', threat: 3, armorSpeed: 42 },
+};
 let nid = 1;
-function mk(type, x, y, z, extra = {}) {
-  const e = { id: nid++, type, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), hp: HP[type], maxHp: HP[type], radius: RAD[type], alive: true, isBoss: type === 'carrier',
-    target: { pos: tgts[nid % 2] }, a0: 0, r0: 0, w: 0, y0: y, ...extra };
+function mk(type, extra = {}) {
+  const d = DEFS[type];
+  const e = { id: nid++, type, def: { id: type, ...d }, pos: new THREE.Vector3(), vel: new THREE.Vector3(), hp: d.hp, maxHp: d.hp, radius: d.r, alive: true, isBoss: type === 'carrier', target: null, a0: 0, r0: 0, w: 0, y0: 0, ...extra };
   game.enemies.list.push(e); return e;
 }
-const orbit = [ // [type, angle(deg, 0 = ahead), range, alt, angular speed]
-  ['kamikaze', 4, 150, 118, 0], // locked target near the nose
-  ['scout', -22, 240, 175, 0.02], ['bomber', 28, 330, 95, -0.015], ['splitter', 46, 420, 250, 0.01], ['swarmlet', -30, 200, 100, 0.03],
-  ['swarmlet', -34, 215, 128, 0.03], ['swarmlet', -26, 205, 150, 0.03], ['scout', 12, 520, 60, 0.01], ['kamikaze', -48, 280, 230, 0.02],
-  ['bomber', 75, 380, 210, -0.02], ['scout', -100, 260, 140, 0.03], ['kamikaze', 150, 300, 180, 0.02], ['splitter', 190, 600, 140, 0.01],
-  ['scout', -140, 700, 200, 0.02], ['swarmlet', 8, 880, 230, 0.01],
+const orbit = [ // [type, angle(deg, 0 = ahead), range, alt above player, angular speed]
+  [HEAVY ? 'heavy' : 'kamikaze', 4, 150, 0, 0],
+  ['scout', -22, 240, 50, 0.02], ['bomber', 28, 330, -30, -0.015], ['swarmlet', -30, 200, -25, 0.03], ['swarmlet', -34, 215, 3, 0.03],
+  ['scout', 12, 520, -60, 0.01], ['kamikaze', -48, 280, 100, 0.02], ['scout', -100, 260, 20, 0.03], ['splitter', 190, 600, 20, 0.01],
 ];
-for (const [t, a, r, y, w] of orbit) mk(t, 0, y, 0, { a0: a * Math.PI / 180, r0: r, w });
+if (NEWTYPES) orbit.push(['jammer', 38, 420, 60, 0.004], ['hunter', 150, 220, 10, 0.03], ['courier', -60, 380, -40, 0.02], ['heavy', 70, 300, 30, -0.01]);
+for (const [t, a, r, y, w] of orbit) mk(t, { a0: a * Math.PI / 180, r0: r, w, y0: y });
 if (BOSS) {
-  const boss = mk('carrier', 0, 190, 0, { a0: -0.35, r0: 640, w: 0.004, y0: 190 });
-  for (let i = 0; i < 4; i++) { const p = mk('carrierPod', 0, 190, 0, { a0: -0.35, r0: 640, w: 0.004, parent: boss, off: [[-26, 8], [26, 8], [-26, -8], [26, -8]][i] }); if (i === 3) p.hp = 0, p.alive = false; if (i === 2) p.hp = 1; }
+  const boss = mk('carrier', { a0: -0.35, r0: 640, w: 0.004, y0: 90 });
+  for (let i = 0; i < 3; i++) mk('carrierPod', { a0: -0.35, r0: 640, w: 0.004, y0: 90, parent: boss, off: [[-26, 8], [26, 8], [-26, -8]][i], hp: i === 2 ? 1 : 2 });
   boss.hp = 3;
-  game.enemies.list = game.enemies.list.filter(e => e.alive);
 }
-const lockE = game.enemies.list[0]; lockE.vel.set(0, 0, SLOW ? -2 : 48);
-game.combat.lock = lockE;
-// fake mesh-less pods alive/dead: dead pod removed from list above
+const lockE = ground ? null : game.enemies.list[0];
+if (lockE) { lockE.vel.set(0, 0, SLOW || HEAVY ? 10 : 48); game.combat.lock = lockE; }
+const hunter = game.enemies.list.find(e => e.type === 'hunter');
 
 let T = 0;
 function stepWorld(dt) {
   T += dt;
-  const yaw = Math.sin(T * 0.3) * 0.18;
-  camera.position.copy(game.player.pos);
-  const roll = Math.sin(T * 0.4) * 0.22 * ROLL, pitch = (WARN ? -0.12 : 0.03) + Math.sin(T * 0.23) * 0.08 * ROLL;
+  const yaw = ground ? (startPad.yaw || 0) : Math.sin(T * 0.3) * 0.18;
+  camera.position.copy(player.pos);
+  const roll = ground ? 0 : Math.sin(T * 0.4) * 0.22 * ROLL, pitch = ground ? 0.05 : (WARN ? -0.12 : 0.03) + Math.sin(T * 0.23) * 0.08 * ROLL;
   camera.rotation.set(pitch, yaw, roll, 'YXZ');
-  const fl = game.player.flight; fl.yaw = yaw; fl.pitch = pitch; fl.roll = roll; fl.throttle = 0.55 + 0.2 * Math.sin(T * 0.7);
+  flight.yaw = yaw; flight.pitch = pitch; flight.roll = roll;
+  flight.throttle = 0.55 + 0.2 * Math.sin(T * 0.7);
+  flight.thrust = STATE === 'armed' ? 0.12 + 0.1 * Math.sin(T * 2) : STATE === 'ready' || STATE === 'landed' ? 0 : flight.throttle;
+  flight.gLoad = 1.4 + 0.8 * Math.abs(Math.sin(T * 0.6));
   game.systems.score.stats.time = 754 + T;
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
   for (const e of game.enemies.list) {
-    if (e === lockE) { e.pos.set(6, 120, -130 - 6 * Math.sin(T)); continue; }
-    const a = e.a0 + e.w * T * 6, px = e.pos.x, py = e.pos.y, pz = e.pos.z;
-    // a = 0 means straight ahead (-Z); positive to the right (+X)
-    let x = Math.sin(a) * e.r0, z = -Math.cos(a) * e.r0;
-    if (e.off) { x += e.off[0]; z += e.off[1]; }
-    e.pos.set(x, e.y0 + Math.sin(T * 0.7 + e.id) * 6, z);
-    if (dt > 0) e.vel.set((x - px) / dt, 0, (z - pz) / dt);
+    if (e === lockE) { e.pos.set(player.pos.x + fx * 130 + rx * 6, player.pos.y - 3, player.pos.z + fz * (130 + 6 * Math.sin(T))); continue; }
+    const a = e.a0 + e.w * T * 6, px = e.pos.x, pz = e.pos.z;
+    let ox = Math.sin(a) * e.r0, oz = Math.cos(a) * e.r0; // ox along right, oz along forward
+    if (e.off) { ox += e.off[0]; oz += e.off[1]; }
+    e.pos.set(player.pos.x + rx * ox + fx * oz, player.pos.y + e.y0 + Math.sin(T * 0.7 + e.id) * 6, player.pos.z + rz * ox + fz * oz);
+    if (dt > 0) e.vel.set((e.pos.x - px) / dt, 0, (e.pos.z - pz) / dt);
   }
-  game.player.hull = 78;
-  game.player.battery = WARN ? 0.08 : Math.max(0.2, 0.62 - T * 0.002);
-  game.player.selectTimer = 5.3 - (T % 5);
-  game.player.boosting = Math.floor(T / 3) % 2 === 1;
-  game.player.boost = 0.4 + 0.3 * Math.sin(T * 0.5);
+  if (STATE === 'landed') { player.battery = Math.min(1, 0.35 + T * 0.04); player.hull = Math.min(100, 55 + T * 4); }
+  else if (!ground) player.battery = WARN ? 0.08 : Math.max(0.2, 0.62 - T * 0.002);
+  player.selectTimer = 5.3 - (T % 5);
+  player.boosting = !ground && Math.floor(T / 3) % 2 === 1;
+  player.boost = 0.4 + 0.3 * Math.sin(T * 0.5);
   game.systems.score.comboTimer = 1 - ((T % 4) / 4);
-  game.systems.defense.sites.village.underAttack = Math.floor(T / 4) % 2 === 0 || true;
-  game.systems.waves.remaining = Math.max(1, 11 - Math.floor(T / 3));
+  if (mission.timer) mission.timer.seconds = Math.max(0, 151 - T);
+  if (!CAMPAIGN) game.systems.waves.remaining = Math.max(1, 11 - Math.floor(T / 3));
 }
 
 const hud = createHud(game);
 const menus = createMenus(game);
 game.hud = hud; game.menus = menus;
-game.events.on('ui:theme', e => { game.theme = THEMES[e.id] || game.theme; document.body.className = 't' + e.id; });
-for (const n of ['ui:start', 'ui:resume', 'ui:restart', 'ui:volume']) game.events.on(n, e => console.log('event', n, JSON.stringify(e)));
-document.body.className = 't' + (THEMES[THEME] ? THEME : 'A');
-window.__game = game; window.__hud = hud;
+document.body.className = 't' + (THEMES[THEME] ? THEME : 'B');
+// minimal stand-ins for what main.js does with the UI events
+const E = game.events;
+E.on('ui:theme', e => { game.theme = THEMES[e.id] || game.theme; document.body.className = 't' + e.id; if (menus.current) menus.show(menus.current, lastData); });
+E.on('ui:setting', p => { if (p && p.key in settings) settings[p.key] = p.value; });
+E.on('ui:volume', p => { settings.volume = p.value; });
+E.on('ui:menu', p => { game.state = 'menu'; menus.show(p?.menu || 'title'); });
+E.on('ui:resume', () => { game.state = 'playing'; menus.hide(); });
+window.__events = [];
+for (const n of ['ui:start', 'ui:resume', 'ui:restart', 'ui:retry', 'ui:next', 'ui:launch', 'ui:menu', 'ui:setting', 'ui:volume', 'ui:theme']) E.on(n, e => { window.__events.push(n + ' ' + JSON.stringify(e || {})); console.log('event', n, JSON.stringify(e || {})); });
+window.__game = game; window.__hud = hud; window.__menus = menus;
 
 const script = [ // [time, fn]
-  [0.9, () => game.events.emit('wave:start', { index: 8, name: 'Wave 8', boss: false, count: 18 })],
-  [1.5, () => game.events.emit('score:add', { points: 250, label: 'RAM', pos: new THREE.Vector3(30, 135, -190), combo: 3 })],
-  [1.6, () => game.events.emit('score:add', { points: 100, label: 'BOOST RAM', pos: new THREE.Vector3(-70, 120, -260), combo: 1 })],
-  [1.7, () => hud.toast('SITE CRITICAL: Kessler', 'bad')],
+  [0.1, () => CAMPAIGN && E.emit('mission:comms', { from: 'Control', text: ground ? 'Interceptor, you are cleared to arm. Lift off when ready and head for the first gate.' : 'Trucks are rolling. Keep the scouts off the road, bombers are tasked on the bridge.', kind: 'info' })],
+  [0.9, () => CAMPAIGN && !ground && E.emit('mission:comms', { from: 'Convoy', text: 'Taking fire at the crossroads, we are stopping!', kind: 'warn' })],
+  [0.9, () => !CAMPAIGN && E.emit('wave:start', { index: 8, name: 'Wave 8', boss: false, count: 18 })],
+  [1.2, () => !ground && E.emit('score:add', { points: 250, label: 'RAM', pos: new THREE.Vector3(player.pos.x + 30, player.pos.y + 10, player.pos.z - 190), combo: 3 })],
+  [1.3, () => SKILL && !ground && E.emit('skill:bonus', { kind: 'underbridge', label: 'UNDER THE BRIDGE', points: 500 })],
+  [1.3, () => SKILL && !ground && E.emit('score:add', { points: 500, label: 'UNDER THE BRIDGE', combo: 1 })],
+  [1.6, () => SKILL && !ground && E.emit('skill:bonus', { kind: 'lowpass', label: 'LOW PASS', points: 150 })],
+  [1.5, () => CAMPAIGN && E.emit('mission:objective', { objective: mission.objectives[3] })],
+  [1.0, () => LOCKON && hunter && E.emit('enemy:lockon', { enemy: hunter })],
+  [1.7, () => DEFLECT && E.emit('ram:deflect', { enemy: lockE, speed: 31, need: 42 })],
+  [1.0, () => STATE === 'landed' && E.emit('player:landed', { pad: startPad, speed: 1.2, quality: 0.9 })],
+  [1.75, () => !CAMPAIGN && hud.toast('Kessler substation destroyed', 'bad')],
 ];
 let si = 0;
-function runScript() { while (si < script.length && script[si][0] <= T) script[si++][1](); }
+script.sort((a, b) => a[0] - b[0]);
+function runScript() { while (si < script.length && script[si][0] <= T) script[si++][1](); if (STATE === 'landed') E.emit('player:recharge', { battery: player.battery, hull: player.hull / 100 }); }
 
-if (STATE === 'launching') {}
-if (STATE === 'selecting' || STATE === 'dead') game.events.emit('player:destroyed', { cause: q.get('cause') || 'signal' });
+if (STATE === 'selecting' || STATE === 'dead') E.emit('player:destroyed', { cause: q.get('cause') || 'signal' });
 
-// warm-up: simulate 2 seconds before reporting ready so banners and popups are in view
+// warm-up: simulate 2 seconds before reporting ready so banners, pops and radio are in view
 for (let i = 0; i < 120; i++) { stepWorld(1 / 60); runScript(); hud.update(1 / 60); }
 
-if (STATE === 'title') menus.show('title');
-if (STATE === 'pause') menus.show('pause');
-if (STATE === 'gameover') menus.show('gameover', { reason: 'plant', stats: { score: 12450, best: 18200, wavesCleared: 7, byType: { scout: 12, kamikaze: 6, bomber: 3, splitter: 2, swarmlet: 21 }, lostDrones: 3, time: 412 } });
+const result = (success) => ({
+  missionId: 'm3', success, reason: success ? null : 'The convoy was destroyed', score: success ? 14820 : 6210, medal: success ? 'silver' : null, time: success ? 512 : 388,
+  integrity: { convoy: success ? 0.82 : 0, bridge: 0.64, village: 0.95 },
+  objectives: mission.objectives.map(o => ({ ...o, state: success ? (o.state === 'failed' ? 'failed' : 'done') : o.id === 'escort' ? 'failed' : o.state })),
+  stats: { byType: { scout: 12, kamikaze: 4, bomber: 3, hunter: 2, heavy: 1, swarmlet: 9 }, rams: 31, boostedRams: 9, lostDrones: success ? 1 : 3, time: 512,
+    skill: { underbridge: 1, lowpass: 4, diveram: 3, butter: 1, threadgap: 2 } },
+});
+let lastData;
+const MENU = { title: ['title'], missions: ['missions'], briefing: ['briefing', { id: q.get('id') || 'm3' }], pause: ['pause'], settings: ['settings'],
+  debrief: ['debrief', { result: result(true), next: 'm4' }], debrieffail: ['debrief', { result: result(false), next: null }],
+  gameover: ['gameover', { reason: 'plant', stats: { score: 12450, best: 18200, wavesCleared: 7, byType: { scout: 12, kamikaze: 6, bomber: 3, splitter: 2, swarmlet: 21, hunter: 2 }, lostDrones: 3, time: 412 } }] };
+if (MENU[STATE]) { lastData = MENU[STATE][1]; menus.show(MENU[STATE][0], lastData); }
 
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   stepWorld(dt); runScript(); hud.update(dt); hud.draw();
-  // loop a few recurring events
   requestAnimationFrame(frame);
 }
 hud.draw();
 requestAnimationFrame(frame);
 setInterval(() => {
-  game.events.emit('score:add', { points: 100 + Math.floor(Math.random() * 3) * 50, label: 'RAM', pos: new THREE.Vector3(-40 + Math.random() * 80, 120, -200), combo: 2 });
-  if (Math.random() < 0.5) game.events.emit('ram', {});
-  if (Math.random() < 0.3) game.events.emit('player:damaged', { amount: 15, hull: 60, cause: 'ram' });
+  if (ground || isMenu) return;
+  E.emit('score:add', { points: 100 + Math.floor(Math.random() * 3) * 50, label: 'RAM', pos: new THREE.Vector3(player.pos.x - 40 + Math.random() * 80, player.pos.y, player.pos.z - 200), combo: 2 });
 }, 3500);
 window.__ready = true;
 </script>

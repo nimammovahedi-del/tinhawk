@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { registerTuning, TUNING } from '../config.js';
 import { clamp, lerp } from '../core/math.js';
-import { heightAt as terrainHeight } from '../world/terrain.js';
-import { LAYOUT } from '../world/layout.js';
+import { heightAt as terrainHeight, WATER_LEVEL } from '../world/terrain.js';
+import { isAirborne } from '../enemies/ai.js';
 import { sweptSpheres, sweptSphereTarget, lerpPoint } from './collision.js';
 
 export const COMBAT_TUNING = registerTuning('combat', {
@@ -39,6 +39,13 @@ export const COMBAT_TUNING = registerTuning('combat', {
   assistBoost: 1.35,      // gain multiplier while boosting
   assistLead: 1.2,        // max lead time (s)
   lockHold: 1.3,          // cone multiplier for the current lock (hysteresis)
+  // armour (def.armorSpeed): slower rams bounce off
+  armorScale: 1,          // multiplies def.armorSpeed
+  // hunters: who rammed whom
+  hunterNose: 0.5,        // cos of the angle off the hunter's nose that counts as "it is pointing at you"
+  hunterMinHit: 14,       // m/s of hunter approach speed below which a nose-on contact is just a bump
+  hunterDamageScale: 1,   // multiplies def.hitDamage
+  hitstopHunter: 0.09, shakeHunter: 0.7,
 }, {
   ramMinSpeed: { min: 0, max: 40, step: 0.5 },
   hitBonus: { min: 0, max: 3, step: 0.05 },
@@ -74,6 +81,12 @@ export const COMBAT_TUNING = registerTuning('combat', {
   assistBoost: { min: 0.5, max: 3, step: 0.05 },
   assistLead: { min: 0, max: 3, step: 0.05 },
   lockHold: { min: 1, max: 2, step: 0.05 },
+  armorScale: { min: 0.3, max: 2, step: 0.05 },
+  hunterNose: { min: -1, max: 1, step: 0.05 },
+  hunterMinHit: { min: 0, max: 40, step: 0.5 },
+  hunterDamageScale: { min: 0, max: 3, step: 0.05 },
+  hitstopHunter: { min: 0, max: 0.3, step: 0.005 },
+  shakeHunter: { min: 0, max: 1, step: 0.05 },
 });
 
 const _p = new THREE.Vector3(), _q = new THREE.Vector3(), _n = new THREE.Vector3(), _rel = new THREE.Vector3();
@@ -82,10 +95,17 @@ const _aim = new THREE.Vector3(), _err = new THREE.Vector3();
 
 export function createCombat(game) {
   const T = COMBAT_TUNING;
-  const hAt = (x, z) => (game.world?.heightAt || terrainHeight)(x, z);
+  // enemies crash on the surface: ground, or water over the river and the lake
+  const hAt = (x, z) => {
+    const w = game.world;
+    if (w?.surfaceAt) return w.surfaceAt(x, z);
+    const h = (w?.heightAt || terrainHeight)(x, z);
+    return h > WATER_LEVEL ? h : WATER_LEVEL;
+  };
   let buildingCd = 0;
-  let siteCache = null, siteCacheFor = null;
-  const stats = { rams: 0, kills: 0, bumps: 0, impacts: 0, crashes: 0, buildingHits: 0 };
+  let siteCache = null;
+  const cacheKey = [];          // the targets this cache was built from (rebuilt when world.targets changes)
+  const stats = { rams: 0, kills: 0, bumps: 0, impacts: 0, crashes: 0, buildingHits: 0, deflects: 0, hunterHits: 0 };
 
   const now = () => game.time?.now ?? 0;
   const emit = (n, p) => game.events?.emit(n, p);
@@ -140,6 +160,23 @@ export function createCombat(game) {
     }
 
     const pSpeed = P.vel.length();
+    if (def.huntsPlayer && hunterContact(P, E, e, closing, pSpeed, boosted)) return;
+    if (def.armorSpeed && closing < def.armorSpeed * T.armorScale && (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed)) {
+      // armour: too slow, the player bounces off
+      const need = def.armorSpeed * T.armorScale;
+      stats.deflects++;
+      _dv.copy(_n).multiplyScalar(-(Math.max(closing, 0) * 0.9 + (def.deflectKnock || T.bumpKnock)));
+      applyImpulse(P, _dv);
+      e.vel.addScaledVector(_n, Math.max(closing, 0) * 0.3 / mass);
+      e.noHitUntil = tNow + T.bumpCooldown;
+      e.shieldFlash = 1;
+      emit('ram:deflect', { enemy: e, speed: closing, need, pos: _hitPos });
+      emit('fx:shake', { amount: T.shakeBump * 1.4 });
+      emit('fx:hitstop', { duration: T.hitstopRam });
+      const hull = def.deflectHull ?? T.bumpHull;
+      if (hull > 0 && P.alive) P.damage(hull, 'armor');
+      return;
+    }
     if (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) {
       const dmg = boosted ? T.boostRamDamage : T.ramDamage;
       const killed = E.damage(e, dmg, 'ram', { byPlayer: true, boosted });
@@ -169,6 +206,42 @@ export function createCombat(game) {
       const hull = T.bumpHull;
       if (hull > 0 && P.alive) P.damage(hull, 'bump');
     }
+  }
+
+  /**
+   * Player vs hunter: who rammed whom. _n points from the player to the hunter.
+   * - The player wins when fast enough (as a normal ram) AND either the hunter's nose is not on him
+   *   (flank / rear hit) or he is closing faster than the hunter (beats it head-on, e.g. boosting).
+   * - The hunter wins when its nose is on the player and it closes at >= hunterMinHit: heavy hull
+   *   damage (cause 'hunter') scaled by its speed, knockback, and it breaks off.
+   * - Anything else is a normal bump / ram path. Returns true if the contact was handled here.
+   */
+  function hunterContact(P, E, e, closing, pSpeed, boosted) {
+    const def = e.def;
+    const pAppr = Math.max(0, P.vel.dot(_n));          // player speed toward the hunter
+    const hAppr = Math.max(0, -e.vel.dot(_n));         // hunter speed toward the player
+    const vs = e.vel.length();
+    const nose = vs > 1 ? -e.vel.dot(_n) / vs : 0;     // 1 = hunter pointing straight at the player
+    const noseOn = nose >= T.hunterNose;
+    const fastEnough = pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed;
+    if (fastEnough && (!noseOn || pAppr + (boosted ? 4 : 0) >= hAppr)) return false;   // player's ram
+    if (!noseOn || hAppr < T.hunterMinHit) return false;                                  // bump
+    if (P.state === 'launching') return false;         // launch invulnerability: plain bump
+    const tNow = now();
+    const k = clamp(hAppr / (def.attackSpeed || 50), 0.5, 1.2);
+    const dmg = (def.hitDamage || 40) * k * T.hunterDamageScale;
+    stats.hunterHits++;
+    _dv.copy(_n).multiplyScalar(-((def.hitKnock || 16) * k));
+    _dv.addScaledVector(e.vel, 0.25);
+    applyImpulse(P, _dv);
+    e.vel.addScaledVector(_n, (closing * 0.5) / (def.mass || 1));
+    e.noHitUntil = tNow + 1.2;
+    emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg });
+    emit('fx:hitstop', { duration: T.hitstopHunter });
+    emit('fx:shake', { amount: T.shakeHunter });
+    E.breakOff?.(e, 'hit');
+    if (P.alive) P.damage(dmg, 'hunter');
+    return true;
   }
 
   /** Remove part of the player's closing velocity along n and shove the enemy away. */
@@ -213,22 +286,47 @@ export function createCombat(game) {
   }
 
   // ------------------------------------------------------------------ enemies vs world
+  /**
+   * Static targets grouped by site (any site id, centre = centroid of its targets) for a cheap
+   * broad phase; mobile targets (convoy trucks...) are kept apart and tested every frame.
+   * Rebuilt whenever world.targets changes (missions enable sites and add actors).
+   */
   function sitesFor(targets) {
-    if (siteCacheFor === targets && siteCache) return siteCache;
-    const S = LAYOUT.sites;
-    siteCache = Object.keys(S).map(k => {
-      const ts = targets.filter(t => t.site === k);
-      let rr = S[k].radius;
-      for (const t of ts) rr = Math.max(rr, Math.hypot(t.pos.x - S[k].x, t.pos.z - S[k].z) + t.radius);
-      return { id: k, x: S[k].x, z: S[k].z, reach: rr + 12, targets: ts };
-    });
-    siteCacheFor = targets;
+    let same = siteCache && cacheKey.length === targets.length;
+    for (let i = 0; same && i < targets.length; i++) if (cacheKey[i] !== targets[i]) same = false;
+    if (same) return siteCache;
+    cacheKey.length = 0; cacheKey.push(...targets);
+    const groups = new Map(), mobile = [];
+    for (const t of targets) {
+      if (t.mobile) { mobile.push(t); continue; }
+      const k = t.site ?? '_';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    }
+    const sites = [];
+    for (const [k, ts] of groups) {
+      let x = 0, z = 0;
+      for (const t of ts) { x += t.pos.x; z += t.pos.z; }
+      x /= ts.length; z /= ts.length;
+      let rr = 0;
+      for (const t of ts) rr = Math.max(rr, Math.hypot(t.pos.x - x, t.pos.z - z) + t.radius + (t.height || 0) * 0.1);
+      sites.push({ id: k, x, z, reach: rr + 12, targets: ts });
+    }
+    siteCache = { sites, mobile };
     return siteCache;
+  }
+
+  function impact(E, e, tg) {
+    stats.impacts++;
+    const dmg = e.def.damage * (TUNING.enemies?.damageScale ?? 1);
+    game.systems?.defense?.damageTarget?.(tg, dmg, e.pos, e);
+    E.kill(e, 'impact', { target: tg });
   }
 
   function enemiesVsWorld(E, targets) {
     const list = E.list;
-    const sites = targets ? sitesFor(targets) : null;
+    const cache = targets ? sitesFor(targets) : null;
+    const sites = cache ? cache.sites : null, mobile = cache ? cache.mobile : null;
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i];
       if (!e || !e.alive || e.def.attached) continue;
@@ -237,7 +335,19 @@ export function createCombat(game) {
         E.kill(e, 'crash');
         continue;
       }
-      if (!sites || !(e.def.damage > 0)) continue;
+      if (!(e.def.damage > 0)) continue;
+      // its own target if that is a moving actor (it may not be in world.targets)
+      const own = e.target;
+      if (own && own.alive && own.mobile && own.pos && sweptSphereTarget(e.prevPos, e.pos, e.radius, withHeight(own)) !== null) { impact(E, e, own); continue; }
+      if (!sites) continue;
+      for (let m = 0; m < mobile.length; m++) {
+        const tg = mobile[m];
+        if (!tg.alive || tg === own) continue;
+        if (sweptSphereTarget(e.prevPos, e.pos, e.radius, withHeight(tg)) === null) continue;
+        impact(E, e, tg);
+        break;
+      }
+      if (!e.alive) continue;
       for (let s = 0; s < sites.length; s++) {
         const S = sites[s];
         const dx = e.pos.x - S.x, dz = e.pos.z - S.z, R = S.reach + e.radius;
@@ -246,10 +356,7 @@ export function createCombat(game) {
           const tg = S.targets[k];
           if (!tg.alive) continue;
           if (sweptSphereTarget(e.prevPos, e.pos, e.radius, tg) === null) continue;
-          stats.impacts++;
-          const dmg = e.def.damage * (TUNING.enemies?.damageScale ?? 1);
-          game.systems?.defense?.damageTarget?.(tg, dmg, e.pos, e);
-          E.kill(e, 'impact', { target: tg });
+          impact(E, e, tg);
           break;
         }
         if (!e.alive) break;
@@ -257,10 +364,18 @@ export function createCombat(game) {
     }
   }
 
+  // actors may lack radius / height: give them a sane cylinder without allocating
+  const _cyl = { pos: null, radius: 2, height: 3 };
+  function withHeight(t) {
+    if (t.radius > 0 && t.height > 0) return t;
+    _cyl.pos = t.pos; _cyl.radius = t.radius > 0 ? t.radius : 2.5; _cyl.height = t.height > 0 ? t.height : 3;
+    return _cyl;
+  }
+
   // ------------------------------------------------------------------ bomb blasts on the player
   const unsub = game.events?.on?.('bomb:explode', ({ pos, radius }) => {
     const P = game.player;
-    if (!P || !P.alive || !P.pos) return;
+    if (!isAirborne(P)) return;
     const R = radius * T.blastRadiusScale, d = P.pos.distanceTo(pos);
     if (d >= R) return;
     emit('fx:shake', { amount: T.shakeBlast * (1 - d / R) });
@@ -274,6 +389,7 @@ export function createCombat(game) {
     out.set(0, 0, 0);
     const P = game.player, E = game.enemies;
     if (!P || !P.alive || !E || (P.state && P.state !== 'flying')) { combat.lock = null; return out; }
+    // (aim assist only in free flight; launching stays hands-off)
     const speed = P.vel.length();
     if (P.flight?.forward) _fwd.copy(P.flight.forward);
     else if (speed > 1e-3) _fwd.copy(P.vel).multiplyScalar(1 / speed);
@@ -327,7 +443,8 @@ export function createCombat(game) {
     if (combat.lock && !combat.lock.alive) combat.lock = null;
     const P = game.player;
     const targets = game.world?.targets;
-    if (P && P.alive && P.pos && P.vel) {
+    // rams only while airborne: a player sitting on a pad ('ready' / 'landed') is not rammable
+    if (P && P.pos && P.vel && isAirborne(P)) {
       playerVsEnemies(P, E);
       if (P.alive && targets) playerVsTargets(P, targets);
     }
@@ -339,7 +456,7 @@ export function createCombat(game) {
     /** Live ram threshold (m/s) for the HUD. */
     get ramMinSpeed() { return T.ramMinSpeed; },
     update, getAimAssist,
-    reset() { combat.lock = null; buildingCd = 0; },
+    reset() { combat.lock = null; buildingCd = 0; siteCache = null; cacheKey.length = 0; },
     dispose() { unsub?.(); },
   };
   return combat;

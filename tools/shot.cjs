@@ -8,6 +8,8 @@
 //   --script   a JS file whose contents are evaluated in the page (may be async, last expression /
 //              returned promise value is printed as JSON on a line starting with RESULT:)
 //   --ms       extra settle time before the screenshot
+//   --dir      folder for screenshots the page script takes itself with `await window.__shot('name')`
+//              (default: the folder of out.png, else test-output). Lets one run capture a sequence.
 // It starts its own static server on a free port, prints page console errors, and exits non-zero
 // if the page threw an uncaught error. Safe to run several copies at once.
 const puppeteer = require('puppeteer-core');
@@ -54,6 +56,14 @@ async function main() {
     await page.setViewport({ width: Number(o.w), height: Number(o.h), deviceScaleFactor: 1 });
     page.on('console', m => { if (m.type() === 'error' || m.type() === 'warn' || o.verbose) console.log(`[page ${m.type()}]`, m.text()); });
     page.on('pageerror', e => { failed = true; console.log('[pageerror]', e.stack || e.message); });
+    const shotDir = path.resolve(o.dir || (out ? path.dirname(out) : 'test-output'));
+    await page.exposeFunction('__shot', async name => {
+      fs.mkdirSync(shotDir, { recursive: true });
+      const file = path.join(shotDir, String(name).replace(/[^\w.-]+/g, '_').replace(/\.png$/i, '') + '.png');
+      await page.screenshot({ path: file });
+      console.log('saved', path.relative(process.cwd(), file));
+      return file;
+    });
     await page.goto(`http://127.0.0.1:${port}/${page0}`, { waitUntil: 'load' });
     await page.waitForFunction(o.wait, { timeout: Number(o.timeout) }).catch(e => { failed = true; console.log('[wait timed out]', o.wait); });
     if (o.script) {

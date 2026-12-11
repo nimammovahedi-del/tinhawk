@@ -1,4 +1,7 @@
 // Score: kill points, combo multiplier, bonuses, stats and a persisted best score.
+// Campaign update: piloting skill bonuses (skill:bonus) add points, mission objectives award points
+// through score.award, and medalFor(score, medals) turns a mission score into a medal.
+// The persisted best score is the endless (Long Watch) high score: campaign runs do not touch it.
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
 
@@ -23,7 +26,19 @@ const T = registerTuning('score', {
 export const FALLBACK_SCORE = { scout: 100, kamikaze: 150, bomber: 250, splitter: 200, swarmlet: 50, carrier: 1500, carrierPod: 300 };
 const STORAGE_KEY = 'fpv-interceptor-best';
 
-function newStats() { return { byType: {}, rams: 0, boostedRams: 0, lostDrones: 0, wavesCleared: 0, time: 0 }; }
+function newStats() { return { byType: {}, rams: 0, boostedRams: 0, lostDrones: 0, wavesCleared: 0, time: 0, skillPoints: 0, skillByKind: {}, objectivePoints: 0, deflects: 0 }; }
+
+export const MEDALS = ['bronze', 'silver', 'gold'];
+/** Medal for a mission score: thresholds { bronze, silver, gold }. Returns null below bronze. */
+export function medalFor(points, medals) {
+  if (!medals) return null;
+  if (points >= (medals.gold ?? Infinity)) return 'gold';
+  if (points >= (medals.silver ?? Infinity)) return 'silver';
+  if (points >= (medals.bronze ?? Infinity)) return 'bronze';
+  return null;
+}
+/** Better of two medals (null < bronze < silver < gold). */
+export function betterMedal(a, b) { return MEDALS.indexOf(a) >= MEDALS.indexOf(b) ? (a || null) : (b || null); }
 
 function loadBest() {
   try {
@@ -42,10 +57,12 @@ export function createScore(game) {
 
   const score = {
     score: 0, combo: 1, comboTimer: 0, kills: 0, best: loadBest(), stats: newStats(),
-    update, reset, save, award,
+    update, reset, save, award, medalFor,
   };
+  const endless = () => game.mode !== 'campaign';
 
   function save() {
+    if (!endless()) return;
     if (score.score > score.best) score.best = score.score;
     saveBest(score.best);
   }
@@ -54,7 +71,7 @@ export function createScore(game) {
     points = Math.round(points);
     if (!(points > 0)) return;
     score.score += points;
-    if (score.score > score.best) score.best = score.score;
+    if (endless() && score.score > score.best) score.best = score.score;
     game.events.emit('score:add', {
       points, label, pos: pos ? new THREE.Vector3(pos.x, pos.y, pos.z) : null, combo: score.combo,
     });
@@ -105,6 +122,18 @@ export function createScore(game) {
     const idx = (ev && ev.index) || 1;
     award((T.waveBase + T.wavePerIndex * idx) * avg, 'WAVE CLEAR', null);
   });
+
+  // piloting skill bonuses: the skill system reports them, the score adds them (combo applies)
+  game.events.on('skill:bonus', ev => {
+    if (!ev || !(ev.points > 0)) return;
+    if (game.state && game.state !== 'playing') return;
+    const pts = Math.round(ev.points * score.combo);
+    score.stats.skillPoints += pts;
+    const k = ev.kind || 'skill';
+    score.stats.skillByKind[k] = (score.stats.skillByKind[k] || 0) + 1;
+    award(pts, String(ev.label || k).toUpperCase(), ev.pos);
+  });
+  game.events.on('ram:deflect', () => { score.stats.deflects++; });
 
   game.events.on('player:destroyed', () => { score.stats.lostDrones++; breakCombo(); });
   game.events.on('game:over', () => save());

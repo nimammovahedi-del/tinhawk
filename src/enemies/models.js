@@ -1,150 +1,488 @@
-// Enemy and bomb meshes. One merged geometry per type (cached), three shared materials,
-// so each enemy costs a single Mesh with at most 3 draw groups. Nose points toward +Z.
+// Enemy and bomb meshes. Nose points toward +Z, +Y up, port (left) side is +X.
+//
+// Every type is built once (cached) into three shared geometries:
+//   body   lit hull, one material; vertex colour r = panel mask, g = shade, b = bare metal
+//   lights unlit nav lights / sensor eyes / engine glow; per-vertex kind + phase drive blinking in the shader
+//   rotors blur discs that spin in the shader (no per-frame CPU work)
+// so an enemy costs a Group with three meshes (three draw calls) whatever its detail, and swarms stay cheap.
+// mesh.userData.lights lists the light points (local space) so fx can draw glow halos that read at night
+// and at distance; mesh.userData.smoke lists points where damage smoke should come out.
+// No browser globals at module level: this file is imported by Node tests through the enemy manager.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ENEMY_TYPES } from './types.js';
 
-// Shared materials: 0 = body, 1 = glow/accent, 2 = rotor disc, 3 = secondary body (lighter panels)
-export const ENEMY_MATERIALS = {
-  body: new THREE.MeshStandardMaterial({ color: '#2b2f3a', roughness: 0.85, metalness: 0.1, flatShading: true }),
-  glow: new THREE.MeshBasicMaterial({ color: '#ff4433', toneMapped: false }),
-  rotor: new THREE.MeshBasicMaterial({ color: '#2b2f3a', transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }),
-  panel: new THREE.MeshStandardMaterial({ color: '#4a5060', roughness: 0.8, metalness: 0.15, flatShading: true }),
+// ---------------------------------------------------------------- shared uniforms and materials
+const U = {
+  uTime: { value: 0 },
+  uBody: { value: new THREE.Color('#2b2f3a') },
+  uPanel: { value: new THREE.Color('#4a5060') },
+  uGlow: { value: new THREE.Color('#ff4433') },
+  uRotor: { value: new THREE.Color('#2b2f3a') },
+  uRotorOp: { value: 0.4 },
 };
-const MATS = [ENEMY_MATERIALS.body, ENEMY_MATERIALS.glow, ENEMY_MATERIALS.rotor, ENEMY_MATERIALS.panel];
 
-/** Re-colour all enemies for an art theme: { enemy, enemyPanel, enemyLight, enemyRotor }. */
-export function setEnemyTheme(t = {}) {
-  if (t.enemy) ENEMY_MATERIALS.body.color.set(t.enemy);
-  if (t.enemyPanel) ENEMY_MATERIALS.panel.color.set(t.enemyPanel);
-  if (t.enemyLight) ENEMY_MATERIALS.glow.color.set(t.enemyLight);
-  ENEMY_MATERIALS.rotor.color.set(t.enemyRotor || t.enemy || '#2b2f3a');
-  if (t.enemyRotorOpacity != null) ENEMY_MATERIALS.rotor.opacity = t.enemyRotorOpacity;
+function bodyMaterial(key) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.2, flatShading: true });
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uBody = U.uBody; sh.uniforms.uPanel = U.uPanel;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uBody, uPanel;')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(mix(uBody, uPanel, vColor.r), vec3(0.42, 0.42, 0.4), vColor.b) * vColor.g;');
+  };
+  m.customProgramCacheKey = () => key;
+  return m;
 }
 
-// ---- tiny geometry builder ----
+const lightMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+lightMat.onBeforeCompile = sh => {
+  sh.uniforms.uTime = U.uTime; sh.uniforms.uGlow = U.uGlow;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec2 aLight; varying vec2 vLight;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLight = aLight;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uGlow; varying vec2 vLight;')
+    .replace('#include <color_fragment>', `
+      vec3 lc = vColor; float lk = vLight.x;
+      if (lk < 0.5) lc = uGlow * (0.85 + 0.15 * sin(uTime * 6.0 + vLight.y * 6.283));
+      else if (lk < 1.5) {}
+      else if (lk < 2.5) { float ph = fract(uTime * 0.85 + vLight.y); lc *= 0.06 + step(ph, 0.06) * 1.6 + step(abs(ph - 0.16), 0.03) * 1.2; }
+      else if (lk < 3.5) { lc *= 0.85 + 0.25 * sin(uTime * 41.0 + vLight.y * 20.0) * sin(uTime * 23.0 + vLight.y); }
+      else lc *= 0.3 + 0.7 * (0.5 + 0.5 * sin(uTime * 3.2 + vLight.y * 6.283));
+      diffuseColor.rgb = lc;`);
+};
+lightMat.customProgramCacheKey = () => 'enemyLights';
+
+const rotorMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+rotorMat.onBeforeCompile = sh => {
+  sh.uniforms.uTime = U.uTime; sh.uniforms.uRotor = U.uRotor; sh.uniforms.uRotorOp = U.uRotorOp;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec3 aRuv; varying vec3 vRuv;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRuv = aRuv;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nuniform float uTime, uRotorOp; uniform vec3 uRotor; varying vec3 vRuv;')
+    .replace('#include <color_fragment>', `
+      vec2 rd = vRuv.xy - 0.5; float rr = length(rd) * 2.0;
+      float ra = atan(rd.y, rd.x) + uTime * vRuv.z;
+      float blades = pow(abs(cos(ra)), 18.0) * smoothstep(0.12, 0.85, rr);
+      float disc = 0.38 + 0.5 * smoothstep(0.72, 0.96, rr);
+      float a = (disc + blades * 1.3) * smoothstep(0.1, 0.2, rr) * (1.0 - smoothstep(0.95, 1.0, rr));
+      diffuseColor.rgb = uRotor * (0.8 + 0.4 * blades);
+      diffuseColor.a = clamp(a * uRotorOp * 1.15, 0.0, 1.0);`);
+};
+rotorMat.customProgramCacheKey = () => 'enemyRotor';
+
+const bodyMat = bodyMaterial('enemyBody');
+const wreckMat = new THREE.MeshStandardMaterial({ color: '#1b1816', roughness: 1, metalness: 0, flatShading: true, emissive: '#2a0d02', emissiveIntensity: 0.6 });
+
+/** Shared materials (do not dispose). body / glow / rotor kept as names for older callers. */
+export const ENEMY_MATERIALS = { body: bodyMat, glow: lightMat, rotor: rotorMat, panel: bodyMat, lights: lightMat, wreck: wreckMat };
+
+/** Re-colour all enemies for an art theme: { enemy, enemyPanel, enemyLight, enemyRotor, enemyRotorOpacity }. */
+export function setEnemyTheme(t = {}) {
+  U.uBody.value.set(t.enemy || '#2b2f3a');
+  U.uPanel.value.set(t.enemyPanel || t.enemy || '#4a5060');
+  U.uGlow.value.set(t.enemyLight || '#ff4433');
+  U.uRotor.value.set(t.enemyRotor || t.enemy || '#2b2f3a');
+  U.uRotorOp.value = t.enemyRotorOpacity ?? 0.4;
+  const dark = new THREE.Color(t.enemy || '#2b2f3a');
+  wreckMat.color.copy(dark).multiplyScalar(0.6);
+}
+
+/** Shader clock for rotors and blinking lights. fx calls this once per frame. */
+export function setEnemyTime(t) { U.uTime.value = t; }
+export function enemyTime() { return U.uTime.value; }
+/** Theme glow colour (for halos of kind-0 lights). */
+export function enemyGlowColor() { return U.uGlow.value; }
+
+/**
+ * Brightness of a light of `kind` at time t with `phase`, mirroring the shader, so halos blink in step.
+ * kinds: 0 theme glow, 1 steady nav, 2 strobe, 3 engine flicker, 4 slow pulse.
+ */
+export function lightLevel(kind, phase, t) {
+  if (kind === 0) return 0.85 + 0.15 * Math.sin(t * 6 + phase * 6.283);
+  if (kind === 1) return 1;
+  if (kind === 2) { const ph = (t * 0.85 + phase) % 1; return 0.06 + (ph < 0.06 ? 1.6 : 0) + (Math.abs(ph - 0.16) < 0.03 ? 1.2 : 0); }
+  if (kind === 3) return 0.85 + 0.25 * Math.sin(t * 41 + phase * 20) * Math.sin(t * 23 + phase);
+  return 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 3.2 + phase * 6.283));
+}
+
+// ---------------------------------------------------------------- geometry builder
+const RED = '#ff2a1a', GREEN = '#36ff5a', WHITE = '#fff6e8', AMBER = '#ffa23a', CYAN = '#8fd8ff';
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
+// surface styles: [panel, shade, metal]
+const S = { B: [0, 1, 0], P: [1, 1, 0], D: [0, 0.55, 0], DP: [1, 0.6, 0], M: [0, 1, 1], DM: [0, 0.6, 1] };
+
+function prep(geo, x, y, z, rx, ry, rz, sx, sy, sz) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+  _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy ?? sx, sz ?? sx));
+  g.applyMatrix4(_m);
+  return g;
+}
+function fill(g, name, size, values) {
+  const n = g.attributes.position.count, a = new Float32Array(n * size);
+  for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) a[i * size + k] = values[k];
+  g.setAttribute(name, new THREE.BufferAttribute(a, size));
+}
+
 class Builder {
-  constructor() { this.parts = [[], [], [], []]; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(); }
-  add(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-    this.m.compose(new THREE.Vector3(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-    g.applyMatrix4(this.m);
-    this.parts[mat].push(g);
+  constructor() { this.bodyParts = []; this.lightParts = []; this.rotorParts = []; this.lights = []; this.smoke = []; this.extra = []; }
+  /** Hull part. style: key of S. */
+  add(geo, style = 'B', x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
+    const g = prep(geo, x, y, z, rx, ry, rz, sx, sy, sz);
+    if (g.attributes.uv) g.deleteAttribute('uv');
+    fill(g, 'color', 3, S[style] || S.B);
+    this.bodyParts.push(g);
     return this;
   }
-  build(scale = 1) {
-    const used = [], mats = [];
-    this.parts.forEach((list, i) => { if (list.length) { used.push(mergeGeometries(list, false)); mats.push(MATS[i]); } });
-    const geo = mergeGeometries(used, true);
-    geo.scale(scale, scale, scale);
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
-    return { geo, mats };
+  /** Mirrored pair across X. */
+  pair(geo, style, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
+    this.add(geo, style, x, y, z, rx, ry, rz, sx, sy, sz);
+    return this.add(geo, style, -x, y, z, rx, -ry, -rz, sx, sy, sz);
+  }
+  /** Emissive light. kind: 0 theme glow, 1 steady, 2 strobe, 3 engine, 4 pulse. halo: world size of the fx halo (0 = none). */
+  light(geo, color, kind, phase, x, y, z, halo = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
+    const g = prep(geo, x, y, z, rx, ry, rz, sx, sy, sz);
+    if (g.attributes.uv) g.deleteAttribute('uv');
+    _c.set(color);
+    fill(g, 'color', 3, [_c.r, _c.g, _c.b]);
+    fill(g, 'aLight', 2, [kind, phase]);
+    this.lightParts.push(g);
+    if (halo > 0) this.lights.push({ x, y, z, r: _c.r, g: _c.g, b: _c.b, kind, phase, size: halo });
+    return this;
+  }
+  /** Rotor blur disc of radius r. axis 'y' = lifting rotor, 'z' = pusher / tractor prop. */
+  rotor(r, x, y, z, spin = 1, axis = 'y', seg = 18) {
+    const g = prep(new THREE.CircleGeometry(r, seg), x, y, z, axis === 'y' ? -Math.PI / 2 : 0, 0, 0, 1);
+    const uv = g.attributes.uv, n = uv.count, a = new Float32Array(n * 3);
+    const w = spin * (8.5 + ((x * 7.1 + z * 3.3) % 1.7));
+    for (let i = 0; i < n; i++) { a[i * 3] = uv.getX(i); a[i * 3 + 1] = uv.getY(i); a[i * 3 + 2] = w; }
+    g.deleteAttribute('uv');
+    g.setAttribute('aRuv', new THREE.BufferAttribute(a, 3));
+    this.rotorParts.push(g);
+    return this;
+  }
+  smokeAt(x, y, z) { this.smoke.push(new THREE.Vector3(x, y, z)); return this; }
+  build(targetR = null) {
+    const body = mergeGeometries(this.bodyParts, false);
+    const light = this.lightParts.length ? mergeGeometries(this.lightParts, false) : null;
+    const rotor = this.rotorParts.length ? mergeGeometries(this.rotorParts, false) : null;
+    const all = [body, light, rotor].filter(Boolean);
+    // fit the whole model into a sphere of targetR (about the origin, which is the collision centre)
+    let k = 1;
+    if (targetR) {
+      let r = 0;
+      for (const g of all) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getY(i), p.getZ(i))); }
+      k = r > 0 ? targetR / r : 1;
+    }
+    for (const g of all) { if (k !== 1) g.scale(k, k, k); g.computeBoundingSphere(); }
+    body.computeVertexNormals();
+    for (const l of this.lights) { l.x *= k; l.y *= k; l.z *= k; l.size *= k; }
+    for (const s of this.smoke) s.multiplyScalar(k);
+    let radius = 0;
+    for (const g of all) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getY(i), p.getZ(i))); }
+    return { body, light, rotor, lights: this.lights, smoke: this.smoke.length ? this.smoke : [new THREE.Vector3()], radius, scale: k, extra: this.extra };
   }
 }
+
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
-const disc = (r, n = 14) => new THREE.CircleGeometry(r, n);
 const ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
 const cone = (r, h, n = 6) => new THREE.ConeGeometry(r, h, n);
-const HALF_PI = Math.PI / 2;
+const torus = (R, t, rs = 5, ts = 16) => new THREE.TorusGeometry(R, t, rs, ts);
+const HP = Math.PI / 2;
+const lamp = (r = 0.12) => ico(r, 0);
 
-function multirotor(b, arms, reach, rotorR, bodyW, bodyH, bodyL) {
-  b.add(box(bodyW, bodyH, bodyL), 0);
-  b.add(box(bodyW * 0.7, bodyH * 0.5, bodyL * 0.6), 3, 0, bodyH * 0.6, -bodyL * 0.05);
-  for (let k = 0; k < arms; k++) {
-    const a = (k + 0.5) / arms * Math.PI * 2, x = Math.sin(a) * reach, z = Math.cos(a) * reach;
-    b.add(box(0.22, 0.18, reach), 0, x / 2, 0, z / 2, 0, a, 0);
-    b.add(cyl(0.26, 0.3, 0.5, 6), 3, x, 0.2, z);
-    b.add(disc(rotorR), 2, x, 0.5, z, -HALF_PI, 0, 0);
-  }
+/** Arm from the centre to (x, z), with a motor, hub and rotor disc at the tip. */
+function arm(b, x, z, y, rotorR, spin, w = 0.16, motorR = 0.17) {
+  const len = Math.hypot(x, z), a = Math.atan2(x, z);
+  b.add(box(w, w * 0.8, len), 'B', x / 2, y, z / 2, 0, a, 0);
+  b.add(cyl(motorR, motorR * 1.1, motorR * 1.6, 8), 'M', x, y + motorR * 0.7, z);
+  b.add(cyl(motorR * 0.35, motorR * 0.35, 0.12, 6), 'DM', x, y + motorR * 1.6, z);
+  b.rotor(rotorR, x, y + motorR * 1.65, z, spin);
 }
 
+// Visual radii of the original models, matched to the collision radius each type had then.
+// A new collision radius in types.js scales the model with it.
+const FIT = { scout: [2.2, 1.6], kamikaze: [2.55, 2.0], bomber: [3.4, 3.2], splitter: [2.9, 2.8], swarmlet: [1.2, 1.0], carrierPod: [2.8, 2.6],
+  jammer: [3.2, 2.4], hunter: [2.5, 1.8], courier: [2.6, 1.8], heavy: [3.9, 3.0] };
+function fitRadius(type) {
+  const f = FIT[type]; if (!f) return null;
+  const r = ENEMY_TYPES[type]?.radius;
+  return r ? f[0] * r / f[1] : f[0];
+}
+
+// ---------------------------------------------------------------- designs (all fictional)
 const BUILDERS = {
+  // light X-frame quad: low pod body, camera ball under the nose, twin whip antennas
   scout() {
     const b = new Builder();
-    multirotor(b, 4, 1.9, 1.15, 1.1, 0.42, 2.2);
-    b.add(cone(0.5, 1.1, 5), 0, 0, 0, 1.5, HALF_PI, 0, 0);          // nose
-    b.add(ico(0.3), 1, 0, -0.08, 1.95);                              // eye
-    b.add(box(0.1, 0.7, 0.9), 3, 0, 0.5, -1.0);                      // tail fin
-    return b.build(0.72);
+    b.add(box(0.8, 0.3, 1.5), 'B', 0, 0, 0.05);
+    b.add(box(0.62, 0.22, 0.9), 'P', 0, 0.25, -0.1);                       // battery
+    b.add(cone(0.42, 0.55, 4), 'B', 0, 0, 0.98, HP, Math.PI / 4, 0, 1, 1, 0.55);
+    b.add(ico(0.19, 1), 'DM', 0, -0.2, 0.72);                             // camera ball
+    b.add(box(0.5, 0.06, 0.5), 'D', 0, -0.17, 0.0);
+    b.pair(box(0.035, 0.035, 0.75), 'D', 0.22, 0.42, -0.7, -0.75, 0, 0);    // antennas
+    b.pair(box(0.05, 0.42, 0.05), 'D', 0.32, -0.3, 0.3, 0, 0, 0.25);       // legs
+    b.pair(box(0.05, 0.42, 0.05), 'D', 0.32, -0.3, -0.35, 0, 0, 0.25);
+    for (const [x, z, s] of [[1.15, 1.0, 1], [-1.15, 1.0, -1], [1.15, -1.0, -1], [-1.15, -1.0, 1]]) arm(b, x, z, 0.02, 0.72, s);
+    b.light(lamp(0.09), RED, 0, 0, 0, -0.2, 0.92, 0.35);            // sensor eye (theme glow)
+    b.light(lamp(0.08), RED, 1, 0, 1.17, -0.08, 1.02, 0.45);
+    b.light(lamp(0.08), GREEN, 1, 0, -1.17, -0.08, 1.02, 0.45);
+    b.light(lamp(0.07), WHITE, 2, Math.random(), 0, 0.3, -0.62, 0.7);
+    b.smokeAt(0, 0.1, -0.2).smokeAt(1.1, 0.1, -1).smokeAt(-1.1, 0.1, 1);
+    return b.build(fitRadius('scout'));
   },
+  // delta-wing loitering munition with a pusher prop
   kamikaze() {
     const b = new Builder();
-    const sh = new THREE.Shape(); sh.moveTo(0, 2.7); sh.lineTo(2.9, -1.6); sh.lineTo(0.55, -1.1); sh.lineTo(0, -1.5); sh.lineTo(-0.55, -1.1); sh.lineTo(-2.9, -1.6); sh.closePath();
-    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.22, bevelEnabled: false }); wing.translate(0, 0, -0.11);
-    b.add(wing, 0, 0, 0, 0, HALF_PI, 0, 0);
-    b.add(cone(0.46, 4.4, 6), 3, 0, 0.12, 0.5, HALF_PI, 0, 0);       // fuselage
-    b.add(box(0.12, 1.1, 1.1), 0, 0, 0.62, -1.15);                   // fin
-    b.add(box(0.1, 0.5, 0.8), 0, 2.6, 0.2, -1.4); b.add(box(0.1, 0.5, 0.8), 0, -2.6, 0.2, -1.4); // winglets
-    b.add(ico(0.32), 1, 0, 0.14, 2.7);                               // warhead light
-    b.add(cyl(0.3, 0.2, 0.3, 6), 1, 0, 0.12, -1.72, HALF_PI, 0, 0);  // engine glow
-    b.add(disc(0.75, 10), 2, 0, 0.12, -1.9, 0, 0, 0);                // pusher prop
-    return b.build(0.7);
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 1.9); sh.lineTo(2.7, -1.25); sh.lineTo(2.55, -1.55); sh.lineTo(0.5, -1.15); sh.lineTo(0, -1.4); sh.lineTo(-0.5, -1.15); sh.lineTo(-2.55, -1.55); sh.lineTo(-2.7, -1.25); sh.closePath();
+    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: false }); wing.translate(0, 0, -0.06);
+    b.add(wing, 'B', 0, 0, 0, HP, 0, 0);
+    b.add(cyl(0.36, 0.42, 3.4, 8), 'P', 0, 0.12, 0.1, HP, 0, 0);            // fuselage
+    b.add(cone(0.36, 1.1, 8), 'B', 0, 0.12, 2.35, HP, 0, 0);                // warhead
+    b.add(cyl(0.38, 0.38, 0.18, 8), 'DP', 0, 0.12, 1.65, HP, 0, 0);         // warhead band
+    b.add(cyl(0.3, 0.42, 0.5, 8), 'DM', 0, 0.12, -1.75, HP, 0, 0);          // engine
+    b.pair(box(0.06, 0.75, 0.85), 'B', 2.55, 0.28, -1.3, 0, 0, -0.12);       // tip fins
+    b.pair(box(0.7, 0.05, 0.32), 'B', 0.45, 0.14, 1.45, 0, 0.2, 0);          // canards
+    b.add(box(0.06, 0.55, 0.7), 'B', 0, 0.55, -1.1);                       // dorsal fin
+    b.rotor(0.78, 0, 0.12, -2.08, 1, 'z');
+    b.light(lamp(0.11), RED, 0, 0, 0, 0.12, 2.92, 0.5);                    // seeker
+    b.light(cyl(0.2, 0.2, 0.06, 8), AMBER, 3, 0.3, 0, 0.12, -2.0, 0.9, HP, 0, 0);
+    b.light(lamp(0.08), RED, 1, 0, 2.62, 0.02, -1.35, 0.45);
+    b.light(lamp(0.08), GREEN, 1, 0, -2.62, 0.02, -1.35, 0.45);
+    b.light(lamp(0.06), WHITE, 2, Math.random(), 0, 0.85, -1.4, 0.6);
+    b.smokeAt(0, 0.12, -1.7).smokeAt(0.8, 0.05, -0.6);
+    return b.build(fitRadius('kamikaze'));
   },
+  // hex heavy-lifter with two bomb racks and skids
   bomber() {
     const b = new Builder();
-    multirotor(b, 6, 2.9, 1.3, 2.0, 0.8, 3.0);
-    b.add(box(1.5, 0.7, 2.2), 3, 0, -0.7, 0);                        // bomb bay
-    for (const x of [-0.45, 0.45]) b.add(cyl(0.3, 0.3, 1.5, 6), 0, x, -1.2, 0, HALF_PI, 0, 0);
-    b.add(ico(0.36), 1, 0, -0.1, 1.6);
-    b.add(box(1.6, 0.12, 0.12), 1, 0, -1.05, 1.1);                   // bay strip light
-    for (const x of [-1.1, 1.1]) b.add(box(0.14, 1.3, 0.14), 0, x, -0.9, 0.6, 0.3, 0, 0); // skids
-    return b.build(0.78);
+    b.add(box(1.7, 0.75, 3.0), 'B', 0, 0, 0);
+    b.add(box(1.3, 0.4, 2.2), 'P', 0, 0.55, -0.2);
+    b.add(cone(0.95, 0.9, 4), 'B', 0, 0, 1.9, HP, Math.PI / 4, 0, 1, 1, 0.45);
+    b.add(box(1.25, 0.12, 2.4), 'D', 0, -0.44, 0);
+    for (const x of [-0.42, 0.42]) {                                       // racks with three bombs each
+      b.add(box(0.12, 0.12, 2.3), 'DM', x, -0.58, 0);
+      for (const z of [-0.75, 0, 0.75]) { b.add(cyl(0.17, 0.17, 0.62, 6), 'P', x, -0.82, z, HP, 0, 0); b.add(cone(0.17, 0.2, 6), 'P', x, -0.82, z + 0.4, HP, 0, 0); }
+    }
+    b.pair(box(0.1, 0.9, 0.1), 'D', 0.95, -0.75, 0.9, 0, 0, 0.3);             // skid struts
+    b.pair(box(0.1, 0.9, 0.1), 'D', 0.95, -0.75, -0.9, 0, 0, 0.3);
+    b.pair(box(0.12, 0.1, 2.8), 'D', 1.18, -1.18, 0);
+    for (let k = 0; k < 6; k++) {
+      const a = (k + 0.5) / 6 * Math.PI * 2, x = Math.sin(a) * 2.75, z = Math.cos(a) * 2.75;
+      arm(b, x, z, 0.15, 1.15, k % 2 ? 1 : -1, 0.22, 0.24);
+      b.add(cyl(0.2, 0.2, 0.3, 8), 'M', x, -0.18, z);                     // coaxial lower motor
+    }
+    b.light(box(1.0, 0.07, 0.07), RED, 0, 0, 0, -0.52, 1.25, 0);             // bay strip
+    b.light(lamp(0.16), RED, 0, 0.5, 0, 0.05, 2.25, 0.6);                    // nose eye
+    b.light(lamp(0.12), RED, 1, 0, 2.38, 0.2, 1.38, 0.6);
+    b.light(lamp(0.12), GREEN, 1, 0, -2.38, 0.2, 1.38, 0.6);
+    b.light(lamp(0.1), RED, 2, Math.random(), 0, 0.82, -0.6, 1.1);            // beacon
+    b.light(lamp(0.1), WHITE, 2, Math.random(), 0, -0.55, -1.4, 0.9);
+    b.smokeAt(0, 0.3, 0).smokeAt(2.4, 0.2, 1.4).smokeAt(-2.4, 0.2, -1.4);
+    return b.build(fitRadius('bomber'));
   },
+  // saucer core carrying four clamped swarmlets
   splitter() {
     const b = new Builder();
-    b.add(ico(1.7, 1), 0, 0, 0, 0, 0, 0, 0, 1, 0.82, 1.15);          // bulbous core
-    b.add(new THREE.TorusGeometry(2.0, 0.16, 5, 16), 3, 0, 0, 0, HALF_PI, 0, 0);
-    for (let k = 0; k < 4; k++) {                                     // four clamped swarmlets
-      const a = k * HALF_PI + Math.PI / 4, x = Math.sin(a) * 2.0, z = Math.cos(a) * 2.0;
-      b.add(box(0.7, 0.3, 0.9), 3, x, 0.05, z, 0, a, 0);
-      b.add(ico(0.2), 1, x * 1.18, 0.05, z * 1.18);
-      b.add(disc(0.85, 10), 2, x, 0.4, z, -HALF_PI, 0, 0);
+    b.add(ico(1.6, 1), 'B', 0, 0, 0, 0, 0, 0, 1, 0.52, 1.1);
+    b.add(ico(0.9, 1), 'P', 0, 0.55, -0.1, 0, 0, 0, 1, 0.5, 1.1);
+    b.add(torus(1.75, 0.14, 4, 20), 'DM', 0, 0, 0, HP, 0, 0);
+    b.add(cyl(0.5, 0.25, 0.4, 8), 'D', 0, -0.85, 0);
+    for (let k = 0; k < 4; k++) {
+      const a = k * HP + Math.PI / 4, x = Math.sin(a) * 2.05, z = Math.cos(a) * 2.05;
+      b.add(box(0.55, 0.25, 0.75), 'P', x, 0.05, z, 0, a, 0);
+      b.add(box(0.12, 0.12, 0.5), 'DM', x * 0.8, 0.02, z * 0.8, 0, a, 0);   // clamp
+      b.rotor(0.6, x, 0.32, z, k % 2 ? 1 : -1, 'y', 14);
+      b.light(lamp(0.1), RED, 0, k * 0.25, x * 1.14, 0.05, z * 1.14, 0.35);
     }
-    b.add(ico(0.42), 1, 0, -0.1, 1.9);
-    b.add(box(0.2, 0.2, 2.6), 1, 0, 1.38, 0);                        // seam light
-    return b.build(1.0);
+    b.light(torus(1.62, 0.05, 3, 24), RED, 0, 0, 0, 0.18, 0, 0, HP, 0, 0);    // seam ring
+    b.light(lamp(0.2), RED, 0, 0, 0, 0, 1.72, 0.7);
+    b.light(lamp(0.1), WHITE, 2, Math.random(), 0, 0.85, 0, 0.8);
+    b.light(cyl(0.3, 0.3, 0.05, 8), RED, 4, 0, 0, -1.06, 0, 0.6);
+    b.smokeAt(0, 0.4, 0).smokeAt(1.2, 0, 0);
+    return b.build(fitRadius('splitter'));
   },
+  // tiny Y-frame tricopter
   swarmlet() {
     const b = new Builder();
-    multirotor(b, 4, 1.1, 0.75, 0.6, 0.28, 1.0);
-    b.add(ico(0.24), 1, 0, 0, 0.6);
-    return b.build(0.62);
+    b.add(cyl(0.36, 0.3, 0.26, 3), 'B', 0, 0, 0.05, 0, Math.PI, 0);
+    b.add(box(0.26, 0.14, 0.45), 'P', 0, 0.17, -0.05);
+    for (const a of [Math.PI / 3, -Math.PI / 3, Math.PI]) arm(b, Math.sin(a) * 0.95, Math.cos(a) * 0.95, 0, 0.55, a > 0 ? 1 : -1, 0.1, 0.11);
+    b.light(lamp(0.1), RED, 0, 0, 0, 0, 0.45, 0.4);
+    b.light(lamp(0.06), RED, 1, 0, 0, 0.14, -0.95, 0.3);
+    return b.build(fitRadius('swarmlet'));
   },
+  // the boss: long lifting hull, pylon wings out to the engine pods (separate enemies), launch bay
   carrier() {
     const b = new Builder();
-    b.add(ico(6, 1), 0, 0, 0, 0, 0, 0, 0, 1.25, 0.6, 2.6);           // main hull (ellipsoid)
-    b.add(ico(4.2, 1), 3, 0, 2.2, -1, 0, 0, 0, 1.0, 0.5, 2.0);       // dorsal
-    b.add(box(22, 0.5, 5), 0, 0, -0.6, 6);                            // forward pylon wing
-    b.add(box(22, 0.5, 5), 0, 0, -0.6, -6);                           // aft pylon wing
-    b.add(box(0.6, 5, 6), 3, 0, 4, -11);                              // tail fin
-    b.add(box(9, 0.4, 3.5), 3, 0, 2.6, -12);                          // tailplane
-    b.add(box(4.5, 1.2, 14), 3, 0, -3.4, 0);                          // launch bay
-    b.add(box(3.6, 0.3, 12), 1, 0, -4.05, 0);                         // bay glow
-    b.add(ico(1.1), 1, 0, 0.4, 15.2);                                 // eye
-    for (const x of [-3.2, 3.2]) b.add(box(0.25, 0.25, 22), 1, x * 1.9, 0.3, 0);  // side running lights
-    return b.build(1.0);
+    const P = ENEMY_TYPES.carrier?.podOffsets || [[12.5, -0.6, 6], [-12.5, -0.6, 6], [12.5, -0.6, -6], [-12.5, -0.6, -6]];
+    b.add(ico(6, 2), 'B', 0, 0, 0, 0, 0, 0, 1.2, 0.55, 2.45);                // hull
+    b.add(ico(4, 1), 'P', 0, 2.1, -1.5, 0, 0, 0, 0.9, 0.45, 2.1);            // dorsal spine
+    b.add(box(1.0, 1.2, 18), 'DP', 0, 3.4, -2.5);                          // ridge
+    b.add(box(5.2, 1.4, 15), 'D', 0, -3.0, 0.5);                           // launch bay
+    b.add(box(4.2, 0.5, 4), 'B', 0, 0.8, 13.0, -0.25, 0, 0);                 // brow
+    b.add(cone(2.3, 4.5, 8), 'B', 0, -0.2, 15.6, HP, 0, 0, 1, 1, 0.55);       // nose
+    for (const [x, y, z] of P) {                                           // pylons to the pod points
+      const len = Math.abs(x) - 4;
+      b.add(box(len, 0.55, 3.2), 'B', Math.sign(x) * (4 + len / 2), y, z, 0, 0, 0);
+      b.add(box(len * 0.9, 0.2, 0.8), 'DP', Math.sign(x) * (4 + len / 2), y + 0.38, z - 1.1);
+      b.add(box(1.4, 1.6, 2.4), 'DM', x * 0.93, y, z);                     // mounting saddle
+    }
+    for (const x of [-2.6, 2.6]) {                                         // tail
+      b.add(box(0.45, 5.2, 5.5), 'P', x, 4.0, -12.5, 0, 0, x > 0 ? -0.32 : 0.32);
+      b.add(cyl(1.0, 1.25, 3.2, 8), 'DM', x * 1.2, -0.4, -14.6, HP, 0, 0);    // aft engines
+      b.light(cyl(0.85, 0.85, 0.1, 10), AMBER, 3, x, x * 1.2, -0.4, -16.25, 3.2, HP, 0, 0);
+      b.smokeAt(x * 1.2, -0.4, -15);
+    }
+    b.add(box(10, 0.35, 3.4), 'B', 0, 1.6, -13.4);
+    for (let i = 0; i < 7; i++) b.pair(box(0.5, 0.35, 1.4), 'DP', 6.4, -0.6, -9 + i * 3);   // hull panels
+    b.pair(box(0.08, 3.2, 0.08), 'DM', 1.2, 5.2, 2, 0, 0, 0.1);              // masts
+    b.light(box(3.8, 0.25, 12.5), RED, 0, 0, 0, -3.72, 0.5, 4);               // bay glow
+    b.light(box(5.0, 0.35, 0.4), RED, 0, 0, 0, 0.7, 14.9, 2.5, -0.25, 0, 0);   // eye bar
+    for (let i = 0; i < 6; i++) b.pair(lamp(0.22), AMBER, 1, 0, 7.15, -0.3, -10 + i * 4, 1.2);  // running lights
+    for (const [x, y, z] of P) b.light(lamp(0.3), x > 0 ? RED : GREEN, 1, 0, x * 0.93, y + 1, z, 2.2);
+    b.light(lamp(0.35), RED, 2, 0.1, 0, 4.3, -2, 3.5);
+    b.light(lamp(0.35), RED, 2, 0.6, 0, -3.8, -6, 3.5);
+    b.light(lamp(0.3), WHITE, 2, 0.35, 0, 6.4, -12.5, 3.0);
+    b.pair(lamp(0.25), WHITE, 2, 0.8, 2.1, 6.6, 1.9, 2.2);
+    b.smokeAt(0, 2, 0).smokeAt(5, 0, 6).smokeAt(-5, 0, -6);
+    return b.build(null);
   },
+  // ducted engine pod hung under a carrier pylon
   carrierPod() {
     const b = new Builder();
-    b.add(cyl(1.9, 1.9, 1.6, 10), 0, 0, 0, 0);                        // duct
-    b.add(cyl(1.3, 1.3, 1.7, 10), 3, 0, 0, 0);
-    b.add(disc(1.75, 14), 2, 0, 0.9, 0, -HALF_PI, 0, 0);
-    b.add(new THREE.TorusGeometry(1.95, 0.14, 5, 14), 1, 0, 0.5, 0, HALF_PI, 0, 0);  // glow ring = weak point cue
-    b.add(ico(0.6), 1, 0, -1.0, 0);
-    return b.build(1.25);
+    b.add(torus(1.75, 0.32, 6, 18), 'B', 0, 0, 0, HP, 0, 0);
+    b.add(cyl(2.05, 2.05, 0.7, 18), 'P', 0, -0.05, 0);
+    b.add(cyl(0.4, 0.5, 1.4, 8), 'DM', 0, -0.2, 0);
+    for (let k = 0; k < 4; k++) b.add(box(3.4, 0.12, 0.2), 'D', 0, 0.1, 0, 0, k * Math.PI / 4 + Math.PI / 8, 0);
+    b.add(cyl(0.7, 0.4, 1.2, 8), 'B', 0, -1.2, 0);
+    b.rotor(1.62, 0, 0.32, 0, 1, 'y', 24);
+    b.light(torus(2.12, 0.07, 3, 26), RED, 4, 0, 0, -0.05, 0, 0, HP, 0, 0);    // weak point cue
+    b.light(lamp(0.35), RED, 0, 0, 0, -1.85, 0, 1.4);
+    b.smokeAt(0, 0, 0);
+    return b.build(fitRadius('carrierPod'));
+  },
+  // stand-off jammer: hex hub on outriggers, antenna arrays, spinning emitter bar on top
+  jammer() {
+    const b = new Builder();
+    b.add(cyl(0.95, 1.05, 0.55, 6), 'B', 0, 0, 0);
+    b.add(cyl(0.7, 0.95, 0.3, 6), 'P', 0, 0.42, 0);
+    b.add(cyl(0.9, 0.2, 0.7, 6), 'D', 0, -0.62, 0);                         // ventral dish housing
+    b.add(cone(0.85, 0.35, 10), 'DP', 0, -1.1, 0, Math.PI, 0, 0);            // dish
+    b.add(box(0.08, 1.7, 0.08), 'DM', 0, 1.35, 0);                         // mast
+    for (const [y, w] of [[1.3, 1.5], [1.75, 1.1], [2.15, 0.7]]) b.add(box(w, 0.05, 0.05), 'DM', 0, y, 0);
+    for (const [x, z] of [[0.7, 0.5], [-0.7, 0.5], [0, -0.85]]) b.add(box(0.05, 0.9, 0.05), 'DM', x, -0.95, z, 0.15, 0, 0);
+    for (const [x, z, s] of [[1.9, 1.5, 1], [-1.9, 1.5, -1], [1.9, -1.5, -1], [-1.9, -1.5, 1]]) {
+      arm(b, x, z, 0.05, 0.95, s, 0.15, 0.18);
+      b.add(box(0.05, 0.6, 0.05), 'D', x, -0.3, z);
+    }
+    b.light(lamp(0.14), CYAN, 4, 0, 0, 2.3, 0, 1.4);                          // emitter tip
+    b.light(lamp(0.1), CYAN, 4, 0.5, 0, -1.25, 0, 0.9);
+    b.light(lamp(0.12), RED, 0, 0, 0, 0.05, 1.05, 0.45);
+    b.light(lamp(0.09), RED, 1, 0, 1.92, 0.1, 1.55, 0.5);
+    b.light(lamp(0.09), GREEN, 1, 0, -1.92, 0.1, 1.55, 0.5);
+    b.light(lamp(0.08), WHITE, 2, Math.random(), 0, 0.6, -0.9, 0.7);
+    b.smokeAt(0, 0.4, 0).smokeAt(1.9, 0.1, -1.5);
+    // spinning emitter bar: a separate small mesh so it can rotate (one extra draw call, few jammers)
+    const bar = new Builder();
+    bar.add(box(2.2, 0.12, 0.28), 'P', 0, 0, 0); bar.add(box(0.2, 0.3, 0.2), 'DM', 0, -0.1, 0);
+    bar.add(box(0.06, 0.4, 0.4), 'DM', 1.05, 0, 0); bar.add(box(0.06, 0.4, 0.4), 'DM', -1.05, 0, 0);
+    const m = b.build(fitRadius('jammer'));
+    const bm = bar.build(null);
+    bm.body.scale(m.scale, m.scale, m.scale); bm.body.computeBoundingSphere();
+    m.extra.push({ geo: bm.body, y: 1.0 * m.scale, spin: 2.2 });
+    return m;
+  },
+  // player hunter: long dart body, forward-swept H-frame, red visor, pusher prop for dash
+  hunter() {
+    const b = new Builder();
+    b.add(box(0.55, 0.38, 2.9), 'B', 0, 0, 0.1);
+    b.add(cone(0.38, 1.3, 4), 'B', 0, 0, 2.15, HP, Math.PI / 4, 0, 1, 1, 0.7);
+    b.add(box(0.42, 0.25, 1.6), 'P', 0, 0.28, -0.2);
+    b.add(box(0.05, 0.75, 1.2), 'B', 0, 0.6, -0.9, -0.2, 0, 0);              // dorsal blade
+    b.pair(box(0.05, 0.45, 0.8), 'B', 0.3, -0.3, -1.0, 0.25, 0, 0.35);       // ventral blades
+    b.pair(box(1.5, 0.12, 0.16), 'B', 0.8, 0, 1.05, 0, -0.45, 0);            // forward-swept front arms
+    b.pair(box(1.5, 0.12, 0.16), 'B', 0.75, 0, -0.75, 0, 0.35, 0);
+    for (const [x, z, s] of [[1.45, 1.45, 1], [-1.45, 1.45, -1], [1.35, -1.25, -1], [-1.35, -1.25, 1]]) {
+      b.add(cyl(0.15, 0.17, 0.26, 8), 'M', x, 0.12, z);
+      b.rotor(0.62, x, 0.27, z, s);
+    }
+    b.add(cyl(0.22, 0.28, 0.4, 8), 'DM', 0, 0, -1.55, HP, 0, 0);
+    b.rotor(0.55, 0, 0, -1.8, 1, 'z');
+    b.light(box(0.5, 0.08, 0.06), RED, 0, 0, 0, 0.1, 1.55, 0.7, 0, 0, 0);     // visor
+    b.light(lamp(0.07), RED, 0, 0.3, 0.18, 0.05, 1.7, 0);
+    b.light(lamp(0.07), RED, 0, 0.6, -0.18, 0.05, 1.7, 0);
+    b.light(cyl(0.15, 0.15, 0.05, 8), AMBER, 3, 0.7, 0, 0, -1.77, 0.6, HP, 0, 0);
+    b.light(lamp(0.07), RED, 1, 0, 1.5, 0.12, 1.5, 0.4);
+    b.light(lamp(0.07), GREEN, 1, 0, -1.5, 0.12, 1.5, 0.4);
+    b.light(lamp(0.06), WHITE, 2, Math.random(), 0, 1.0, -1.2, 0.6);
+    b.smokeAt(0, 0.1, -1.3).smokeAt(1.4, 0.1, 1.4);
+    return b.build(fitRadius('hunter'));
+  },
+  // fast runner: slim body, high swept wing, V-tail, ducted pusher fan, belly cargo pod
+  courier() {
+    const b = new Builder();
+    b.add(cyl(0.3, 0.34, 3.4, 8), 'B', 0, 0, 0.2, HP, 0, 0);
+    b.add(cone(0.3, 1.0, 8), 'B', 0, 0, 2.4, HP, 0, 0);
+    b.add(cone(0.34, 0.8, 8), 'B', 0, 0, -1.9, -HP, 0, 0);
+    b.add(box(0.5, 0.36, 1.5), 'P', 0, -0.38, 0.4);                        // cargo pod
+    const sh = new THREE.Shape();
+    sh.moveTo(0, 0.55); sh.lineTo(2.9, -0.45); sh.lineTo(2.9, -0.85); sh.lineTo(0, -0.55); sh.lineTo(-2.9, -0.85); sh.lineTo(-2.9, -0.45); sh.closePath();
+    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: false }); wing.translate(0, 0, -0.04);
+    b.add(wing, 'B', 0, 0.27, 0.35, HP, 0, 0);
+    b.pair(box(0.06, 0.25, 0.4), 'D', 2.85, 0.38, -0.3);                     // tip plates
+    b.pair(box(0.05, 0.9, 0.8), 'P', 0.35, 0.45, -1.85, 0.3, 0, -0.6);       // V-tail
+    b.add(torus(0.58, 0.1, 5, 16), 'B', 0, 0.05, -2.45);                   // fan duct
+    b.add(box(0.06, 1.1, 0.06), 'D', 0, 0.05, -2.45);
+    b.rotor(0.52, 0, 0.05, -2.45, 1, 'z', 16);
+    b.light(cyl(0.2, 0.2, 0.04, 8), AMBER, 3, 0.2, 0, 0.05, -2.38, 0.9, HP, 0, 0);
+    b.light(lamp(0.08), RED, 0, 0, 0, 0, 2.88, 0.4);
+    b.light(lamp(0.07), RED, 1, 0, 2.9, 0.3, -0.55, 0.45);
+    b.light(lamp(0.07), GREEN, 1, 0, -2.9, 0.3, -0.55, 0.45);
+    b.light(lamp(0.06), WHITE, 2, Math.random(), 0, 0.85, -2.05, 0.6);
+    b.smokeAt(0, 0, -1.9).smokeAt(1.2, 0.27, 0);
+    return b.build(fitRadius('courier'));
+  },
+  // armoured raider: slab-sided hull, ram plough, four shrouded rotors, slit eyes
+  heavy() {
+    const b = new Builder();
+    b.add(box(2.0, 1.1, 3.4), 'B', 0, 0, 0);
+    b.add(box(1.6, 0.5, 2.6), 'P', 0, 0.75, -0.2);
+    b.add(cone(1.35, 1.7, 4), 'P', 0, -0.05, 2.45, HP, Math.PI / 4, 0, 1, 1, 0.6);   // ram plough
+    b.pair(box(0.25, 1.15, 3.0), 'P', 1.12, 0.05, 0.1, 0, 0, -0.18);         // side armour
+    b.add(box(1.9, 0.3, 0.9), 'P', 0, 0.62, 1.4, -0.45, 0, 0);               // glacis
+    b.add(box(1.6, 0.25, 2.8), 'D', 0, -0.68, 0);
+    for (const [x, z, s] of [[2.25, 1.55, 1], [-2.25, 1.55, -1], [2.25, -1.55, -1], [-2.25, -1.55, 1]]) {
+      b.add(box(1.3, 0.35, 0.45), 'B', x * 0.62, 0.1, z * 0.95, 0, Math.atan2(x, z) + HP, 0);
+      b.add(torus(1.0, 0.2, 4, 16), 'P', x, 0.25, z, HP, 0, 0);              // shroud
+      b.add(cyl(0.22, 0.25, 0.4, 8), 'M', x, 0.25, z);
+      b.rotor(0.9, x, 0.38, z, s);
+    }
+    b.pair(box(0.26, 0.07, 0.05), 'D', 0.35, 0.3, 1.66);
+    b.light(box(0.32, 0.06, 0.05), RED, 0, 0, 0.36, 0.38, 1.7, 0.55);
+    b.light(box(0.32, 0.06, 0.05), RED, 0, 0.3, -0.36, 0.38, 1.7, 0.55);
+    b.light(lamp(0.1), RED, 1, 0, 3.25, 0.25, 1.55, 0.6);
+    b.light(lamp(0.1), GREEN, 1, 0, -3.25, 0.25, 1.55, 0.6);
+    b.light(lamp(0.1), RED, 2, Math.random(), 0, 1.05, -0.8, 1.0);
+    b.light(box(1.0, 0.08, 0.08), AMBER, 3, 0.4, 0, -0.1, -1.73, 0.7);
+    b.smokeAt(0, 0.6, -0.5).smokeAt(2.2, 0.3, -1.5).smokeAt(-2.2, 0.3, 1.5);
+    return b.build(fitRadius('heavy'));
   },
   bomb() {
     const b = new Builder();
-    b.add(cyl(0.38, 0.38, 1.3, 7), 0, 0, 0, 0, HALF_PI, 0, 0);
-    b.add(cone(0.38, 0.6, 7), 0, 0, 0, 0.95, HALF_PI, 0, 0);
-    b.add(box(1.0, 0.06, 0.5), 3, 0, 0, -0.75); b.add(box(0.06, 1.0, 0.5), 3, 0, 0, -0.75);
-    b.add(ico(0.2), 1, 0, 0, 1.25);
-    return b.build(1.3);
+    b.add(cyl(0.38, 0.38, 1.3, 8), 'B', 0, 0, 0, HP, 0, 0);
+    b.add(cone(0.38, 0.6, 8), 'B', 0, 0, 0.95, HP, 0, 0);
+    b.add(cyl(0.3, 0.38, 0.3, 8), 'P', 0, 0, -0.78, HP, 0, 0);
+    b.add(box(1.0, 0.05, 0.45), 'P', 0, 0, -0.85); b.add(box(0.05, 1.0, 0.45), 'P', 0, 0, -0.85);
+    b.light(lamp(0.14), RED, 4, 0, 0, 0, 1.25, 0.6);
+    return b.build(1.7);
   },
 };
-const ALIASES = { pod: 'carrierPod', carrier_pod: 'carrierPod', boss: 'carrier', mothership: 'carrier', swarm: 'swarmlet' };
+const ALIASES = { pod: 'carrierPod', carrier_pod: 'carrierPod', boss: 'carrier', mothership: 'carrier', swarm: 'swarmlet', raider: 'heavy', runner: 'courier' };
 const cache = new Map();
 
 function getModel(typeId) {
@@ -153,21 +491,47 @@ function getModel(typeId) {
   return cache.get(key);
 }
 
-/** Mesh for an enemy type. Geometry and materials are shared: do not dispose or mutate them. */
+const _noop = () => {};
+function assemble(model, name) {
+  const g = new THREE.Group();
+  g.name = name;
+  const body = new THREE.Mesh(model.body, bodyMat); body.name = 'body'; body.castShadow = true; g.add(body);
+  if (model.light) { const l = new THREE.Mesh(model.light, lightMat); l.name = 'lights'; g.add(l); }
+  if (model.rotor) { const r = new THREE.Mesh(model.rotor, rotorMat); r.name = 'rotors'; r.renderOrder = 2; g.add(r); }
+  const spinners = [];
+  for (const x of model.extra) { const m = new THREE.Mesh(x.geo, bodyMat); m.position.y = x.y; m.userData.spin = x.spin; g.add(m); spinners.push(m); }
+  g.userData.lights = model.lights;
+  g.userData.smoke = model.smoke;
+  g.userData.radius = model.radius;
+  g.userData.spin = Math.random() * 10;
+  g.userData.tick = spinners.length ? (dt) => { for (const s of spinners) s.rotation.y += s.userData.spin * dt; } : _noop;
+  return g;
+}
+
+/** Mesh for an enemy type (a Group). Geometry and materials are shared: do not dispose or mutate them. */
 export function createEnemyMesh(typeId) {
-  const { geo, mats } = getModel(typeId);
-  const mesh = new THREE.Mesh(geo, mats);
-  mesh.name = `enemy:${typeId}`;
-  mesh.userData.spin = Math.random() * 10;
-  return mesh;
+  const g = assemble(getModel(typeId), `enemy:${typeId}`);
+  g.userData.type = typeId;
+  return g;
+}
+
+/** Charred, unlit-lights, rotor-less copy of a type's hull for falling wrecks (one draw call). */
+export function createWreckMesh(typeId) {
+  const m = new THREE.Mesh(getModel(typeId).body, wreckMat);
+  m.name = `wreck:${typeId}`;
+  return m;
 }
 
 export function createBombMesh() {
-  const { geo, mats } = getModel('bomb');
-  const mesh = new THREE.Mesh(geo, mats);
-  mesh.name = 'bomb';
-  return mesh;
+  const g = assemble(getModel('bomb'), 'bomb');
+  return g;
 }
 
 /** Visual bounding radius of a type's model (for sanity checks against collision radii). */
-export function modelRadius(typeId) { return getModel(typeId).geo.boundingSphere.radius; }
+export function modelRadius(typeId) { return getModel(typeId).radius; }
+
+/** Light points of a type (local space, shared array): [{ x, y, z, r, g, b, kind, phase, size }]. */
+export function modelLights(typeId) { return getModel(typeId).lights; }
+
+/** Every type the builder knows (for sandboxes and turntables). */
+export const MODEL_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'carrierPod', 'jammer', 'hunter', 'courier', 'heavy'];

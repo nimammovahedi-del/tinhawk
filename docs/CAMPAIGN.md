@@ -161,6 +161,18 @@ nothing to ram, land to recharge when low). The headless bot test depends on it.
 **Camera**: real FPV camera feel (camera uptilt, the horizon rolls when you bank, prop-wash shake, ground
 rush), without making mouse aiming seasick. On the ground the view sits on the pad looking down the rail.
 
+**Targets from the judge panel (round 0, FPV-pilot judge).** A 5 inch freestyle quad, slightly tamed:
+thrust-to-weight 5:1 (6.5:1 on boost), hover throttle 28 to 35 % in acro, level top speed 40 to 45 m/s,
+boost 55 to 60 m/s, vertical dive 60 to 65 m/s, 0 to 100 km/h in 1.3 to 1.6 s, angle tilt limit 55 deg,
+acro rates up to 670 deg/s, a full-throttle 80 deg bank at 40 m/s holds about 4.5 g and bleeds speed.
+The camera is fixed to the airframe with uptilt (rigid in acro; in angle the view carries most of the
+bank and a pitch dip under acceleration; `settings.rigidCam` makes angle rigid too). Airmode. Prop wash
+is physics (wobble and lost authority in slow vertical descents). Arming needs low throttle and a level
+drone (`player:armfail`). Touchdown limits decide butter / bounce / tip-over; a tipped drone can be
+flipped back (`'flipped'` state). Battery: loaded voltage sags on punches (`battery.voltage / amps / mah`),
+160 to 200 s of mixed flight. Skill pays in resources as well as points (boost refill, faster recharge,
+combo time) with firm thresholds and cooldowns.
+
 ## Missions and systems (missions agent)
 
 Owns `src/missions/*`, `src/systems/defense.js`, `waves.js`, `signal.js`, `score.js`, their unit tests,
@@ -217,6 +229,18 @@ A mission unlocks when the one before is complete.
 | 6 | Kestrel Gap | dusk | pad-e | A courier drone runs for the gorge with escorts. Catch it before it clears the pass. A second runner takes the river trench under the bridge. Route picked at run time. |
 | 7 | Storm Front | storm | pad-f, pad-c | Armoured raiders that only fall to a fast ram, in heavy gusts and lightning. Limited airframes. |
 | 8 | Carrier Down | stormnight | pad-a, pad-b, pad-c | The finale: carrier, escorts, jammers, all three sites, three phases. |
+
+**Changes from the judge panel (round 0, game-designer judge).** Every mission states WIN, FAIL and a
+target length. M2 defends two spread-out sites (village and the extra site `farms`, Hollin Farm) and the
+wind shift moves the attack axis. M5: a substation hit blacks out the plant; land on pad-b to restart it.
+M6: conditions `clear`, pads pad-e and pad-b, the route is announced before the runner commits, the gorge
+run ends at a lit pass gate 650 to 740 m in; signal repeaters are not line-of-sight tested. M7: raiders come
+in low over Lake Marrow, LAKESIDE is the forward intercept, defend the relay. M8: the carrier comes through
+Kestrel Gap, follows the river over the bridge and ends over a site in the dark. Limited airframes after
+M1; medals from objectives, integrity, time, airframes left and skill, not kill count; the director is
+bounded to plus or minus 25 % and does not adapt in the final phase. Hot launches with a `scramble` bonus
+in M3, M5, M8. Heavy armour is gated on the player's own speed. Hunters lose lock on a player low in the
+trench or gorge. The water level is -11 with steep banks; the gorge is a real pass.
 
 Plus `endless` ("Long Watch"): the existing wave mode, with the new enemy types mixed into later waves.
 

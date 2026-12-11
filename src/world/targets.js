@@ -90,6 +90,18 @@ export function createExtraTargets() {
     t.pos.y = B.deckY - 5;                                   // cylinder runs from under the deck to just above it
     out.push(t);
   }
+  // Hollin Farm, the big farm by the west strip (site 'farms'): a spread-out second site for the western mission
+  const F = LAYOUT.sites.farms, fr = 0.4, fc = Math.cos(fr), fs = Math.sin(fr);
+  const farm = (id, kind, name, lx, lz, radius, height, hp, weight, dims) => {
+    const x = F.x + lx * fc + lz * fs, z = F.z - lx * fs + lz * fc;
+    out.push(make(id, 'farms', kind, name, x, z, radius, height, hp, weight, { rotY: fr, ...dims }));
+  };
+  farm('farm-house', 'farmhouse', 'Farmhouse', -34, 18, 9, 10, 70, 1.4, { w: 13, h: 6.5, d: 9, roofH: 3.6 });
+  farm('farm-barn-1', 'barn', 'Great barn', 4, -16, 15, 12, 130, 2, { w: 26, h: 7, d: 14, roofH: 5 });
+  farm('farm-barn-2', 'barn', 'Cattle barn', 40, 10, 13, 9, 110, 1.6, { w: 22, h: 5.5, d: 12, roofH: 3.6 });
+  farm('farm-shed', 'shed', 'Machine shed', 2, 30, 11, 7, 90, 1.2, { w: 18, h: 5, d: 11, roofH: 2 });
+  farm('farm-silo-1', 'silo', 'Silo 1', 30, -24, 4, 18, 70, 1, { r: 3.4, h: 16 });
+  farm('farm-silo-2', 'silo', 'Silo 2', 38, -22, 4, 18, 70, 1, { r: 3.4, h: 16 });
   return out;
 }
 

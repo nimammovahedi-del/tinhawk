@@ -53,7 +53,7 @@ const game = {
   bot: Q.get('bot') === '1',
   mode: 'endless',          // 'campaign' | 'endless'
   // player options (persisted). Read them live: game.settings.flightMode etc.
-  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1 },
+  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false },
 };
 try { Object.assign(game.settings, JSON.parse(store.get('fpv-interceptor-settings', '{}')) || {}); } catch { /* corrupt settings */ }
 for (const k of Object.keys(game.settings)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v); }
@@ -200,13 +200,14 @@ function overviewCamera(dt, low) {
 }
 
 // ------------------------------------------------------------ main loop
-let last = performance.now(), perfAcc = 0, perfFrames = 0, perfWorst = 0;
+let last = performance.now(), perfAcc = 0, perfFrames = 0, perfWorst = 0, hudCleared = false;
 function frame(nowMs) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, Math.max(0.0001, (nowMs - last) / 1000)); last = nowMs;
   game.time.real += real;
   const controls = game.input.update(real);
   if (game.autopilot.enabled) game.autopilot.apply(controls, real);
+  if (game.scriptControls) game.scriptControls(controls, real);        // test / judge hook: a function that edits the controls each frame
   if (controls.debug) game.debugPanel.toggle();
   if (controls.pause) { if (game.state === 'playing') pause(); else if (game.state === 'paused') resume(); }
   if (controls.lockLost && game.state === 'playing' && !game.bot) pause();
@@ -232,7 +233,12 @@ function frame(nowMs) {
   game.fx.update(real, game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real));
 
   const p = game.player;
-  if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
+  if (game.freeCam) {                                                  // test / judge hook: look at the world from anywhere
+    const c = game.freeCam;
+    camera.position.set(c.x ?? 0, c.y ?? 60, c.z ?? 0); camera.rotation.set(c.pitch ?? 0, c.yaw ?? 0, c.roll ?? 0, 'YXZ');
+    if (Math.abs(camera.fov - (c.fov ?? 82)) > 0.01) { camera.fov = c.fov ?? 82; camera.updateProjectionMatrix(); }
+    rotors.visible = false;
+  } else if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
     camera.up.set(0, 1, 0);
     rig.update(real, flight, { shake: game.fx.trauma, fovPunch: game.fx.fovPunch });
     rotors.visible = p.alive; placeRotors();
@@ -244,7 +250,7 @@ function frame(nowMs) {
   camera.updateMatrixWorld();
 
   game.audio.update(real);
-  game.hud.update(real); game.hud.draw();
+  game.hud.update(real); if (!game.hideHud) game.hud.draw(); else if (!hudCleared) { game.hud.clear?.(); hudCleared = true; }
   renderer.info.reset();
   game.debugPanel.update?.(real);
   game.post.render(real, game.time.real);
@@ -268,5 +274,9 @@ toMenu();
 if (Q.get('mission')) startMission(Q.get('mission'));
 else if (Q.get('autostart') === '1' || game.bot) startRun();
 if (Q.get('wave')) { const n = Number(Q.get('wave')); for (let i = 1; i < n; i++) game.systems.waves.skip?.(); }
+// ?cam=x,y,z,yaw,pitch[,fov] parks a free camera there (yaw 0 looks north / -Z, positive yaw turns left); ?hud=0 hides the HUD
+if (Q.get('cam')) { const [x, y, z, yaw, pitch, fov] = Q.get('cam').split(',').map(Number); game.freeCam = { x, y, z, yaw: yaw || 0, pitch: pitch || 0, fov: fov || 82 }; }
+if (Q.get('hud') === '0') { game.hideHud = true; if (game.menus.root) game.menus.root.style.display = 'none'; for (const c of document.querySelectorAll('canvas')) if (c !== canvas) c.style.display = 'none'; }
+if (Q.get('conditions')) world.setConditions(Q.get('conditions'), 0);
 requestAnimationFrame(frame);
 window.__ready = true;

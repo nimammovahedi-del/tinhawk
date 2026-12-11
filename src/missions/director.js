@@ -1,27 +1,694 @@
-// Mission director. PLACEHOLDER written by the lead so the game keeps running while the real one is
-// built: every mission just runs the endless wave director with the mission's weather, pads and sites.
-// The missions agent owns this file. Interface: docs/CAMPAIGN.md.
-import { missionById } from './missions.js';
+// Mission director: runs the scripted campaign missions (missions.js) and the endless Long Watch mode.
+//
+// Missions are data plus small script hooks. The director owns everything the scripts share:
+//   - phases (a prelaunch phase is prepended to every mission: nothing hostile until takeoff + grace)
+//   - spawn groups (type, count, sector / axis / explicit position / route, timing, skill, target, tag)
+//     with an adaptive pressure model (mission.intensity, mission.adapt) that scales counts and timing
+//   - triggers (time, kills, cleared, events, objectives, actor progress, gates, player position)
+//   - objectives (primary / bonus, progress and counts, points), markers, a countdown timer, radio lines
+//   - dynamic events on a per-run seed (gust fronts, jamming, power cuts, lightning, reinforcements)
+//   - win / fail (scripted, sites below their limit, airframes gone) and the result with a medal
+// Interface: docs/CAMPAIGN.md ("Missions and systems"). Script API: the `M` object below.
+import * as THREE from 'three';
+import { missionById, ENDLESS, CONTROL, PILOT } from './missions.js';
+import { mulberry32, clamp, clamp01, damp } from '../core/math.js';
+import { LAYOUT } from '../world/layout.js';
+import { heightAt } from '../world/terrain.js';
+import { safeSpawn } from './spawn.js';
+import { medalFor } from '../systems/score.js';
+import { getRoute, landmark, makePath, roadY, underBridge } from './routes.js';
+
+const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+export const SITE_NAMES = { village: 'Brindle Hollow', plant: 'Kessler Station', relay: 'Relay Hill', bridge: 'Brindle Bridge', convoy: 'Convoy' };
+export const DEFAULT_FAIL = { village: 0.35, plant: 0.35, relay: 0.3, bridge: 0.4 };
+const COMMS_GAP = 2.6;          // s between radio lines
+const COMMS_KEEP = 6;           // lines kept in mission.comms
+const POINTS = { primary: 500, bonus: 800 };
+
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+
+/** Distance from point p to segment a-b. */
+function segDist(p, a, b) {
+  _c.subVectors(b, a);
+  const l2 = _c.lengthSq();
+  const t = l2 > 1e-9 ? clamp(_a.subVectors(p, a).dot(_c) / l2, 0, 1) : 0;
+  return _b.copy(a).addScaledVector(_c, t).distanceTo(p);
+}
+
+function urlSeed() {
+  try { if (typeof location !== 'undefined') { const s = new URLSearchParams(location.search).get('seed'); if (s) return Number(s) >>> 0; } } catch { /* no url */ }
+  return null;
+}
 
 export function createMissionDirector(game) {
+  const E = game.events;
   const mission = {
-    def: null, state: 'idle', phase: null, objectives: [], markers: [], timer: null, comms: null, intensity: 0, result: null, time: 0,
+    def: null, state: 'idle', phase: null, objectives: [], markers: [], timer: null, comms: [], intensity: 0, time: 0, result: null,
+    // beyond the contract (HUD / audio / debug can read these)
+    seed: 0, attempt: 0, plan: null, adapt: 0, flightTime: 0, losses: 0, airframes: Infinity,
+    sites: [],            // [{ id, name, integrity, failAt }] the sites that matter in this mission
+    events: [],           // dynamic events fired so far [{ id, t }]
+    active: {},           // dynamic events currently running { gustfront: secondsLeft, powercut: ..., jamming: ... }
+    nextSeed: null,
+    start, update, reset, skipPhase,
   };
-  mission.start = id => {
-    const def = missionById(id) || missionById('endless');
-    mission.def = def; mission.state = 'active'; mission.result = null; mission.time = 0;
-    mission.objectives = []; mission.markers = []; mission.timer = null; mission.comms = null;
+  let R = null;           // per-run state
+
+  // ------------------------------------------------------------------ script API
+  const M = {
+    get game() { return game; }, get world() { return game.world; }, get player() { return game.player; },
+    get def() { return R?.def; }, get vars() { return R?.vars; }, get plan() { return R?.plan; },
+    get time() { return mission.time; }, get flightTime() { return mission.flightTime; },
+    get phaseTime() { return R ? mission.time - R.phaseStart : 0; },
+    get adapt() { return mission.adapt; }, get losses() { return mission.losses; },
+    rng: () => R.rng(),
+    range: (a, b) => a + (b - a) * R.rng(),
+    int: (a, b) => a + Math.floor(R.rng() * (b - a + 1)),
+    pick: arr => arr[Math.floor(R.rng() * arr.length) % arr.length],
+    shuffle(arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(R.rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; },
+    /** Seeded choice recorded in mission.plan (so runs can be compared). */
+    choose(key, options) { const c = M.pick(options); R.plan[key] = c; return c; },
+    /** Compass axis picked once per run from candidates (recorded in plan.axes). */
+    axis(name, candidates) {
+      if (R.plan.axes[name] == null) R.plan.axes[name] = M.pick(candidates || Object.keys(SECTOR_BEARING));
+      return R.plan.axes[name];
+    },
+    say(text, kind = 'info', from = CONTROL) { if (R && text) queueComms(from, text, kind); },
+    spawn: g => schedule(g),
+    spawnNow(type, pos, opts = {}) { return spawnOne({ type, ...opts }, pos); },
+    alive: tag => countAlive(tag),
+    pending: tag => R.pending.reduce((n, p) => n + (tag == null || p.g.tag === tag ? 1 : 0), 0),
+    killed: tag => (tag == null ? R.kills : R.tags[tag]?.killed || 0),
+    spawned: tag => R.tags[tag]?.spawned || 0,
+    escaped: tag => R.tags[tag]?.escaped || 0,
+    tagged(tag) { return R.tracked.filter(e => e.alive && e.tag === tag); },
+    cleared(tag) {
+      if (M.pending(tag) > 0) return false;
+      if (tag == null) return (game.enemies ? (game.enemies.aliveCount ?? game.enemies.list?.length ?? 0) : countAlive()) === 0;
+      return countAlive(tag) === 0;
+    },
+    despawn(tag) { for (const e of R.tracked) if (e.alive && (tag == null || e.tag === tag)) game.enemies?.kill?.(e, 'despawn'); R.pending = R.pending.filter(p => tag != null && p.g.tag !== tag); },
+    objective: id => R.objMap[id] || null,
+    activate(id) { setObj(id, 'active'); },
+    progress(id, n, total) {
+      const o = R.objMap[id]; if (!o) return;
+      const p = total > 0 ? clamp01(n / total) : clamp01(n);
+      const count = total > 0 ? `${Math.min(n, total)}/${total}` : null;
+      if (o.state === 'hidden') o.state = 'active';
+      if (o.progress !== p || o.count !== count) { o.progress = p; o.count = count; E.emit('mission:objective', { objective: o }); }
+      if (total > 0 && n >= total) setObj(id, 'done');
+    },
+    done(id) { setObj(id, 'done'); },
+    failObjective(id) { setObj(id, 'failed'); },
+    isDone: id => R.objMap[id]?.state === 'done',
+    isOpen: id => { const s = R.objMap[id]?.state; return s === 'active' || s === 'hidden'; },
+    marker(id, kind, pos, label, o = {}) {
+      M.unmark(id);
+      const m = { id, kind, pos: new THREE.Vector3().copy(pos), label: label || '', radius: o.radius, follow: o.follow || null, offsetY: o.offsetY || 0, keep: !!o.keep };
+      mission.markers.push(m);
+      return m;
+    },
+    unmark(id) { const i = mission.markers.findIndex(m => m.id === id); if (i >= 0) mission.markers.splice(i, 1); },
+    timer(label, seconds, o = {}) { R.timer = { onExpire: o.onExpire || null, warnAt: o.warn ?? 30 }; mission.timer = { label, seconds, warn: seconds <= (o.warn ?? 30) }; },
+    clearTimer() { R.timer = null; mission.timer = null; },
+    event(id, payload = {}) { mission.events.push({ id, t: +mission.time.toFixed(1) }); E.emit('mission:event', { id, ...payload }); },
+    win: reason => finish(true, reason || 'complete'),
+    fail: (reason, text) => finish(false, reason || 'failed', text),
+    next: () => advance(),
+    goto(id) { const i = R.phases.findIndex(p => p.id === id); if (i >= 0) enterPhase(i); },
+    pad(id) { return (game.world?.allPads || game.world?.pads || []).find(p => p.id === id) || null; },
+    site: id => game.systems?.defense?.sites?.[id] || null,
+    integrity: id => (game.systems?.defense ? game.systems.defense.integrity(id) : 1),
+    targets: site => (game.world?.targets || []).filter(t => t.site === site),
+    near(pos, r) { const p = game.player; return !!p && p.alive !== false && p.pos.distanceTo(pos) <= r; },
+    route: name => getRoute(game.world, name),
+    landmark: name => landmark(game.world, name),
+    path: points => makePath(points),
+    gate: (id, pos, o = {}) => addGate(id, pos, o),
+    actor: (kind, o = {}) => addActor(kind, o),
+    follow: (actor, path, o = {}) => addMover(actor, path, o),
+    addTarget(t) { if (game.systems?.defense?.addTarget) game.systems.defense.addTarget(t); else if (game.world?.targets && !game.world.targets.includes(t)) game.world.targets.push(t); R.addedTargets.push(t); return t; },
+    condition(id, seconds = 8) { game.world?.setConditions?.(id, seconds); },
+    /** Gust front: stronger wind and gusts for `seconds`. */
+    gust(seconds = 14, strength = 1.6) { R.gust = { left: seconds, strength }; mission.active.gustfront = seconds; M.event('gustfront', { seconds, strength }); },
+    lightning(pos, o = {}) {
+      game.world?.sky?.flash?.(o.flash ?? 1);
+      const p = pos ? _a.copy(pos) : null;
+      M.event('lightning-strike', { pos: p ? p.clone() : null, damage: o.damage || 0 });
+      if (p && o.damage > 0) game.systems?.defense?.damageArea?.(p, o.radius || 18, o.damage, 'lightning');
+    },
+    /** Timed state for HUD / fx (e.g. powercut, jamming): mission.active[id] counts down. */
+    setActive(id, seconds) { if (seconds > 0) mission.active[id] = seconds; else delete mission.active[id]; },
+    reinforce(group, text) { schedule(group); M.event('reinforcements', { type: group.type, count: group.count }); if (text) M.say(text, 'warn'); },
+    signalSource(pos, range, name) { return game.systems?.signal?.addSource?.(pos, range, { name }) || null; },
+  };
+
+  // ------------------------------------------------------------------ comms
+  function queueComms(from, text, kind) {
+    R.queue.push({ from, text, kind });
+    if (R.queue.length > 5) { const i = R.queue.findIndex(q => q.kind === 'info'); R.queue.splice(i >= 0 ? i : 0, 1); }
+  }
+  function flushComms() {
+    if (!R.queue.length || mission.time - R.lastComms < COMMS_GAP) return;
+    const q = R.queue.shift();
+    R.lastComms = mission.time;
+    mission.comms.push({ from: q.from, text: q.text, kind: q.kind, t: mission.time });
+    if (mission.comms.length > COMMS_KEEP) mission.comms.shift();
+    E.emit('mission:comms', { from: q.from, text: q.text, kind: q.kind });
+  }
+
+  // ------------------------------------------------------------------ objectives
+  function setObj(id, state) {
+    const o = R?.objMap[id];
+    if (!o || o.state === state) return;
+    if (o.state === 'done' || o.state === 'failed') return;      // final
+    o.state = state;
+    if (state === 'done') {
+      o.progress = 1;
+      if (o.total) o.count = `${o.total}/${o.total}`;
+      const pts = o.points ?? POINTS[o.kind] ?? 500;
+      R.objectivePoints += pts;
+      award(pts, o.kind === 'bonus' ? 'BONUS' : 'OBJECTIVE');
+    }
+    E.emit('mission:objective', { objective: o });
+    dispatch('objective', o);
+  }
+  function award(points, label) {
+    const sc = game.systems?.score;
+    if (sc?.award) { sc.award(points, label, null); if (sc.stats && label !== 'TIME' && label !== 'SITES') sc.stats.objectivePoints = (sc.stats.objectivePoints || 0) + points; }
+    else R.localScore += points;
+  }
+  function score() { return game.systems?.score ? game.systems.score.score : R.localScore; }
+
+  // ------------------------------------------------------------------ spawning
+  function bearingFor(sector) {
+    if (typeof sector === 'number') return (sector + (R.rng() - 0.5) * 30) * Math.PI / 180;
+    if (sector && R.plan.axes[sector] != null) sector = R.plan.axes[sector];
+    const b = SECTOR_BEARING[sector];
+    if (b === undefined) return R.rng() * Math.PI * 2;
+    return (b + (R.rng() - 0.5) * 36) * Math.PI / 180;
+  }
+  function countScale() { const a = mission.adapt, d = R.def.adaptive || {}; return a >= 0 ? 1 + ((d.max ?? 1.3) - 1) * a : 1 - (1 - (d.min ?? 0.75)) * -a; }
+
+  function schedule(g) {
+    if (!R) return null;
+    const fixed = g.fixed || !!g.route || g.count === 1;
+    const k = fixed ? 1 : countScale();
+    const count = Math.max(1, Math.round((g.count ?? 1) * k));
+    const tScale = fixed ? 1 : 1 / k;
+    const bearing = bearingFor(g.sector);
+    const t0 = mission.time + (g.delay || 0) * tScale;
+    for (let i = 0; i < count; i++) {
+      const a = R.rng() * Math.PI * 2, r = Math.sqrt(R.rng()) * (g.spread ?? (count > 1 ? 40 : 0));
+      R.pending.push({ t: t0 + i * (g.interval || 0) * tScale, g, bearing, ox: Math.cos(a) * r, oz: Math.sin(a) * r, alt: R.rng(), i });
+    }
+    R.pending.sort((x, y) => x.t - y.t);
+    if (g.tag) { const s = tagStats(g.tag); s.planned += count; }
+    return { tag: g.tag, count };
+  }
+  function tagStats(tag) { return R.tags[tag] || (R.tags[tag] = { planned: 0, spawned: 0, killed: 0, escaped: 0, impacts: 0 }); }
+
+  function resolveTarget(t) {
+    if (!t) return null;
+    if (typeof t === 'function') return t(M) || null;
+    if (typeof t === 'object') return t;
+    const list = (game.world?.targets || []).filter(x => x.site === t && x.alive);
+    return list.length ? list[Math.floor(R.rng() * list.length) % list.length] : null;
+  }
+
+  function spawnOne(g, pos, p) {
+    let at = pos;
+    if (!at) {
+      if (g.pos) {
+        const base = typeof g.pos === 'function' ? g.pos(M) : g.pos;
+        at = _a.set(base.x + (p?.ox || 0), base.y, base.z + (p?.oz || 0));
+      } else if (g.route && g.route.length) {
+        at = _a.copy(g.route[0]);
+      } else {
+        const Rr = g.radius ?? LAYOUT.spawnRadius, b = p ? p.bearing : bearingFor(g.sector);
+        const x = Math.sin(b) * Rr + (p?.ox || 0), z = -Math.cos(b) * Rr + (p?.oz || 0);
+        const [a0, a1] = g.alt || LAYOUT.spawnAltitude;
+        at = _a.set(x, heightAt(x, z) + a0 + (p ? p.alt : 0.5) * (a1 - a0), z);
+      }
+    }
+    const target = resolveTarget(g.target);
+    const opts = { tag: g.tag, squad: g.squad, skill: clamp01((g.skill ?? R.def.skill ?? 0.3) + 0.12 * Math.max(0, mission.adapt)) };
+    if (target) opts.target = target;
+    if (typeof g.target === 'string') opts.site = g.target;
+    if (g.route) opts.route = g.route;
+    const e = safeSpawn(game, g.type, at, opts);
+    if (!e) return null;
+    e.tag = g.tag ?? e.tag ?? null;
+    e.__run = R.id;
+    R.tracked.push(e);
+    R.spawnEMA += 1;
+    mission.spawnedTotal++;
+    if (g.tag) tagStats(g.tag).spawned++;
+    if (g.onSpawn) g.onSpawn(M, e);
+    if (g.mark) M.marker(`e${e.id ?? R.tracked.length}`, 'threat', e.pos, typeof g.mark === 'string' ? g.mark : (e.def?.label || g.type).toUpperCase(), { follow: e });
+    return e;
+  }
+  function spawnDue() {
+    while (R.pending.length && R.pending[0].t <= mission.time) {
+      const p = R.pending.shift();
+      spawnOne(p.g, null, p);
+    }
+  }
+  function countAlive(tag) {
+    let n = 0;
+    for (let i = 0; i < R.tracked.length; i++) { const e = R.tracked[i]; if (e.alive && (tag == null || e.tag === tag)) n++; }
+    return n;
+  }
+  function compactTracked() { if (R.tracked.length > 40) R.tracked = R.tracked.filter(e => e.alive); }
+
+  // ------------------------------------------------------------------ gates, actors, movers
+  function addGate(id, pos, o) {
+    const g = { id, pos: new THREE.Vector3().copy(pos), radius: o.radius || 12, yaw: o.yaw || 0, label: o.label || 'GATE', passed: false, actor: null, index: o.index ?? R.gates.length };
+    g.actor = game.world?.actors?.spawn?.('gate', { pos: g.pos, yaw: g.yaw, radius: g.radius, label: g.label }) || null;
+    if (g.actor) R.actors.push(g.actor);
+    M.marker(id, 'gate', g.pos, g.label, { radius: g.radius });
+    R.gates.push(g);
+    return g;
+  }
+  function checkGates() {
+    const p = game.player;
+    if (!p || !p.alive || !R.gates.length) return;
+    const prev = p.prevPos || p.pos;
+    for (let i = 0; i < R.gates.length; i++) {
+      const g = R.gates[i];
+      if (g.passed) continue;
+      if (segDist(g.pos, prev, p.pos) <= g.radius) {
+        g.passed = true;
+        M.unmark(g.id);
+        if (g.actor) { game.world?.actors?.remove?.(g.actor); }
+        E.emit('mission:event', { id: 'gate', gate: g.id, index: g.index });
+        dispatch('gate', g);
+      }
+    }
+  }
+
+  function addActor(kind, o) {
+    const pos = o.pos ? _b.copy(o.pos) : _b.set(0, 0, 0);
+    let a = null;
+    try { a = game.world?.actors?.spawn?.(kind, { pos, yaw: o.yaw || 0, hp: o.hp, name: o.name, site: o.site, label: o.label }) || null; } catch { a = null; }
+    if (!a) {
+      a = { id: `${kind}-${R.id}-${R.actors.length}`, kind, virtual: true, mesh: null, pos: new THREE.Vector3().copy(pos), vel: new THREE.Vector3(), yaw: o.yaw || 0, stopped: false, progress: 0, dims: {} };
+    } else R.actors.push(a);
+    a.site = o.site ?? a.site ?? kind;
+    a.name = o.name || a.name || kind;
+    a.radius = a.radius || o.radius || 4;
+    a.height = a.height || o.height || 3.5;
+    if (o.hp != null) { a.hp = o.hp; a.maxHp = o.hp; }
+    if (a.maxHp == null) { a.maxHp = 100; a.hp = 100; }
+    a.alive = a.alive ?? true;
+    a.weight = o.weight ?? a.weight ?? 1.5;
+    a.mobile = true;
+    if (!a.vel) a.vel = new THREE.Vector3();
+    if (!a.dims) a.dims = {};
+    if (o.defended) M.addTarget(a);
+    if (a.virtual) R.virtual.push(a);
+    return a;
+  }
+  function addMover(actor, path, o) {
+    const m = { actor, path: path.length != null && path.sample ? path : makePath(path), s: o.start || 0, speed: o.speed || 8, cur: 0, accel: o.accel || 2,
+      stopped: false, arrived: false, ground: o.ground !== false, offset: o.offset || 0, id: o.id || actor.id };
+    R.movers.push(m);
+    return m;
+  }
+  function stepMovers(dt) {
+    for (let i = 0; i < R.movers.length; i++) {
+      const m = R.movers[i], a = m.actor;
+      if (m.arrived) continue;
+      if (a.alive === false) { a.vel?.set(0, 0, 0); continue; }
+      const want = m.stopped ? 0 : m.speed;
+      m.cur += clamp(want - m.cur, -m.accel * 2 * dt, m.accel * dt);
+      m.s = Math.min(m.path.length, m.s + m.cur * dt);
+      const px = a.pos.x, pz = a.pos.z;
+      m.path.sample(Math.max(0, m.s), a.pos);
+      if (m.ground) a.pos.y = roadY(a.pos.x, a.pos.z);
+      a.yaw = m.path.heading(Math.max(0, m.s));
+      if (dt > 0) a.vel.set((a.pos.x - px) / dt, 0, (a.pos.z - pz) / dt);
+      a.stopped = m.cur < 0.2;
+      a.progress = m.path.length > 0 ? m.s / m.path.length : 1;
+      if (m.s >= m.path.length - 0.01) { m.arrived = true; a.vel.set(0, 0, 0); a.onArrive?.(a); dispatch('arrive', a); }
+    }
+  }
+
+  // ------------------------------------------------------------------ phases
+  function buildPhases(def) {
+    const pre = {
+      id: 'prelaunch', name: 'Pre-flight',
+      enter(M) { def.prelaunch?.(M); },
+      done: () => R.takeoffAt != null && mission.time - R.takeoffAt >= (def.grace ?? 6),
+    };
+    return [pre, ...(def.phases || [])];
+  }
+  function enterPhase(i) {
+    const prev = R.phases[R.phaseIndex];
+    if (prev && R.phaseIndex !== i) prev.exit?.(M);
+    R.phaseIndex = i;
+    R.phaseStart = mission.time;
+    R.phaseEvents = {};
+    const ph = R.phases[i];
+    mission.phase = { id: ph.id, name: ph.name || ph.id, index: i, count: R.phases.length };
+    if (ph.comms) for (const c of ph.comms) R.timed.push({ t: mission.time + (c.at || 0), text: c.text, kind: c.kind || 'info', phase: i });
+    if (ph.spawns) for (const g of ph.spawns) schedule({ ...g, delay: (g.at ?? g.delay ?? 0) });
+    E.emit('mission:phase', { phase: mission.phase });
+    ph.enter?.(M);
+  }
+  function advance() {
+    if (!R || R.ended) return;
+    if (R.phaseIndex + 1 >= R.phases.length) { finish(true, 'complete'); return; }
+    enterPhase(R.phaseIndex + 1);
+  }
+  function trigger(t) {
+    if (!t) return false;
+    if (typeof t === 'function') return !!t(M);
+    if (t.any) return t.any.some(trigger);
+    if (t.all) return t.all.every(trigger);
+    if (t.time != null && M.phaseTime < t.time) return false;
+    if (t.kills != null && M.killed(t.tag) < t.kills) return false;
+    if (t.cleared && !M.cleared(t.tag)) return false;
+    if (t.event && !R.phaseEvents[t.event]) return false;
+    if (t.objective && !M.isDone(t.objective)) return false;
+    if (t.flight != null && mission.flightTime < t.flight) return false;
+    return true;
+  }
+
+  // ------------------------------------------------------------------ events
+  const LISTEN = ['player:armed', 'player:takeoff', 'player:launch', 'player:landed', 'player:destroyed', 'player:out', 'player:recharge',
+    'enemy:killed', 'enemy:escaped', 'enemy:lockon', 'target:damaged', 'target:destroyed', 'skill:bonus', 'ram', 'ram:deflect',
+    'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'boss:exposed'];
+  for (const name of LISTEN) E.on(name, p => onEvent(name, p));
+
+  function dispatch(name, payload) {
+    if (!R || R.ended) return;
+    const ph = R.phases[R.phaseIndex];
+    R.phaseEvents[name] = (R.phaseEvents[name] || 0) + 1;
+    try { R.def.on?.[name]?.(M, payload); ph?.on?.[name]?.(M, payload); } catch (err) { console.error(`[mission] ${name} handler`, err); }
+  }
+
+  function onEvent(name, p) {
+    if (!R || R.ended || mission.state === 'idle') return;
+    switch (name) {
+      case 'player:takeoff': case 'player:launch':
+        if (R.takeoffAt == null) {
+          R.takeoffAt = mission.time;
+          if (mission.state === 'prelaunch') mission.state = 'active';
+          if (R.def === ENDLESS) { const w = game.systems?.waves; if (w && w.state === 'idle') w.start(); }
+          dispatch('takeoff', p);
+        }
+        if (name === 'player:launch' && R.sawTakeoffEvent) return;     // legacy echo of a takeoff
+        if (name === 'player:takeoff') R.sawTakeoffEvent = true;
+        break;
+      case 'player:landed':
+        if (mission.time - R.lastLanded < 3) return;
+        R.lastLanded = mission.time; R.sawLanded = true;
+        break;
+      case 'player:destroyed':
+        mission.losses++; R.lossEMA += 1;
+        mission.airframes = (R.def.airframes ?? Infinity) - mission.losses;
+        dispatch(name, p);
+        if (R.def !== ENDLESS && mission.airframes <= 0) finish(false, 'airframes', 'No airframes left.');
+        return;
+      case 'player:out':
+        dispatch(name, p);
+        if (R.def !== ENDLESS) finish(false, 'airframes', 'No airframes left.');
+        return;
+      case 'enemy:killed': {
+        const e = p?.enemy;
+        if (e && e.__run === R.id) {
+          const st = e.tag ? tagStats(e.tag) : null;
+          if (p.cause === 'escape') { if (st) st.escaped++; }
+          else if (p.cause === 'impact') { if (st) st.impacts++; }
+          else { R.kills++; if (st) st.killed++; }
+        }
+        if (p?.byPlayer) R.killEMA += 1;
+        break;
+      }
+      case 'enemy:escaped': {
+        const e = p?.enemy;
+        if (e && e.__run === R.id && !e.__escaped) { e.__escaped = true; }
+        break;
+      }
+      case 'skill:bonus':
+        if (p?.kind === 'underbridge') { if (mission.time - R.lastUnder < 4) return; R.lastUnder = mission.time; dispatch('underbridge', p); }
+        break;
+    }
+    dispatch(name, p);
+  }
+
+  // fallbacks for events the piloting module may not emit yet
+  function fallbackChecks(dt) {
+    const p = game.player;
+    if (!p || !p.pos) return;
+    if (p.alive && underBridge(p.pos) && mission.time - R.lastUnder >= 4) { R.lastUnder = mission.time; dispatch('underbridge', { kind: 'underbridge', synthetic: true }); }
+    // landing: slow and low over an active pad (only if no real player:landed event has been seen)
+    if (R.sawLanded || R.takeoffAt == null || mission.time - R.takeoffAt < 5 || !(p.state === 'flying' || p.state === 'landed')) { R.landHold = 0; return; }
+    const pads = game.world?.pads || [];
+    let on = null;
+    for (const pad of pads) { if (Math.hypot(p.pos.x - pad.pos.x, p.pos.z - pad.pos.z) < 9 && p.pos.y - pad.pos.y < 3.5 && (p.speed ?? p.vel?.length() ?? 0) < 3.5) { on = pad; break; } }
+    R.landHold = on ? R.landHold + dt : 0;
+    if (on && R.landHold > 0.8 && mission.time - R.lastLanded > 6) { R.lastLanded = mission.time; R.landHold = 0; dispatch('player:landed', { pad: on, speed: 1, quality: 0.6, synthetic: true }); }
+  }
+
+  // ------------------------------------------------------------------ dynamic events
+  function planEvents(def) {
+    const list = [];
+    for (const ev of def.events || []) {
+      const [a, b] = ev.at || [30, 60];
+      list.push({ ev, next: a + (b - a) * R.rng(), count: 0 });
+    }
+    R.dyn = list;
+    R.plan.events = list.map(d => ({ id: d.ev.id, t: Math.round(d.next) }));
+  }
+  function stepEvents() {
+    if (R.takeoffAt == null || mission.state !== 'active') return;
+    const ph = R.phases[R.phaseIndex];
+    for (const d of R.dyn) {
+      if (d.done || mission.flightTime < d.next) continue;
+      const ev = d.ev;
+      if (ev.phases && !ev.phases.includes(ph.id)) continue;
+      if (ev.when && !ev.when(M)) continue;
+      d.count++;
+      try { ev.run(M, d); } catch (err) { console.error(`[mission] event ${ev.id}`, err); }
+      if (ev.repeat && d.count < (ev.max ?? 99)) d.next = mission.flightTime + ev.repeat[0] + (ev.repeat[1] - ev.repeat[0]) * R.rng();
+      else d.done = true;
+    }
+    const rf = R.def.reinforce;
+    if (rf && mission.adapt > (rf.minAdapt ?? 0.45) && mission.flightTime - R.lastReinforce > (rf.cooldown ?? 75) && (!rf.phases || rf.phases.includes(ph.id)) && R.reinforcements < (rf.max ?? 2)) {
+      R.lastReinforce = mission.flightTime; R.reinforcements++;
+      M.reinforce(typeof rf.group === 'function' ? rf.group(M) : rf.group, rf.text);
+    }
+  }
+
+  // ------------------------------------------------------------------ pressure model
+  function stepPressure(dt) {
+    const k = Math.exp(-dt / 40);
+    R.killEMA *= k; R.spawnEMA *= k; R.lossEMA *= Math.exp(-dt / 60);
+    let health = 0.6;
+    if (mission.sites.length) {
+      health = 1;
+      for (const s of mission.sites) { if (s.failAt == null) continue; health = Math.min(health, clamp01((s.integrity - s.failAt) / (1 - s.failAt))); }
+    }
+    const ratio = R.killEMA / (R.spawnEMA + 1.5);
+    const target = mission.state === 'active' ? clamp(1.1 * (health - 0.6) + 0.9 * (ratio - 0.55) - 0.7 * R.lossEMA, -1, 1) : 0;
+    mission.adapt = damp(mission.adapt, target, 1 / 15, dt);
+    const alive = game.enemies ? (game.enemies.aliveCount ?? 0) : countAlive();
+    const ph = R.phases[R.phaseIndex];
+    const want = mission.state === 'prelaunch' ? 0.05
+      : clamp01(0.12 + Math.min(0.45, alive * 0.045) + 0.25 * (1 - health) + 0.12 * Math.max(0, mission.adapt) + (ph?.intensity || 0) + (mission.active.gustfront ? 0.08 : 0));
+    mission.intensity = damp(mission.intensity, want, 0.8, dt);
+  }
+
+  function stepSites() {
+    const d = game.systems?.defense;
+    for (const s of mission.sites) {
+      s.integrity = d ? d.integrity(s.id) : 1;
+      if (s.failAt == null || R.ended) continue;
+      const st = d?.sites?.[s.id];
+      if (st && st.total > 0 && s.integrity < s.failAt) {
+        dispatch('site:lost', s);
+        if (!R.ended) finish(false, `site:${s.id}`, `${s.name} has fallen.`);
+      }
+    }
+  }
+
+  function stepWeather(dt) {
+    const g = R.gust, wz = game.world?.weather;
+    if (!g) return;
+    g.left -= dt;
+    mission.active.gustfront = Math.max(0, g.left);
+    if (wz) { wz.wind = Math.max(wz.wind, (R.baseWind ?? 6) * g.strength); wz.gust = Math.max(wz.gust, 1); }
+    if (g.left <= 0) { R.gust = null; delete mission.active.gustfront; }
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+  function start(id, opts = {}) {
+    reset();
+    const def = missionById(id) || ENDLESS;
+    mission.attempt++;
+    const seed = (opts.seed ?? mission.nextSeed ?? urlSeed() ?? ((Date.now() ^ Math.imul(mission.attempt, 0x9e3779b1)) >>> 0)) >>> 0;
+    mission.nextSeed = null;
+    mission.seed = seed;
+    mission.def = def;
+    mission.state = 'prelaunch';
+    mission.time = 0; mission.flightTime = 0; mission.losses = 0; mission.adapt = 0; mission.intensity = 0; mission.spawnedTotal = 0;
+    mission.airframes = def.airframes ?? Infinity;
+    mission.events = []; mission.active = {}; mission.comms = []; mission.markers = []; mission.timer = null; mission.result = null;
+    R = {
+      id: (Math.random() * 1e9) | 0, def, rng: mulberry32(seed), plan: { seed, axes: {} }, vars: {},
+      phases: buildPhases(def), phaseIndex: -1, phaseStart: 0, phaseEvents: {},
+      pending: [], tracked: [], tags: {}, kills: 0, queue: [], lastComms: -99, timed: [],
+      gates: [], actors: [], virtual: [], movers: [], addedTargets: [], timer: null, gust: null,
+      takeoffAt: null, sawTakeoffEvent: false, sawLanded: false, lastLanded: -99, lastUnder: -99, landHold: 0,
+      killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
+      objectivePoints: 0, localScore: 0, ended: false, startScore: 0,
+    };
+    mission.plan = R.plan;
     const w = game.world;
     if (w) {
-      w.setActivePads?.(def.pads);
-      for (const s of def.sites || []) if (w.layout?.sites?.[s]?.extra) w.enableSite?.(s, true);
-      w.setConditions?.(def.conditions || 'day', 0);
+      w.setActivePads?.(def.pads || null);
+      for (const s of [...(def.sites || []), ...(def.enable || [])]) if (w.layout?.sites?.[s]?.extra) w.enableSite?.(s, true);
+      if (def === ENDLESS) { if (w.sky) w.setMood?.(w.sky.moodIndex ?? 0, 0); }
+      else w.setConditions?.(def.conditions || 'day', 0);
+      R.baseWind = w.weather?.wind ?? 6;
     }
-    game.events.emit('mission:start', { mission: def });
-    game.systems.waves?.start();
-  };
-  mission.update = dt => { if (mission.state === 'active') { mission.time += dt; game.systems.waves?.update(dt); } };
-  mission.reset = () => { mission.def = null; mission.state = 'idle'; mission.phase = null; mission.objectives = []; mission.markers = []; mission.timer = null; mission.result = null; mission.time = 0; };
-  mission.skipPhase = () => game.systems.waves?.skip?.();
+    game.systems?.defense?.refresh?.();
+    if (game.player) game.player.airframes = def.airframes ?? Infinity;
+    if (game.systems?.battery) game.systems.battery.capacityScale = def.batteryScale ?? 1;
+    const sig = game.systems?.signal;
+    sig?.clearSources?.();
+    for (const r of def.repeaters || []) { const pad = M.pad(r.pad); const pos = pad ? pad.pos : r.pos; if (pos) sig?.addSource?.(pos, r.range || 900, { name: r.name || pad?.name }); }
+    mission.sites = (def.sites || []).map(sid => ({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: def.siteFail?.[sid] ?? DEFAULT_FAIL[sid] ?? 0.35 }));
+    for (const sid of def.watch || []) mission.sites.push({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: null });
+    mission.objectives = (def.objectives || []).map(o => ({ id: o.id, text: o.text, kind: o.kind || 'primary', state: o.hidden ? 'hidden' : 'active', progress: o.total ? 0 : null, count: o.total ? `0/${o.total}` : null, total: o.total || 0, points: o.points }));
+    R.objMap = Object.fromEntries(mission.objectives.map(o => [o.id, o]));
+    R.startScore = game.systems?.score?.score || 0;
+    if (def.events) planEvents(def);
+    def.setup?.(M);
+    E.emit('mission:start', { mission: def });
+    enterPhase(0);
+    return mission;
+  }
+
+  function update(dt) {
+    if (!R || mission.state === 'idle') return;
+    if (game.state && game.state !== 'playing') return;
+    mission.time += dt;
+    if (R.ended) { flushComms(); return; }
+    if (R.takeoffAt != null) mission.flightTime += dt;
+    // timed radio lines of the current phase
+    for (let i = R.timed.length - 1; i >= 0; i--) if (R.timed[i].t <= mission.time) { const c = R.timed[i]; R.timed.splice(i, 1); if (c.phase === R.phaseIndex) queueComms(CONTROL, c.text, c.kind); }
+    flushComms();
+
+    if (R.def === ENDLESS) { updateEndless(dt); return; }
+
+    if (mission.state === 'active') spawnDue();
+    if (R.timer && mission.timer) {
+      mission.timer.seconds = Math.max(0, mission.timer.seconds - dt);
+      mission.timer.warn = mission.timer.seconds <= R.timer.warnAt;
+      if (mission.timer.seconds <= 0) { const cb = R.timer.onExpire; R.timer = null; mission.timer = null; cb?.(M); }
+    }
+    for (const m of mission.markers) if (m.follow) { m.pos.copy(m.follow.pos); m.pos.y += m.offsetY; }
+    for (let i = mission.markers.length - 1; i >= 0; i--) { const m = mission.markers[i]; if (m.follow && m.follow.alive === false && !m.keep) mission.markers.splice(i, 1); }
+    stepMovers(dt);
+    checkGates();
+    fallbackChecks(dt);
+    stepWeather(dt);
+    for (const k in mission.active) if (k !== 'gustfront') { mission.active[k] -= dt; if (mission.active[k] <= 0) { delete mission.active[k]; dispatch('expire', k); } }
+    if (R.ended) return;
+    stepEvents();
+    stepSites();
+    if (R.ended) return;
+    stepPressure(dt);
+    compactTracked();
+
+    const ph = R.phases[R.phaseIndex];
+    try { ph.update?.(M, dt); R.def.update?.(M, dt); } catch (err) { console.error('[mission] update', err); }
+    if (R.ended) return;
+    const doneFn = ph.done || (ph.until ? () => trigger(ph.until) : null);
+    if (doneFn && doneFn(M)) advance();
+  }
+
+  function updateEndless(dt) {
+    const w = game.systems?.waves;
+    if (mission.state !== 'active') { mission.intensity = damp(mission.intensity, 0.05, 1, dt); return; }
+    w?.update(dt);
+    const o = mission.objectives[0];
+    if (o && w) { const c = `wave ${w.index || 1}`; if (o.count !== c) o.count = c; }
+    const alive = game.enemies ? (game.enemies.aliveCount ?? 0) : 0;
+    const boss = w?.current?.boss ? 0.2 : 0;
+    const want = w?.state === 'active' ? clamp01(0.2 + Math.min(0.5, alive * 0.05) + boss) : 0.12;
+    mission.intensity = damp(mission.intensity, want, 0.8, dt);
+  }
+
+  function finish(success, reason, text) {
+    if (!R || R.ended) return;
+    const def = R.def;
+    if (def === ENDLESS) return;              // endless ends with game:over
+    R.ended = true;
+    if (success) def.finalize?.(M, true); else def.finalize?.(M, false);
+    for (const o of mission.objectives) {
+      if (o.state === 'done' || o.state === 'failed') continue;
+      if (success && o.kind === 'primary') setObjForce(o, 'done');
+      else if (o.kind === 'bonus' || !success) setObjForce(o, o.state === 'hidden' && !success ? 'hidden' : 'failed');
+    }
+    const integrity = {};
+    for (const s of mission.sites) integrity[s.id] = +(s.integrity ?? 1).toFixed(3);
+    const bonuses = [];
+    if (success) {
+      const ids = mission.sites.filter(s => s.failAt != null);
+      if (ids.length) { const avg = ids.reduce((a, s) => a + s.integrity, 0) / ids.length; const pts = Math.round(1200 * avg); if (pts > 0) { award(pts, 'SITES'); bonuses.push({ label: 'Sites standing', points: pts }); } }
+      const par = def.par?.time || 300, t = mission.flightTime;
+      const tb = Math.round(1000 * clamp01((par * 1.4 - t) / (par * 0.6)));
+      if (tb > 0) { award(tb, 'TIME'); bonuses.push({ label: 'Time', points: tb }); }
+      if (mission.losses === 0 && def.airframes !== Infinity) { award(500, 'NO LOSSES'); bonuses.push({ label: 'No airframes lost', points: 500 }); }
+    }
+    const total = Math.max(0, score() - R.startScore);
+    const sc = game.systems?.score;
+    const result = {
+      missionId: def.id, name: def.name, success, reason, reasonText: text || (success ? 'Mission complete.' : 'Mission failed.'),
+      score: total, medal: success ? medalFor(total, def.medals) : null, medals: def.medals, par: def.par,
+      time: +mission.flightTime.toFixed(1), missionTime: +mission.time.toFixed(1), integrity,
+      objectives: mission.objectives.map(o => ({ id: o.id, text: o.text, kind: o.kind, state: o.state, count: o.count, points: o.points ?? POINTS[o.kind] })),
+      objectivePoints: R.objectivePoints, bonuses, losses: mission.losses, airframes: def.airframes ?? Infinity,
+      seed: mission.seed, attempt: mission.attempt, events: mission.events.slice(), plan: R.plan,
+      stats: { ...(sc?.stats || {}), kills: sc?.kills ?? R.kills, skill: game.systems?.skill?.stats || {} },
+    };
+    mission.result = result;
+    mission.state = success ? 'complete' : 'failed';
+    mission.timer = null; R.timer = null; R.pending.length = 0;
+    mission.markers.length = 0;
+    if (text && !success) { mission.comms.push({ from: CONTROL, text, kind: 'bad', t: mission.time }); E.emit('mission:comms', { from: CONTROL, text, kind: 'bad' }); }
+    else if (success && def.outro) { mission.comms.push({ from: CONTROL, text: def.outro, kind: 'good', t: mission.time }); E.emit('mission:comms', { from: CONTROL, text: def.outro, kind: 'good' }); }
+    E.emit(success ? 'mission:complete' : 'mission:failed', { result });
+  }
+  function setObjForce(o, state) { if (o.state === state) return; if (state === 'done') { setObj(o.id, 'done'); return; } o.state = state; E.emit('mission:objective', { objective: o }); }
+
+  function skipPhase() {
+    if (!R || R.ended) return;
+    if (R.def === ENDLESS) { game.systems?.waves?.skip?.(); return; }
+    if (R.takeoffAt == null) { R.takeoffAt = mission.time; mission.state = 'active'; dispatch('takeoff', { skipped: true }); }
+    R.pending.length = 0;
+    for (const e of R.tracked) if (e.alive) game.enemies?.kill?.(e, 'despawn');
+    if (R.phaseIndex + 1 >= R.phases.length) finish(true, 'skipped');
+    else enterPhase(R.phaseIndex + 1);
+  }
+
+  function reset() {
+    if (R) {
+      for (const t of R.addedTargets) game.systems?.defense?.removeTarget?.(t);
+      for (const a of R.actors) { try { game.world?.actors?.remove?.(a); } catch { /* gone */ } }
+      R.ended = true;
+    }
+    R = null;
+    mission.def = null; mission.state = 'idle'; mission.phase = null; mission.objectives = []; mission.markers = []; mission.timer = null;
+    mission.comms = []; mission.result = null; mission.time = 0; mission.flightTime = 0; mission.intensity = 0; mission.adapt = 0;
+    mission.sites = []; mission.events = []; mission.active = {}; mission.plan = null; mission.losses = 0; mission.airframes = Infinity;
+  }
+
   return mission;
 }
+
+export { PILOT };
