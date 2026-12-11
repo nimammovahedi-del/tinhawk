@@ -1,6 +1,6 @@
 // Assembles the world: data (targets, pads, height field) plus themed visuals that can be rebuilt.
 import * as THREE from 'three';
-import { LAYOUT } from './layout.js';
+import { LAYOUT, MAP } from './layout.js';
 import { heightAt, surfaceAt, waterDepth, WATER_LEVEL } from './terrain.js';
 import { createTargets, createExtraTargets, createPads } from './targets.js';
 import { getTheme, createMaterials, CONDITIONS } from './theme.js';
@@ -26,6 +26,17 @@ export function createWorld(game, themeId) {
     wind: new THREE.Vector3(),
     // weather actually in effect (eased towards the active conditions); read by flight, fx, audio
     weather: { id: 'day', rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
+  };
+  // the active map (fixed for the page; ?map=<id> picks it): what a menu or a mission needs to know about it
+  world.map = {
+    id: MAP.id, name: MAP.name, description: MAP.description, conditions: MAP.sky?.conditions || 'day', roles: MAP.roles || {},
+    sites: Object.values(LAYOUT.sites).map(s => ({ id: s.id, name: s.name, role: MAP.roles?.[s.id] || s.id, extra: !!s.extra, radius: s.radius, pos: new THREE.Vector3(s.x, heightAt(s.x, s.z), s.z) })),
+    pads: allPads.map(p => ({ id: p.id, name: p.name, label: p.label, forward: p.forward, pos: p.pos, yaw: p.yaw })),
+    /** named routes (arrays of THREE.Vector3), built with the plan: convoy, gorge, river, east, post, ... */
+    get routes() { return world.routes || {}; },
+    get routeNames() { return Object.keys(world.routes || {}); },
+    routeInfo: MAP.routes || {},
+    get landmarks() { return world.landmarks || {}; },
   };
   let conditions = null, wTime = 0;
   const windDir = new THREE.Vector3(1, 0, 0.3).normalize();

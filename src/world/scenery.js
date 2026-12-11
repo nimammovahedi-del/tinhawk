@@ -4,7 +4,7 @@
 // painted ground map. None of it has collision or health.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry32, hash2 } from '../core/math.js';
+import { mulberry32, hash2, smoothstep } from '../core/math.js';
 import { heightAt } from './terrain.js';
 import { createWater } from './water.js';
 import { createLife } from './life.js';
@@ -452,6 +452,68 @@ export function createScenery(game, theme, mat, plan) {
         for (let k = 0; k < 3; k++) { const g = box(0.28, 1.1, 0.03); s.add(g, theme.accent, -0.8 + k * 0.8, 2.0, 0.12, 0, 0, 0.55); }
       },
       post(d, s) { s.add(box(0.18, d.h, 0.18), theme.white, 0, d.h / 2, 0); s.add(box(0.2, 0.4, 0.2), theme.accent, 0, d.h - 0.5, 0); },
+      // ---- coast map: harbour kit ----
+      crane(d, s) {         // ship-to-shore gantry crane: local +X is the boom side (over the water)
+        const H = d.h, hr = d.rail / 2, col = theme.neon ? theme.accent : mixHex('#d8a72a', theme.metal, 0.25), dark = mixHex(col, '#000', 0.35);
+        for (const lx of [-hr, hr]) {
+          for (const lz of [-5, 5]) { s.add(box(1.2, H, 1.2), col, lx, H / 2, lz, 0, 0, 0, aoY(H, 0.75)); s.add(box(2.2, 1.0, 1.8), dark, lx, 0.5, lz); }
+          s.add(box(1.6, 1.4, 11.2), col, lx, 1.6, 0); s.add(box(1.2, 1.2, 11), col, lx, H * 0.55, 0);
+          beam(s, [lx, 2.3, -5], [lx, H * 0.55, 5], 0.22, col); beam(s, [lx, 2.3, 5], [lx, H * 0.55, -5], 0.22, col);
+        }
+        for (const lz of [-5, 5]) s.add(box(d.rail + 1.6, 2.0, 1.3), col, 0, H - 1.0, lz);
+        // boom girder (two chords, walkway), back reach with the machinery house and the A-frame with its ties
+        const x0 = -hr - d.back, x1 = hr + d.boom;
+        for (const lz of [-1.4, 1.4]) s.add(box(x1 - x0, 1.6, 0.6), col, (x0 + x1) / 2, H + 0.8, lz);
+        for (let x = x0 + 2; x < x1; x += 4) beam(s, [x, H, -1.4], [x + 2, H + 1.6, 1.4], 0.08, dark);
+        s.add(box(x1 - x0, 0.15, 3.4), dark, (x0 + x1) / 2, H + 0.05, 0);
+        s.add(box(8, 4.2, 5.6), theme.white, x0 + 5, H + 2.1 + 1.6, 0, 0, 0, 0, aoY(4.2, 0.8));
+        s.add(box(2.6, 2.4, 2.6), theme.white, hr + 6, H - 1.8, 0);           // operator cab under the boom
+        s.add(box(2.7, 0.9, 2.7), '#1b2228', hr + 6, H - 1.5, 0);
+        for (const lz of [-1.6, 1.6]) { beam(s, [-hr, H + 1.6, lz], [0, H + 11, lz * 0.4], 0.35, col); beam(s, [hr, H + 1.6, lz], [0, H + 11, lz * 0.4], 0.35, col); }
+        beam(s, [0, H + 11, 0], [x1 - 2, H + 1.6, 0], 0.12, dark); beam(s, [0, H + 11, 0], [hr + 18, H + 1.6, 0], 0.12, dark); beam(s, [0, H + 11, 0], [x0 + 1, H + 1.6, 0], 0.12, dark);
+        s.add(box(2.2, 1.6, 2.6), dark, hr + 14, H - 1.0, 0);            // trolley and spreader on its cables
+        for (const lz of [-0.8, 0.8]) beam(s, [hr + 14, H - 1.6, lz], [hr + 14, H - 9, lz], 0.04, '#202020');
+        s.add(box(6.4, 0.5, 2.6), dark, hr + 14, H - 9.2, 0);
+      },
+      freighter(d, s) {     // small container feeder: local +X is the bow
+        const L = d.len, B = d.beam, D = d.draft, F = d.free, hull = mixHex('#2e3a46', theme.metal, 0.2), red = mixHex('#7a2a24', theme.metal, 0.2), white = theme.white;
+        const L1 = L * 0.84, r = B / Math.sqrt(3), kx = (L - L1) / (1.5 * r);
+        s.add(box(L1, D + F, B), hull, 0, (F - D) / 2, 0, 0, 0, 0, aoY(D + F, 0.75));
+        s.add(box(L1 + 0.1, D + 0.6, B + 0.1), red, 0, -D / 2 + 0.15, 0);   // bottom paint shows just above the water line
+        const bow = new THREE.CylinderGeometry(r, r, D + F, 3); bow.rotateY(HALF_PI); bow.scale(kx, 1, 1);
+        s.add(bow, hull, L1 / 2 + r * kx / 2, (F - D) / 2, 0);
+        s.add(box(L1 * 0.98, 0.9, B * 0.96), hull, 0, F + 0.45, 0);        // bulwark
+        s.add(box(L1 * 0.98, 0.2, B * 0.9), mixHex(theme.metal, theme.rock, 0.4), 0, F + 0.35, 0);
+        // deck cargo, a few hatch rows of boxes forward of the house
+        for (let row = 0; row < 6; row++) for (let col = -2; col <= 2; col++) {
+          const n = 1 + Math.floor(hash2(row * 5 + col, 17) * 2.6);
+          for (let k = 0; k < n; k++) { const c = tints[(row * 7 + col * 3 + k) % tints.length]; s.add(box(12.1, 2.55, 2.4), c, -L * 0.18 + row * 13.2, F + 1.4 + k * 2.6, col * 2.6, 0, 0, 0, aoY(2.55, 0.85)); }
+        }
+        // the deckhouse aft, with bridge wings and a funnel
+        const hx = -L * 0.38;
+        s.add(box(12, 13, B * 0.8), white, hx, F + 6.5, 0, 0, 0, 0, aoY(13, 0.8));
+        s.add(box(4, 1.4, B + 2), white, hx + 4, F + 12.4, 0);
+        s.add(box(4.1, 1.1, B * 0.8 + 0.1), '#1b2228', hx + 2, F + 11.6, 0);
+        for (let y = 2; y < 10; y += 2.6) s.add(box(12.1, 0.7, B * 0.8 + 0.1), '#1b2228', hx, F + y + 1, 0);
+        s.add(box(4, 6, 4.6), red, hx - 4, F + 16, 0); s.add(box(4.1, 1, 4.7), '#1c1c1c', hx - 4, F + 19.2, 0);
+        s.add(cyl(0.2, 0.2, 8, 5), darkMetal, hx + 1, F + 17, 0);
+        s.add(cyl(0.18, 0.18, 12, 5), darkMetal, L1 / 2 - 2, F + 6, 0);           // foremast
+        s.add(box(2.6, 1.6, B * 0.7), white, L1 / 2 - 6, F + 1.6, 0);             // forecastle store
+      },
+      trawler(d, s, g) {    // fishing boat: local +X is the bow
+        const L = d.len, B = L * 0.32, fy = WATER - d.y - 0.15, hullC = [mixHex('#2f4a6a', theme.metal, 0.3), mixHex('#7a2a24', theme.metal, 0.3), mixHex('#2f5a3a', theme.metal, 0.3), mixHex(theme.white, theme.metal, 0.2)][d.tint % 4];
+        const hg = new THREE.CylinderGeometry(B / 2, B * 0.32, L * 0.82, 7, 1); hg.rotateZ(HALF_PI); hg.scale(1, 0.95, 1);
+        s.add(hg, hullC, -L * 0.05, fy + 0.6, 0, 0, 0, 0, (x, y) => 0.75 + 0.3 * smoothstep(-1, 1.6, y - fy));
+        s.add(new THREE.ConeGeometry(B / 2, L * 0.22, 7).rotateZ(-HALF_PI), hullC, L * 0.45, fy + 0.7, 0);
+        s.add(box(L * 0.8, 0.12, B * 0.86), mixHex(wood, theme.rock, 0.3), -L * 0.05, fy + 1.5, 0);
+        s.add(box(L * 0.24, 2.4, B * 0.7), theme.white, L * 0.12, fy + 2.7, 0, 0, 0, 0, aoY(2.4, 0.8));
+        s.add(box(L * 0.25, 0.6, B * 0.72), '#1b2228', L * 0.12, fy + 3.3, 0);
+        s.add(box(L * 0.28, 0.18, B * 0.8), hullC, L * 0.12, fy + 4.0, 0);
+        s.add(cyl(0.12, 0.14, L * 0.5, 5), darkMetal, L * 0.02, fy + 1.5 + L * 0.25, 0);
+        beam(s, [-L * 0.38, fy + 1.5, -B * 0.35], [-L * 0.34, fy + 6, 0], 0.1, darkMetal); beam(s, [-L * 0.38, fy + 1.5, B * 0.35], [-L * 0.34, fy + 6, 0], 0.1, darkMetal);
+        s.add(cyl(0.6, 0.6, B * 0.6, 8).rotateX(HALF_PI), mixHex('#2a6a5a', theme.metal, 0.3), -L * 0.3, fy + 2.2, 0);   // net drum
+        g.add(new THREE.PlaneGeometry(0.5, 0.5), '#ffffff', L * 0.12, fy + 3.3, B * 0.36, 0, 0, 0);
+      },
       lightTower(d, s) {
         s.add(cyl(0.22, 0.35, d.h, 6), darkMetal, 0, d.h / 2, 0); s.add(box(2.4, 0.2, 2.4), darkMetal, 0, d.h, 0);
         for (const [x, z] of [[-1.1, -1.1], [1.1, -1.1], [1.1, 1.1], [-1.1, 1.1]]) s.add(box(0.05, 1.0, 0.05), darkMetal, x, d.h + 0.5, z);
@@ -510,6 +572,23 @@ export function createScenery(game, theme, mat, plan) {
             beam(body, [ax + ux * L * t0 + ox, cy(t0), az + uz * L * t0 + oz], [ax + ux * L * t0 + ox, deckAt(t0) + 0.05, az + uz * L * t0 + oz], 0.02, darkMetal);
             beam(body, [ax + ux * L * t0 + ox, deckAt(t0) + 1.05, az + uz * L * t0 + oz], [ax + ux * L * t1 + ox, deckAt(t1) + 1.05, az + uz * L * t1 + oz], 0.03, darkMetal);
           }
+        }
+      } else if (d.kind === 'quayWall') {     // coast map: a concrete quay face with a coping, bollards and tyre fenders
+        const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(-(bz - az), bx - ax), mx = (ax + bx) / 2, mz = (az + bz) / 2, H = d.top - d.bottom;
+        const face = mixHex(theme.concrete, theme.rock, 0.35), nx = -(bz - az) / L, nz = (bx - ax) / L;
+        body.add(box(L + 0.3, H, 1.6), face, mx, d.bottom + H / 2, mz, 0, ry, 0, (x, y) => 0.62 + 0.38 * smoothstep(WATER - 0.5, WATER + 1.5, y + d.bottom + H / 2));
+        body.add(box(L + 0.3, 0.35, 2.0), mixHex(theme.concrete, theme.white, 0.2), mx, d.top + 0.17, mz, 0, ry, 0);
+        for (let t = 0.25; t < 1; t += 0.5) {
+          const px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+          body.add(cyl(0.28, 0.32, 0.8, 6), darkMetal, px, d.top + 0.6, pz);
+          for (const sd of [-1, 1]) { const tg = new THREE.TorusGeometry(0.55, 0.22, 4, 8); body.add(tg, '#161616', px + nx * 0.95 * sd, d.top - 1.6, pz + nz * 0.95 * sd, 0, ry, 0); }
+        }
+      } else if (d.kind === 'seaArch') {      // coast map: the rock bridge between Corran Head and the stack
+        const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(-(bz - az), bx - ax), N = 9, rockC = mixHex(theme.rock, '#3a3530', 0.25);
+        for (let k = 0; k < N; k++) {
+          const t = (k + 0.5) / N, x = ax + (bx - ax) * t, z = az + (bz - az) * t, bot = d.under * Math.pow(Math.sin(Math.PI * t), 0.35) - (k === 0 || k === N - 1 ? 6 : 0), top = d.top + Math.sin(k * 2.1) * 1.6;
+          body.add(box(L / N + 2.4, top - bot, d.w * (0.9 + 0.2 * hash2(k, 3))), rockC, x, (top + bot) / 2, z, (hash2(k, 5) - 0.5) * 0.08, ry + (hash2(k, 7) - 0.5) * 0.15, 0, (px, py) => 0.7 + 0.35 * hash2(Math.round(px * 2 + k * 9), Math.round(py * 2)));
+          const lump = new THREE.IcosahedronGeometry(d.w * 0.45, 0); body.add(lump, mixHex(rockC, theme.fields?.[0] || rockC, 0.35), x, top, z, k, k * 0.7, 0);
         }
       } else if (d.kind === 'gateSpan') {
         const [ax, az] = d.a, [bx, bz] = d.b, N = 30;
@@ -639,7 +718,7 @@ export function createScenery(game, theme, mat, plan) {
       const lg = cyl(0.3, 0.25, 6, 6); lg.rotateZ(HALF_PI); wb.add(lg, wood, g0.x + 2, WL + 0.4, g0.z - 1, 0, g0.rotY + 0.6, 0.05);
     }
     // the weir: a stepped concrete sill across the Cut with wing walls into the banks
-    { const w = plan.water.weir;
+    { const w = plan.water.weir; if (w) {
       // a 1.5 m step: crest above the raised upstream pool, a sloped glacis into white water below,
       // wing walls standing clear of the banks, a crest walkway with railings and a gauge hut
       const fr = new Builder(), c = Math.cos(w.rotY), sn = Math.sin(w.rotY), W = (lx, lz) => [w.x + lx * c + lz * sn, w.z - lx * sn + lz * c];
@@ -666,8 +745,8 @@ export function createScenery(game, theme, mat, plan) {
         hut.add(box(3.7, 0.25, 3.1), darkMetal, 0, 2.72, 0); hut.add(box(0.9, 1.9, 0.06), darkMetal, 0.6, 0.95, 1.32); hut.add(box(0.7, 0.6, 0.06), '#1d242b', -0.8, 1.6, 1.32);
         hut.add(cyl(0.04, 0.05, 3.2, 4), darkMetal, -1.2, 4.2, -0.8);
         wb.place(hut, hx, hy, hz, w.rotY + Math.PI); }
-    }
-    const wm = new THREE.Mesh(wb.build(flat), vcMat); wm.name = 'river-works'; group.add(wm);
+    } }
+    if (!wb.empty) { const wm = new THREE.Mesh(wb.build(flat), vcMat); wm.name = 'river-works'; group.add(wm); }
   }
 
   // ---------- warning beacons (blinking, red and amber) ----------

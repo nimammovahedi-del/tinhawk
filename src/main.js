@@ -4,6 +4,7 @@ import { TUNING, registerTuning } from './config.js';
 import { createEvents } from './core/events.js';
 import { createInput } from './core/input.js';
 import { createWorld } from './world/world.js';
+import { listMaps, getMap, ACTIVE_MAP_ID, mapUrl, missionMap, missionFitsActiveMap } from './world/maps/index.js';
 import { DEFAULT_THEME, THEMES } from './world/theme.js';
 import { createFlight } from './player/flight.js';
 import { createCameraRig } from './player/camera.js';
@@ -91,6 +92,16 @@ window.__game = game;
 const themeId = (Q.get('theme') || store.get('fpv-interceptor-look', DEFAULT_THEME)).toUpperCase();
 const world = createWorld(game, THEMES[themeId] ? themeId : DEFAULT_THEME);
 if (Q.get('mood')) world.setMood(Q.get('mood'), 0);
+if (world.map.conditions !== 'day' && !Q.get('conditions')) world.setConditions(world.map.conditions, 0);   // e.g. the coast's sea fog
+// maps: the active one is fixed for the page (?map=<id>); switching reloads with the new map (see docs/MAPS.md)
+game.maps = {
+  list: listMaps, get: getMap, active: ACTIVE_MAP_ID,
+  /** the map a mission plays on: null = any map (Long Watch), else its id ('valley' by default) */
+  missionMap: id => (id === 'endless' ? null : missionMap(missionById(id) || {})),
+  url: mapUrl,
+  /** load a map (page reload); with a mission id the run starts straight away */
+  switchTo(mapId, missionId) { if (!getMap(mapId)) return false; location.href = mapUrl(mapId, missionId); return true; },
+};
 
 const flight = createFlight({ heightAt: world.surfaceAt });      // water counts as ground for the drone
 game.player = createPlayer(game, flight);
@@ -168,6 +179,7 @@ let lastMissionId = 'endless';
 function startMission(id = lastMissionId) {
   id = String(id || 'endless').toLowerCase();
   lastMissionId = id === 'endless' || missionById(id) ? id : 'endless';      // an unknown id plays the endless mode, as endless
+  if (lastMissionId !== 'endless' && !missionFitsActiveMap(missionById(lastMissionId))) { game.maps.switchTo(missionMap(missionById(lastMissionId)), lastMissionId); return; }   // a mission on another map: load that map
   if (pendingRebuild) { pendingRebuild = false; world.rebuild(); applyComfort(); }
   game.mode = lastMissionId === 'endless' ? 'endless' : 'campaign';
   game.hangar.apply(game);                                 // the selected airframe's multipliers, before the pack and hull are filled

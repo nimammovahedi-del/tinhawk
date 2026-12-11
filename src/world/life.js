@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/math.js';
 import { heightAt, LAKE, GORGE } from './terrain.js';
+import { MAP } from './layout.js';
 import { createPuffs, createBeamMaterial } from './puffs.js';
 import { createPower } from './power.js';
 import { FIELD, fieldX, fieldZ, fieldU, fieldV, lineAt } from './plan.js';
@@ -102,7 +103,7 @@ export function createLife(game, theme, plan, mat) {
   const birdGeo = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.35, -0.9, 0.25, -0.1, 0, 0, -0.25, 0, 0, 0.35, 0, 0, -0.25, 0.9, 0.25, -0.1], 3)); g.computeVertexNormals(); return g; })();
   const birdMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#0a0818' : '#202224', side: THREE.DoubleSide }); owned.push(birdMat);
   const [gx, gz] = lineAt(GORGE, 420);
-  const flocks = [[LAKE.x, LAKE.z, 30, 90], [-420, -260, 45, 120], [gx, gz, 95, 70], [-120, 520, 38, 80]].map(([x, z, y, r], i) => ({ x, z, y: heightAt(x, z) + y, r, n: 12 + i * 2, ph: rng() * 6, sp: 0.18 + rng() * 0.1 }));
+  const flocks = (MAP.flocks || [[LAKE.x, LAKE.z, 30, 90], [-420, -260, 45, 120], [gx, gz, 95, 70], [-120, 520, 38, 80]]).map(([x, z, y, r], i) => ({ x, z, y: heightAt(x, z) + y, r, n: 12 + i * 2, ph: rng() * 6, sp: 0.18 + rng() * 0.1 }));
   const nBirds = flocks.reduce((a, f) => a + f.n, 0);
   const birds = new THREE.InstancedMesh(birdGeo, birdMat, nBirds); birds.frustumCulled = false; birds.name = 'birds'; birds.userData.noShadow = true; group.add(birds);
   const birdOff = []; for (let i = 0; i < nBirds; i++) birdOff.push([(rng() - 0.5) * 22, (rng() - 0.5) * 8, (rng() - 0.5) * 22, rng() * 6.28, 0.8 + rng() * 0.5]);

@@ -1,4 +1,4 @@
-// Ground plan: where fields, roads, lanes, yards, ponds, farms, hamlets, wind turbines, pylons, the
+// Ground plan (the valley's builder; other maps bring their own, see maps/coastPlan.js): where fields, roads, lanes, yards, ponds, farms, hamlets, wind turbines, pylons, the
 // river works (bridge, weir, jetty, gravel bars), the forward sites and the gorge dressing go.
 // Pure deterministic data (no three.js) shared by the painted ground texture (groundMap.js),
 // the scenery placement (scenery.js), obstacles.js and actors.js, so that hedges follow field
@@ -7,7 +7,7 @@
 // Conventions: x east, z south, y up (metres). `rotY` is a three.js rotation.y (local +X is turned
 // onto (cos rotY, 0, -sin rotY)). Vegetation arrays are flat tuples, documented at `veg` below.
 import { mulberry32, hash2, smoothstep, clamp, fbm } from '../core/math.js';
-import { LAYOUT } from './layout.js';
+import { LAYOUT, MAP } from './layout.js';
 import { heightAt, RIVER, GORGE, LAKE, POST, WATER_LEVEL, riverHalfAt, lakeField, gorgeFloorAt, GORGE_HALF } from './terrain.js';
 
 // ---------------- field grid (rotated parcels) ----------------
@@ -178,6 +178,13 @@ let cached = null, cachedFor = null, cachedLanding = null;
  */
 export function createPlan(targets, pads) {
   if (cached && cachedFor === targets) return cached;
+  // a map with its own builder (maps/<id>.js createPlan) gets the plan helpers and the active terrain
+  if (MAP.createPlan) {
+    const kit = { heightAt, WATER_LEVEL, catmull, lineAt, lineIndex, segDist, gradePath, bridgeGeom, FIELD, fieldU, fieldV, fieldX, fieldZ, fieldCell, CROP,
+      riverEdge, lakeEdge, gorgeDistFast, RIVER, GORGE, GORGE_HALF, LAKE, POST, gorgeFloorAt, riverHalfAt, lakeField, LAYOUT };
+    cached = MAP.createPlan(targets, pads, kit, MAP); cachedFor = targets;
+    return cached;
+  }
   const rng = mulberry32(90210);
   const V = LAYOUT.sites.village, P = LAYOUT.sites.plant, R = LAYOUT.sites.relay;
   const homePads = pads.filter(p => !p.forward && LAYOUT.pads.some(q => q.id === p.id));

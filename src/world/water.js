@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { RIVER, LAKE, WATER_LEVEL, riverHalfAt, lakeField, heightAt } from './terrain.js';
 import { lineAt, lakeEdge } from './plan.js';
 import { createPower } from './power.js';
+import { MAP } from './layout.js';
 /** height of the pool above the weir over WATER_LEVEL at river distance s */
 export const poolAt = (s, weir) => (weir && s <= weir.s - 1 ? 1.6 * smoothstep(weir.s - 650, weir.s - 420, s) : 0);
 function smoothstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
@@ -158,6 +159,7 @@ export function createWater(game, theme, plan) {
   material.extensions = { derivatives: true };
   const foamBase = uniforms.uFoam.value.clone(), deepBase = uniforms.uDeep.value.clone(), shallowBase = uniforms.uShallow.value.clone();
 
+  const seaIn = MAP.water?.sea ? MAP.features?.inlandAt : null;
   // ---------- river ribbon ----------
   {
     const pos = [], flow = [], edge = [], idx = [], COLS = 18, L = RIVER[RIVER.length - 1][2], weir = plan?.water?.weir;
@@ -165,6 +167,7 @@ export function createWater(game, theme, plan) {
     for (let s = 0; s <= L + 0.01; s += 5) {
       const [x, z, dx, dz] = lineAt(RIVER, s);
       if (Math.hypot(x, z) > 1290) continue;
+      if (seaIn && seaIn(x, z) < -6) break;              // the creek has reached the open sea
       const hw = riverHalfAt(s), W = hw + 22, inLake = lakeField(x, z) < 0.92;
       // the pool above the weir stands 1.6 m higher, just over the crest
       const pool = poolAt(s, weir);
@@ -192,7 +195,7 @@ export function createWater(game, theme, plan) {
     group.add(m);
   }
   // ---------- lake ----------
-  {
+  if (MAP.water?.lake !== false) {
     const pos = [], flow = [], edge = [], idx = [], RINGS = 22, SEG = 72;
     const mouth = RIVER[RIVER.length - 1], md = lineAt(RIVER, mouth[2] - 1);
     for (let r = 0; r <= RINGS; r++) for (let k = 0; k < SEG; k++) {
@@ -213,6 +216,30 @@ export function createWater(game, theme, plan) {
     g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 2));
     g.setIndex(idx); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, material); m.name = 'lake'; m.userData.noShadow = true;
+    group.add(m);
+  }
+
+  // ---------- open sea (coast map): one big plane, finest near the coast, out to the horizon ----------
+  if (MAP.water?.sea) {
+    const E = MAP.water.sea.extent || 9000, N = 150, pos = [], flow = [], edge = [], idx = [], ys = WATER_LEVEL - 0.02;
+    const at = u => E * u * (0.12 + 0.88 * u * u);
+    const land = new Uint8Array((N + 1) * (N + 1));
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const x = at(i / N * 2 - 1), z = at(j / N * 2 - 1), e = seaIn ? Math.max(-600, seaIn(x, z)) : -600;
+      pos.push(x, ys, z); flow.push(0, 0, 0); edge.push(e, 0);
+      land[j * (N + 1) + i] = Math.abs(x) < 2150 && Math.abs(z) < 2150 && heightAt(x, z) > WATER_LEVEL + 3 ? 1 : 0;
+    }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1;
+      if (land[a] && land[b] && land[c] && land[d]) continue;           // hidden under dry land
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 3));
+    g.setAttribute('aEdge', new THREE.Float32BufferAttribute(edge, 2));
+    g.setIndex(idx); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, material); m.name = 'sea'; m.userData.noShadow = true;
     group.add(m);
   }
 
@@ -308,7 +335,7 @@ export function createWater(game, theme, plan) {
       }
       strip(rows);
     }
-    { // lake: march out from the centre to the smooth shore
+    if (MAP.water?.lake !== false) { // lake: march out from the centre to the smooth shore
       const rows = [], SEG = 360;
       for (let k = 0; k <= SEG; k++) {
         const a = k / SEG * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);

@@ -2,7 +2,7 @@
 // world/props.js builds the visuals from these; systems/defense.js owns hp changes.
 import * as THREE from 'three';
 import { mulberry32 } from '../core/math.js';
-import { LAYOUT } from './layout.js';
+import { LAYOUT, MAP } from './layout.js';
 import { heightAt } from './terrain.js';
 
 /**
@@ -27,6 +27,7 @@ function make(id, site, kind, name, x, z, radius, height, hp, weight, dims = {})
 
 /** Build the full list of targets. Deterministic for a given seed. */
 export function createTargets(seed = 20261) {
+  if (MAP.targets) return MAP.targets(make, mulberry32(MAP.seeds?.targets ?? seed), heightAt);     // a map with its own sites
   const rng = mulberry32(seed);
   const out = [];
   const V = LAYOUT.sites.village, P = LAYOUT.sites.plant, R = LAYOUT.sites.relay;
@@ -81,6 +82,7 @@ export function targetAimPoint(t, out = new THREE.Vector3()) {
  * They always exist visually; world.enableSite(id) adds them to world.targets for a run.
  */
 export function createExtraTargets() {
+  if (MAP.extraTargets) return MAP.extraTargets(make);
   const out = [], B = LAYOUT.bridge;
   // the bridge is three spans; each is a short fat cylinder around the deck so dives and bombs register
   for (let k = -1; k <= 1; k++) {

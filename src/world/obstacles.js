@@ -59,7 +59,7 @@ export function createObstacles(game, plan) {
         case 'wall': footprint('wall', d.x, d.z, d.rotY, d.len, 0.8, y - 1, y + d.h + 0.3); break;
         case 'netting': footprint('netting', d.x, d.z, d.rotY, d.w + 1.4, d.d + 1.4, y - 1, y + d.h + 0.6, true); break;
         case 'tent': footprint('tent', d.x, d.z, d.rotY, d.w, d.d, y - 1, y + d.h); break;
-        case 'container': footprint('container', d.x, d.z, d.rotY, 12, 2.5, y - 1, y + 2.6 * (1 + (d.lift || 0))); break;
+        case 'container': footprint('container', d.x, d.z, d.rotY, 12, 2.5, y - 1, y + 2.6 * (1 + (d.tier ?? d.lift ?? 0))); break;
         case 'tank': footprint('tank', d.x, d.z, d.rotY, d.len, d.r * 2, y - 1, y + d.r * 2 + 0.6); break;
         case 'silo': add('silo', d.x, d.z, (d.r || 3) + 0.3, y - 1, y + (d.h || 12) + (d.r || 3)); break;
         case 'pile': add('pile', d.x, d.z, d.r * 0.8, y - 1, y + d.h * 0.8); break;
@@ -82,6 +82,24 @@ export function createObstacles(game, plan) {
         case 'gateSpan': {      // the pass-gate cable with its hanging lamps and pennants
           const [ax, az] = d.a, [bx, bz] = d.b;
           run('cable', ax, az, bx, bz, 0.7, t => { const c = d.ya + (d.yb - d.ya) * t - Math.sin(t * Math.PI) * d.sag; return [c - 2.2, c + 0.4]; }, false, null, 1.2);
+          break;
+        }
+        // ---- coast map: harbour structures
+        case 'crane': {         // four legs, the portal beam, the boom out over the water and the A-frame
+          const c = Math.cos(d.rotY), s = Math.sin(d.rotY), W = (lx, lz) => [d.x + lx * c + lz * s, d.z - lx * s + lz * c], hr = d.rail / 2;
+          for (const lx of [-hr, hr]) for (const lz of [-5, 5]) { const [x, z] = W(lx, lz); add('crane', x, z, 1.1, y - 1, y + d.h); }
+          const [x0, z0] = W(-hr - d.back, 0), [x1, z1] = W(hr + d.boom, 0);
+          run('crane', x0, z0, x1, z1, 2.2, y + d.h - 1.6, y + d.h + 2.2, false, null, 2.4);
+          const [ax, az] = W(0, 0); add('crane', ax, az, 2.4, y + d.h, y + d.h + 11);
+          for (const lz of [-5, 5]) { const [p, q] = W(-hr, lz), [r, t] = W(hr, lz); run('crane', p, q, r, t, 1.4, y + d.h - 3, y + d.h + 1, false, null, 2); }
+          break;
+        }
+        case 'freighter': footprint('ship', d.x, d.z, d.rotY, d.len, d.beam, y - d.draft, y + d.free + 1); { const c = Math.cos(d.rotY), s = Math.sin(d.rotY), lx = -d.len * 0.36; footprint('ship', d.x + lx * c, d.z - lx * s, d.rotY, 14, d.beam * 0.8, y, y + d.free + 15); add('mast', d.x + (-d.len * 0.4) * c, d.z - (-d.len * 0.4) * s, 1.6, y, y + d.free + 22); } break;
+        case 'trawler': footprint('boat', d.x, d.z, d.rotY, d.len, d.len * 0.34, y - 1.5, y + 3.2); add('mast', d.x, d.z, 0.6, y, y + d.len * 0.62); break;
+        case 'quayWall': { const [ax, az] = d.a, [bx, bz] = d.b; run('wall', ax, az, bx, bz, 1.0, d.bottom - 1, d.top + 0.9, false, null, 1.2); break; }
+        case 'seaArch': {       // the rock bridge over the gap; the passage under it stays open
+          const [ax, az] = d.a, [bx, bz] = d.b;
+          run('rock', ax, az, bx, bz, d.w / 2, t => [d.under * Math.pow(Math.sin(Math.PI * t), 0.35), d.top + 2], false, null, 3);
           break;
         }
         default: break;

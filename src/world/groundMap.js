@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mulberry32, hash2, vnoise, smoothstep as smooth } from '../core/math.js';
 import { FIELD, fieldCell, fieldX, fieldZ, CROP, gorgeDistFast } from './plan.js';
 import { heightAt, GORGE_HALF } from './terrain.js';
+import { MAP } from './layout.js';
 
 export const MACRO_EXT = 1440;   // the painted map covers x, z in [-MACRO_EXT, MACRO_EXT]
 
@@ -187,7 +188,8 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
     };
     const set = (out, c, a, k = 1) => { out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = a; };
     // river and lake: from the waterline up to the lip of the trench
-    overlay(-140, -1330, 470, 940, 1.25, (x, z, out) => {
+    const [wx0, wz0, wx1, wz1, wmpp] = MAP.groundMap?.waterBox || [-140, -1330, 470, 940, 1.25];
+    overlay(wx0, wz0, wx1, wz1, wmpp, (x, z, out) => {
       const g = plan.water.aboveWater(x, z), lip = heightAt(x, z);
       if (lip > 0.6 || W.edge(x, z) > 85) return;
       const n1 = vnoise(x * 0.09, z * 0.09), n2 = vnoise(x * 0.31 + 7, z * 0.31), n3 = vnoise(x * 0.025 + 3, z * 0.025 + 11);
@@ -205,7 +207,8 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
       set(out, c, (1 - smooth(-1.6, 0.6, lip)) * 0.97, grain);
     });
     // Kestrel Gap: a scree and gravel floor, grassy in the middle
-    if (plan.tracks) overlay(380, -1260, 1180, -330, 2, (x, z, out) => {
+    const [gx0, gz0, gx1, gz1] = MAP.groundMap?.gorgeBox || [380, -1260, 1180, -330];
+    if (plan.tracks) overlay(gx0, gz0, gx1, gz1, 2, (x, z, out) => {
       const gd = gorgeDistFast(x, z); if (gd > GORGE_HALF + 18) return;
       const sl = plan.slopeAt(x, z), n1 = vnoise(x * 0.07, z * 0.07), n2 = vnoise(x * 0.4, z * 0.4 + 3);
       const edge = smooth(GORGE_HALF - 14 - n1 * 8, GORGE_HALF + 2, gd);
@@ -242,7 +245,7 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
       ctx.beginPath(); for (let s = 1.5; s < L; s += 1.5) { const x = top[0] + dx * s / L, z = top[1] + dz * s / L; ctx.moveTo(x + dz / L * 2.8, z - dx / L * 2.8); ctx.lineTo(x - dz / L * 2.8, z + dx / L * 2.8); } ctx.stroke(); ctx.lineCap = 'round';
     }
     // jetty landing and boathouse yard
-    if (plan.water) { const b = plan.water.boathouse; ctx.fillStyle = mixc(dirtHex, G1, 0.3, 1, 0.9); ctx.beginPath(); ctx.ellipse(b.x - 4, b.z + 6, 16, 14, 0, 0, 6.2832); ctx.fill(); }
+    if (plan.water?.boathouse) { const b = plan.water.boathouse; ctx.fillStyle = mixc(dirtHex, G1, 0.3, 1, 0.9); ctx.beginPath(); ctx.ellipse(b.x - 4, b.z + 6, 16, 14, 0, 0, 6.2832); ctx.fill(); }
   }
 
   // ---------- farmyards and hamlets ----------
@@ -287,19 +290,31 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
     ctx.stroke();
     // stains and wear
     for (let i = 0; i < 70; i++) { ctx.fillStyle = `rgba(0,0,0,${(0.04 + rng() * 0.08) * soft})`; ctx.beginPath(); ctx.ellipse(A.x0 + rng() * (A.x1 - A.x0), A.z0 + rng() * (A.z1 - A.z0), 2 + rng() * 10, 1.5 + rng() * 5, rng() * 3, 0, 6.2832); ctx.fill(); }
-    // coal yard, tank bunds, substation gravel, hazard boxes
+    // coal yard, tank bunds, substation gravel, hazard boxes (the valley's power station layout)
+    if (MAP.builder === 'valley') {
     ctx.fillStyle = 'rgba(20,20,22,.7)'; roundRect(18, 82, 64, 34, 6); ctx.fill();
     ctx.fillStyle = mixc(theme.road, theme.rock, 0.5, 0.9); ctx.fillRect(-44, 80, 58, 30);
     ctx.strokeStyle = mixc(theme.white, '#c9b040', 0.6, 1, 0.75); ctx.lineWidth = 0.5;
     for (const [x, z, w, h] of [[62, -18, 30, 66], [-37, 57, 74, 6]]) ctx.strokeRect(x, z, w, h);
+    }
     ctx.restore();
     // staff car park
     const cp = plan.carPark.corners;
     ctx.fillStyle = mixc(theme.road, '#202022', 0.35, 0.92); ctx.beginPath(); cp.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.fill();
+    if (MAP.builder === 'valley') {
     ctx.save(); ctx.translate(P.x, P.z); ctx.rotate(-P.rot);
     ctx.strokeStyle = mixc(theme.white, theme.road, 0.2, 1, 0.75); ctx.lineWidth = 0.22; ctx.beginPath();
     for (let i = 0; i <= 11; i++) { const x = -50.7 + i * 5.4; ctx.moveTo(x, 133); ctx.lineTo(x, 141.5); ctx.moveTo(x, 146.5); ctx.lineTo(x, 155); }
     ctx.stroke(); ctx.restore();
+    }
+    // other maps: extra paved aprons (world-axis rectangles [x0, z0, x1, z1]), e.g. the coast's town quay
+    for (const [x0, z0, x1, z1] of MAP.groundMap?.aprons || []) {
+      ctx.fillStyle = mixc(theme.concrete, theme.road, 0.35, 0.86); roundRect(x0, z0, x1 - x0, z1 - z0, 6); ctx.fill();
+      ctx.strokeStyle = `rgba(0,0,0,${0.1 * soft})`; ctx.lineWidth = 0.35; ctx.beginPath();
+      for (let x = x0 + 8; x < x1; x += 8) { ctx.moveTo(x, z0); ctx.lineTo(x, z1); }
+      for (let z = z0 + 8; z < z1; z += 8) { ctx.moveTo(x0, z); ctx.lineTo(x1, z); }
+      ctx.stroke();
+    }
   }
 
   // ---------- launch pad aprons ----------

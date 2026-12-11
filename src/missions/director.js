@@ -853,7 +853,8 @@ export function createMissionDirector(game) {
     if (w) {
       w.setActivePads?.(def.pads || null);
       for (const s of [...(def.sites || []), ...(def.enable || [])]) if (w.layout?.sites?.[s]?.extra) w.enableSite?.(s, true);
-      w.setConditions?.(def.conditions || 'day', 0);        // endless too: it must not inherit the last mission's night or rain
+      // endless too: it must not inherit the last mission's night or rain; a mission for any map (map: null) takes the map's own weather
+      w.setConditions?.((def.map === null && w.map?.conditions) || def.conditions || 'day', 0);
       R.baseWind = w.weather?.wind ?? 6;
     }
     game.systems?.defense?.refresh?.();

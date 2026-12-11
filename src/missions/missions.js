@@ -1531,6 +1531,7 @@ export function registerMissions(list, defs) { for (const d of defs) if (!list.i
 export const ENDLESS = {
   id: 'endless', index: 0, name: 'Long Watch', tagline: 'Endless waves over the whole valley',
   conditions: 'day', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: Infinity, grace: 0,
+  map: null,     // any map: Long Watch plays on whichever map is loaded, in that map's default weather (missions default to map: 'valley')
   rules: { win: 'none: survive as long as you can', lose: ['Brindle Hollow or Kessler below 35%'], length: 'endless' },
   briefing: [
     'Hold the valley for as long as you can. Each raid stays over the valley for about a minute: every raider you down is damage the sites never take, and crews repair more after a wave you fought hard.',

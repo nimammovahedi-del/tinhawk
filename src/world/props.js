@@ -10,6 +10,7 @@ import { mulberry32, smoothstep } from '../core/math.js';
 import { heightAt, WATER_LEVEL } from './terrain.js';
 import { createPuffs } from './puffs.js';
 import { createPower } from './power.js';
+import { createBeamMaterial } from './puffs.js';
 
 const HALF_PI = Math.PI / 2, TAU = Math.PI * 2;
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _x = new THREE.Vector3(), _z = new THREE.Vector3();
@@ -178,6 +179,11 @@ export function createProps(game, theme, mat) {
   const concC = theme.concrete, plinthC = mul(theme.concrete, 0.7), stepC = mul(theme.concrete, 0.85);
 
   const visuals = new Map();   // target.id -> visual state
+  // lighthouse lamps (flash every few seconds) and their rotating beams
+  const lighthouses = [], lighthouseLampMat = new THREE.MeshBasicMaterial({ color: '#fff4d8', toneMapped: false });
+  const lighthouseBeamMat = createBeamMaterial(theme.neon ? '#bff6ff' : '#fff4d8', 900, 0.1);
+  const lighthouseBeamGeo = (() => { const g = new THREE.ConeGeometry(16, 900, 16, 4, true); g.translate(0, -450, 0); g.rotateX(-HALF_PI); return g; })();
+  owned.push(lighthouseLampMat, lighthouseBeamMat);
   const steamSources = [];     // { target, x, y, z }
 
   function glowSet(rotY = 0) {
@@ -992,6 +998,37 @@ export function createProps(game, theme, mat) {
       G.w.add(box(0.5, 0.15, 0.3), '#ffffff', 0, h - 0.6, d / 2 - 0.5);
       register(t, b, G.parts());
     },
+    // a cliff-top lighthouse (coast map): tapered banded tower, gallery, lantern room with a flashing lamp
+    // and a rotating beam pair that shows at night and in fog (see update)
+    lighthouse(t) {
+      const { r = 4.2, h = 27 } = t.dims, b = new VC(), G = glowSet(), n = theme.flat ? 10 : 18, rT = r * 0.72;
+      const white = tint(theme.white, -0.02), band = theme.neon ? theme.accent : '#a8322a', rr = y => r + (rT - r) * y / h;
+      b.add(cyl(r + 1.6, r + 1.9, 1.4, n), plinthC, 0, 0.2, 0);
+      for (let k = 0; k < 6; k++) { const y0 = k * h / 6, y1 = (k + 1) * h / 6; b.add(cyl(rr(y1), rr(y0), y1 - y0, n), k % 2 ? band : white, 0, (y0 + y1) / 2 + 0.6, 0, 0, 0, 0, { ao: [0.85, 1.02] }); }
+      for (const y of [h * 0.3, h * 0.55, h * 0.8]) { const f = { ry: 0, cx: 0, cz: rr(y) }; windowAt(b, G, 0.35, f, 0, y, 0.7, 1.1, darkMetal, { mullion: false }); }
+      const top = h + 0.6;
+      b.add(cyl(rT + 1.1, rT + 0.6, 0.5, n), darkMetal, 0, top + 0.25, 0);
+      ringRail(b, rT + 1.0, top + 0.5, metalC, 14);
+      b.add(cyl(1.9, 1.9, 0.4, n), darkMetal, 0, top + 0.7, 0);
+      b.add(cyl(1.75, 1.75, 3.0, n, 1, true), glassC, 0, top + 2.4, 0);
+      for (let k = 0; k < 6; k++) { const a = k / 6 * TAU; b.beam([Math.cos(a) * 1.8, top + 0.9, Math.sin(a) * 1.8], [Math.cos(a) * 1.8, top + 3.9, Math.sin(a) * 1.8], 0.08, darkMetal); }
+      b.add(new THREE.ConeGeometry(2.2, 1.7, n), band, 0, top + 4.75, 0);
+      b.add(new THREE.SphereGeometry(0.4, 8, 6), darkMetal, 0, top + 5.8, 0);
+      b.add(cyl(0.04, 0.04, 2.2, 4), blackC, 0, top + 7, 0);
+      // the keeper's annex against the foot of the tower
+      b.add(box(8, 4.2, 6), tint(theme.white, -0.06), 0, 2.1 + 0.6, r + 2.4, 0, 0, 0, { eave: 0.8 });
+      b.add(box(8.6, 0.4, 6.6), band, 0, 5.0, r + 2.4);
+      doorAt(b, { ry: 0, cx: 0, cz: r + 5.4 }, 1.6, 0.6, darkMetal, mul(theme.metal, 0.8));
+      windowAt(b, G, 0.6, { ry: 0, cx: 0, cz: r + 5.4 }, -1.8, 2.6, 1.0, 1.0, darkMetal);
+      G.beacon.add(new THREE.IcosahedronGeometry(0.3, 0), '#ffffff', 0, top + 8.1, 0);
+      register(t, b, G.parts(), { squash: 0.15 });
+      const v = visuals.get(t.id), lamp = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 1), lighthouseLampMat);
+      lamp.position.set(0, top + 2.4, 0); lamp.userData.noShadow = true; v.group.add(lamp);
+      const beams = new THREE.Group(); beams.position.set(0, top + 2.4, 0);
+      for (const s of [0, Math.PI]) { const m = new THREE.Mesh(lighthouseBeamGeo, lighthouseBeamMat); m.rotation.y = s; m.userData.noShadow = true; m.renderOrder = 3; beams.add(m); }
+      beams.visible = false; v.group.add(beams);
+      lighthouses.push({ v, lamp, beams, ph: hash(t.pos.x) * 6 });
+    },
     silo(t) {
       const { r, h } = t.dims, b = new VC(), G = glowSet(), n = theme.flat ? 10 : 20;
       const skin = tint(theme.white, -0.08), band = mul(metalC, 0.85);
@@ -1123,6 +1160,15 @@ export function createProps(game, theme, mat) {
     power.update(dt); { const pw = power.state.level; plantWindowMat.color.copy(winDay).lerp(windowMat.color, pw); plantWorkMat.color.copy(workDay).multiplyScalar(0.5).lerp(workMat.color, pw); }
     padMat.color.copy(padBase).multiplyScalar(theme.detail ? 0.55 - 0.3 * night : 0.85 - 0.35 * night);
     const blink = (Math.sin(time * 3.2) > 0.2) ? 1 : 0.25;
+    if (lighthouses.length) {      // one white flash every 6 s; the beams sweep at night and in fog
+      const fog = 1 - (game.world?.weather?.vis ?? 1), on = night > 0.25 || fog > 0.25;
+      for (const L of lighthouses) {
+        const alive = L.v.state !== 'destroyed', ph = ((time + L.ph) % 6) / 6, flash = Math.exp(-Math.pow((ph - 0.5) * 9, 2));
+        L.lamp.visible = alive; L.lamp.scale.setScalar(0.6 + flash * 0.9);
+        L.beams.visible = alive && on; L.beams.rotation.y = -(time + L.ph) / 6 * TAU;
+      }
+      lighthouseLampMat.color.setRGB(1, 0.96, 0.85).multiplyScalar(0.35 + 0.65 * Math.max(night, 0.4));
+    }
     beaconMat.color.setRGB(1 * blink, 0.19 * blink, 0.19 * blink);
     for (const v of visuals.values()) {
       if (v.pulse > 0) { v.pulse = Math.max(0, v.pulse - dt * 5); if (v.state !== 'destroyed' && !v.bridge) { const k = 1 + Math.sin(v.pulse * Math.PI) * 0.035; v.group.scale.set(k, 1 / k, k); } }

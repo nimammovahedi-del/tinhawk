@@ -41,6 +41,8 @@ export function publishRoutes(world, plan) {
   if (plan?.tracks?.gorge) R.gorgeTrack = plan.tracks.gorge.map(([x, z]) => V(x, heightAt(x, z), z));
   const lake = plan?.roads?.find(r => r.name === 'lakeside');
   if (lake) R.lakeside = lake.pts.map(([x, z]) => V(x, heightAt(x, z), z));
+  // map-specific routes: routeData.extra { name: [[x, z] | [x, z, y], ...] } (y defaults to the road height)
+  for (const [k, pts] of Object.entries(rd?.extra || {})) R[k] = pts.map(([x, z, y]) => V(x, y ?? plan.roadY(x, z), z));
   world.routes = R;
   const g0 = lineAt(GORGE, 0), at = s => { const [x, z] = lineAt(GORGE, s); return V(x, heightAt(x, z), z); };
   const exitS = (() => { for (let s = 0; s < GORGE[GORGE.length - 1][2]; s += 10) { const [x, z] = lineAt(GORGE, s); if (Math.hypot(x, z) > LAYOUT.playRadius - 40) return s; } return GORGE[GORGE.length - 1][2]; })();
@@ -63,6 +65,8 @@ export function publishRoutes(world, plan) {
     if (S.lakeside) L.lakeside = { pos: V(S.lakeside.x, heightAt(S.lakeside.x, S.lakeside.z), S.lakeside.z) };
     if (plan.farmYard) L.farm = { pos: V(plan.farmYard.x, heightAt(plan.farmYard.x, plan.farmYard.z), plan.farmYard.z) };
     for (const k of ['village', 'plant', 'relay']) if (plan[k]) L[k] = { pos: V(plan[k].x, heightAt(plan[k].x, plan[k].z), plan[k].z) };
+    // map-specific landmarks: plan.landmarks { name: { x, y, z, ...data } } -> { pos, ...data }
+    for (const [k, l] of Object.entries(plan.landmarks || {})) if (l) { const { x, y, z, ...rest } = l; L[k] = { pos: V(x, y ?? heightAt(x, z), z), ...rest }; }
   }
   world.landmarks = L;
 }

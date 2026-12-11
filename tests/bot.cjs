@@ -2,7 +2,7 @@
 // records console errors, an FPS log and gameplay events, takes screenshots, and fails if the
 // game errors, stalls, or the bot cannot play it.
 //
-//   node tests/bot.cjs [--secs 90] [--theme A] [--mission m3] [--wave 1] [--w 1280] [--h 720] [--min-fps 25] [--out test-output/bot]
+//   node tests/bot.cjs [--secs 90] [--theme A] [--mission m3] [--map coast] [--wave 1] [--w 1280] [--h 720] [--min-fps 25] [--out test-output/bot]
 //
 // Without --mission the bot plays the endless mode. With --mission it flies that mission and restarts it
 // whenever it ends, so a long run exercises the debrief and restart path too.
@@ -14,7 +14,7 @@ const { start } = require('../tools/serve.cjs');
 const { launch } = require('../tools/shot.cjs');
 
 function args(argv) {
-  const o = { secs: 90, theme: '', mission: '', wave: 1, w: 1280, h: 720, 'min-fps': 25, out: 'test-output/bot', shots: 5 };
+  const o = { secs: 90, theme: '', mission: '', map: '', wave: 1, w: 1280, h: 720, 'min-fps': 25, out: 'test-output/bot', shots: 5 };
   for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) o[argv[i].slice(2)] = argv[++i];
   return o;
 }
@@ -31,7 +31,7 @@ function args(argv) {
     await page.setViewport({ width: Number(o.w), height: Number(o.h), deviceScaleFactor: 1 });
     page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
     page.on('pageerror', e => pageErrors.push(e.stack || e.message));
-    const url = `http://127.0.0.1:${port}/index.html?bot=1${o.theme ? '&theme=' + o.theme : ''}${Number(o.wave) > 1 ? '&wave=' + o.wave : ''}${o.mission ? '&mission=' + o.mission : ''}`;
+    const url = `http://127.0.0.1:${port}/index.html?bot=1${o.theme ? '&theme=' + o.theme : ''}${Number(o.wave) > 1 ? '&wave=' + o.wave : ''}${o.mission ? '&mission=' + o.mission : ''}${o.map ? '&map=' + encodeURIComponent(o.map) : ''}`;
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForFunction('window.__ready === true', { timeout: 60000 });
 

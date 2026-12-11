@@ -53,7 +53,7 @@ export function createCampaign(opts = {}) {
   }
   function row(m, pack) {
     const d = entry(m.id) || {};
-    return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: isUnlocked(m.id), ruleLocked: !ruleUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
+    return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, map: m.map === undefined ? 'valley' : m.map, unlocked: isUnlocked(m.id), ruleLocked: !ruleUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
       bestRating: d.bestRating || 0, done: !!d.done, attempts: d.attempts || 0, fails: d.fails || 0, assistOffered: offerAssist(m.id), bestTime: d.bestTime ?? null, medals: m.medals, conditions: m.conditions, pack };
   }
   const offerAssist = id => { const d = entry(id); return !!d && !d.done && (d.fails || 0) >= NET; };
@@ -73,7 +73,7 @@ export function createCampaign(opts = {}) {
      */
     challenges: () => CHALLENGES.map(m => {
       const d = entry(m.id) || {};
-      return { id: m.id, name: m.name, rule: m.rule, tagline: m.tagline, length: m.rules?.length || null, unlocked: challengesOpen(), ruleLocked: !challengesRule(),
+      return { id: m.id, name: m.name, rule: m.rule, tagline: m.tagline, map: m.map === undefined ? 'valley' : m.map, length: m.rules?.length || null, unlocked: challengesOpen(), ruleLocked: !challengesRule(),
         lockText: challengesRule() ? null : 'Complete First Light (M1) to open', medal: d.medal || null, medals: m.medals,
         best: d.best || 0, bestRating: d.bestRating || 0, bestTime: d.bestTime ?? null, bestStat: d.bestStat ?? null, attempts: d.attempts || 0, done: !!d.done };
     }),
