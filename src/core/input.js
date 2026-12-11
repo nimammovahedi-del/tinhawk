@@ -35,8 +35,11 @@
 //   null / absent = the standard gamepad mapping. input.padAxes() gives the raw axes of the active pad,
 //   input.detectAxis(cb) calls cb({ axis, delta }) once for the axis moved furthest (> 0.5) since the call
 //   ("move the stick" assignment); it returns a cancel function.
-//   With a padMap: rate layout = roll / pitch / yaw rates and absolute throttle; angle layout = pitch
-//   forward / back, roll strafe, yaw aims, throttle climbs / descends (centre = hold).
+//   With a padMap: rate layout = roll / pitch / yaw rates and absolute throttle; angle layout = pitch stick
+//   aims up / down (stick forward = nose down), roll stick (or yaw when roll is centred) aims left / right,
+//   throttle 0..1 drives forward (low = hold position), climb / descend on buttons (A / B or LB).
+// input.requireRelease(): Space / Enter / E (pad A, BACK, RS, START) held now count as up until released
+//   (called at mission start and resume so a key held from a menu cannot arm or lift off).
 import { registerTuning, TUNING } from '../config.js';
 import { clamp } from './math.js';
 
@@ -79,6 +82,8 @@ const KEY = {
   arm: ['KeyE', 'Enter', 'NumpadEnter'], modeToggle: ['KeyM'],
   pause: ['Escape', 'KeyP'], debug: ['F1', 'Backquote'], confirm: ['Enter', 'NumpadEnter', 'Space'],
 };
+const RELEASE_KEYS = [...new Set([...KEY.up, ...KEY.arm, ...KEY.confirm])];
+const RELEASE_BUTTONS = [PAD.A, PAD.BACK, PAD.RS, PAD.START];
 /** Key codes the game uses (the DOM layer calls preventDefault on these). */
 export const GAME_KEYS = new Set(Object.values(KEY).flat());
 
@@ -149,8 +154,12 @@ export function createInputCore(opts = {}) {
     return ramp[axis];
   }
 
-  const any = (codes) => codes.some(c => held.has(c));
-  const anyEdge = (codes) => codes.some(c => pressed.has(c));
+  // keys / buttons that must be released once before they count again (requireRelease)
+  const blocked = new Set();
+  const padBlk = [];
+  const btF = [];
+  const any = (codes) => codes.some(c => held.has(c) && !blocked.has(c));
+  const anyEdge = (codes) => codes.some(c => pressed.has(c) && !blocked.has(c));
 
   const core = {
     controls,
@@ -175,7 +184,14 @@ export function createInputCore(opts = {}) {
       if (held.has(code) || repeat) return;   // auto-repeat never re-fires edges
       held.add(code); pressed.add(code);
     },
-    keyUp(code) { held.delete(code); },
+    keyUp(code) { held.delete(code); blocked.delete(code); },
+    /** Climb, arm and confirm keys (Space, Enter, E; pad A, BACK, RS, START) held right now are ignored until
+     *  released once: a key still down from a menu (briefing, pause) must not arm or lift off the drone. */
+    requireRelease() {
+      for (const k of RELEASE_KEYS) if (held.has(k)) { blocked.add(k); pressed.delete(k); }
+      const bt = pad?.buttons || [];
+      for (const i of RELEASE_BUTTONS) if ((bt[i] || 0) > 0.5) padBlk[i] = true;
+    },
     mouseMove(dx, dy) { mdx += dx; mdy += dy; device = 'keyboard'; },
     mouseButton() { device = 'keyboard'; },
     /** snapshot: { axes: [lx, ly, rx, ry], buttons: [value 0..1 per index] } or null when disconnected */
@@ -196,7 +212,7 @@ export function createInputCore(opts = {}) {
     },
     /** Release everything (window blur, focus loss). */
     releaseAll() {
-      held.clear(); pressed.clear(); mdx = mdy = 0; holdTime = 0; holdFired = false;
+      held.clear(); pressed.clear(); blocked.clear(); padBlk.length = 0; mdx = mdy = 0; holdTime = 0; holdFired = false;
       padPrev = pad ? pad.buttons.map(v => v > 0.5) : [];
     },
     isHeld: code => held.has(code),
@@ -236,11 +252,16 @@ export function createInputCore(opts = {}) {
         for (let i = 0; i < a.length; i++) { const dv = (a[i] || 0) - (detect.base[i] ?? 0); if (Math.abs(dv) > bd) { bd = Math.abs(dv); best = i; } if (detect.base[i] === undefined) detect.base[i] = a[i] || 0; }
         if (best >= 0) { const d = detect; detect = null; d.cb({ axis: best, delta: (a[best] || 0) - (d.base[best] ?? 0) }); }
       }
-      // ---- gamepad
+      // ---- gamepad (buttons held through requireRelease read as up until released)
+      if (pad) {
+        const raw = pad.buttons || [];
+        btF.length = raw.length;
+        for (let k = 0; k < raw.length; k++) { if (padBlk[k] && !((raw[k] || 0) > 0.5)) padBlk[k] = false; btF[k] = padBlk[k] ? 0 : raw[k] || 0; }
+      }
       const M = o.padMap;
       if (pad && M) {
         // radio / custom mapping
-        const ax = pad.axes || [], bt = pad.buttons || [];
+        const ax = pad.axes || [], bt = btF;
         const get = m => (m && Number.isInteger(m.axis) ? clamp((ax[m.axis] || 0) * (m.invert ? -1 : 1), -1, 1) : 0);
         const dz = typeof M.deadzone === 'number' ? M.deadzone : T.stickDeadzone * 0.5;
         const dead = v => (Math.abs(v) <= dz ? 0 : Math.sign(v) * (Math.abs(v) - dz) / (1 - dz));
@@ -256,8 +277,19 @@ export function createInputCore(opts = {}) {
             rollRate = r || rollRate; yawRate = y || yawRate;
             pitchRate = (invert ? pch : -pch) || pitchRate;        // stick forward = nose down
           } else {
-            forward = pch || forward; strafe = r || strafe; yawRate = y || yawRate;
-            if (M.throttle) vertical = Math.abs(thrRaw) > 0.1 ? (thrRaw - Math.sign(thrRaw) * 0.1) / 0.9 : vertical;   // stick centre holds height
+            // angle (aim) layout on a radio: the right stick aims like a mouse (pitch stick = aim pitch rate,
+            // stick forward = nose down; roll stick = aim yaw rate, or the yaw stick when roll is centred),
+            // the throttle stick is the forward drive (low = stop / hold, high = full; a centred throttle
+            // below centre brakes / backs up). Climb and descend stay on buttons or switches: A climb,
+            // B / LB descend (the drone holds its height on its own)
+            pitchRate = (invert ? pch : -pch) || pitchRate;
+            yawRate = (Math.abs(r) >= Math.abs(y) ? r : y) || yawRate;
+            if (M.throttle) {
+              const drive = M.throttleCentered ? (Math.abs(thrRaw) > 0.1 ? (thrRaw - Math.sign(thrRaw) * 0.1) / 0.9 : 0) : Math.max(0, ((thrRaw + 1) / 2 - 0.05) / 0.95);
+              forward = drive || forward;
+            }
+            const pv = ((bt[PAD.A] || 0) > 0.5 ? 1 : 0) - ((bt[PAD.B] || 0) > 0.5 || (bt[PAD.LB] || 0) > 0.5 ? 1 : 0);
+            vertical = pv || vertical;
           }
         }
         const on = i => (bt[i] || 0) > 0.5, edge = i => on(i) && !padPrev[i];
@@ -267,7 +299,7 @@ export function createInputCore(opts = {}) {
         armHeld = armHeld || on(PAD.BACK) || on(PAD.RS);
         padPrev.length = bt.length; for (let k = 0; k < bt.length; k++) padPrev[k] = bt[k] > 0.5;
       } else if (pad) {
-        const ax = pad.axes || [], bt = pad.buttons || [];
+        const ax = pad.axes || [], bt = btF;
         const b = i => bt[i] || 0, on = i => b(i) > 0.5, edge = i => on(i) && !padPrev[i];
         const [lx, ly] = radialDeadzone(ax[0] || 0, ax[1] || 0, T.stickDeadzone);
         let [rx, ry] = radialDeadzone(ax[2] || 0, ax[3] || 0, T.stickDeadzone);
@@ -393,6 +425,7 @@ export function createInput(domElement, opts = {}) {
     },
     exitPointerLock() { if (doc && locked) doc.exitPointerLock(); },
     releaseAll() { core.releaseAll(); },
+    requireRelease() { core.requireRelease(); },
     dispose() {
       if (!win) return;
       win.removeEventListener('keydown', onKeyDown); win.removeEventListener('keyup', onKeyUp);

@@ -161,14 +161,17 @@ export function createLife(game, theme, plan, mat) {
       if (m.kind !== 'tractor') {
         const k = m.kind === 'lorry' ? 1.8 : 1;
         _m.compose(_p.set(x, y + (k > 1 ? 0.4 : 0), z), _q, _s.set(k, k > 1 ? 1.3 : 1, k > 1 ? 1.3 : 1)); lamps.setMatrixAt(li, _m);
-        _m.compose(_p.set(x, y, z), _q, _s.set(1, 1, 1)); pools.setMatrixAt(li, _m); li++;
+        // headlight pools fade out (shrink) with distance from the camera: gone by 160 m
+        const cam = game.camera, pf = cam ? 1 - Math.min(1, Math.max(0, (Math.hypot(cam.position.x - x, cam.position.z - z) - 90) / 70)) : 1;
+        _m.compose(_p.set(x, y, z), _q, _s.set(pf, 1, pf)); pools.setMatrixAt(li, _m); li++;
       }
     }
     for (const k in inst) inst[k].instanceMatrix.needsUpdate = true;
     lamps.instanceMatrix.needsUpdate = true; pools.instanceMatrix.needsUpdate = true;
     const lit = Math.min(1, night * 1.3 + (W?.weather?.rain || 0) * 0.5);
     lightsMat.color.setScalar(0.35 + lit * 1.4);
-    poolMat.opacity = lit * 0.22; pools.visible = lit > 0.05;
+    const poolLit = Math.min(1, Math.max(0, (night - 0.4) / 0.3));          // only once it is properly dark
+    poolMat.opacity = poolLit * 0.2; pools.visible = poolLit > 0.02;
     // birds
     let bi = 0;
     for (const f of flocks) {

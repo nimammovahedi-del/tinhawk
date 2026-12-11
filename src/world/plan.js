@@ -1041,6 +1041,26 @@ export function createPlan(targets, pads) {
       if (blocked(x, z, 2)) continue;
       veg.rocks.push([x, h, z, 0.6 + vr() * vr() * 3.2, vr() * 6.28, vr(), 0]);
     }
+    // ---- hill domes and high slopes: boulder clusters, outcrops, heather and wind-bent trees ----
+    {
+      const hr = mulberry32(4242);
+      const pick = () => { if (hr() < 0.45) { const c = hr() < 0.5 ? [40, 400] : [440, -640], a = hr() * 6.28, r = Math.sqrt(hr()) * 380; return [c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r]; } const a = hr() * 6.28, r = Math.sqrt(hr()) * 1450; return [Math.cos(a) * r, Math.sin(a) * r]; };
+      for (let i = 0, n = 0; i < 30000 && n < 900; i++) {
+        const [x, z] = pick(), h = heightAt(x, z); if (h < 18 || h > 300) continue;
+        const sl = slopeAt(x, z); if (fieldness(x, z) > 0.4 || blocked(x, z, 3) || railDist(x, z) < 10 || roadDist(x, z) < 5 || apronDist(x, z) < 10) continue;
+        n++;
+        const kind = hr();
+        if (kind < 0.4) {                     // boulder cluster
+          const m = 3 + Math.floor(hr() * 5), big = 0.9 + hr() * 1.6;
+          for (let k = 0; k < m; k++) { const bx = x + (hr() - 0.5) * 7, bz = z + (hr() - 0.5) * 7; if (blocked(bx, bz, 1)) continue; veg.rocks.push([bx, heightAt(bx, bz), bz, (k ? 0.35 + hr() * 0.6 : 1) * big, hr() * 6.28, hr(), 0]); }
+        } else if (kind < 0.55 && sl > 0.28) { // outcrop slab tilted into the slope
+          veg.outcrops.push([x, h, z, 1.6 + hr() * 2.4, hr() * 6.28, hr(), 0.15 + hr() * 0.35]);
+        } else if (kind < 0.93) {             // heather and gorse: low dark scrub in drifts
+          const m = 3 + Math.floor(hr() * 6);
+          for (let k = 0; k < m; k++) { const bx = x + (hr() - 0.5) * 9, bz = z + (hr() - 0.5) * 9; if (blocked(bx, bz, 0.8)) continue; veg.bushes.push([bx, heightAt(bx, bz) - 0.1, bz, 0.35 + hr() * 0.45, hr() * 6.28, 0.05 + hr() * 0.25]); }
+        } else tree(x, z, 1, 0.55 + hr() * 0.4);   // a lone, smaller exposed tree
+      }
+    }
     // ---- Kestrel Gap: rock outcrops on the walls, scree fans at their feet ----
     const passClear = (x, z) => Math.hypot(x - passGate.a[0], z - passGate.a[1]) > 9 && Math.hypot(x - passGate.b[0], z - passGate.b[1]) > 9;
     {

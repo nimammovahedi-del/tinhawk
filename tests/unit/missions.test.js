@@ -605,7 +605,7 @@ test('storm lightning is called 2 s ahead and only hurts a drone high in the ope
 // ------------------------------------------------------------------ fix round 2
 // TODO for the world / layout owners (not missions files): at +10 m pad-a's rail clips House 17 and House 26
 // (11-12 m tall, 77 m and 121 m out), pad-b's (yaw 3pi/4) runs into a pylon, pad-e's into rising terrain.
-test('launch rails: every mission start pad is clear of hard obstacles, buildings and terrain for 150 m at +10 m', async () => {
+test('launch rails: every start pad is clear of obstacles and buildings for 150 m at +10 m, and of terrain at climb-out height', async () => {
   const { gateLineHits } = await import('../../src/missions/routes.js');
   const game = makeTestGame({ mode: 'campaign' }); addRealWorld(game);
   for (const m of MISSIONS) {
@@ -614,8 +614,13 @@ test('launch rails: every mission start pad is clear of hard obstacles, building
     // the rail points along (-sin yaw, -cos yaw): the gate-line check runs along (sin, cos) both ways
     const fx = -Math.sin(pad.yaw), fz = -Math.cos(pad.yaw);
     const mid = new THREE.Vector3(pad.pos.x + fx * 85, pad.pos.y + 10, pad.pos.z + fz * 85);
-    const hits = gateLineHits(game.world, mid, pad.yaw, 70).filter(h => h.name !== pad.name);
+    // buildings and hard obstacles at +10 m; rising ground at the climb-out hold height (pad + 28 m), which the
+    // player's climb-out reaches before it lets the drone go forward fast
+    const hits = gateLineHits(game.world, mid, pad.yaw, 70).filter(h => h.name !== pad.name && h.kind !== 'terrain');
     assert.deepEqual(hits, [], `${m.id} ${pad.id} rail: ${JSON.stringify(hits)}`);
+    mid.y = pad.pos.y + 28;
+    const ground = gateLineHits(game.world, mid, pad.yaw, 70).filter(h => h.kind === 'terrain');
+    assert.deepEqual(ground, [], `${m.id} ${pad.id} rail at climb-out height: ${JSON.stringify(ground)}`);
   }
 });
 

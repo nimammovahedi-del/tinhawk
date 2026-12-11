@@ -25,7 +25,7 @@ const T = registerTuning('battery', {
   powerRef: 0.95,          // (V / 4.2)^2 that counts as full rated thrust: a hard punch on a fresh pack sags a little
   powerFloor: 0.6,
   killRecharge: 0.05,      // fraction gained per player kill
-  pitTime: 7,              // s from empty to full on a pad
+  pitTime: 10,             // s from empty to full on a pad (30% to full: 7 s; 4.7 s after a butter landing)
   lowLevel: 0.25,
   criticalLevel: 0.10,
 }, {

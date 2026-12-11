@@ -139,15 +139,16 @@ test('voltage sags on a punch, more on an empty pack; power follows (V/4.2)^2 wi
 });
 const battery_cap = s => s.battery.capacity;
 
-test('pit stop: landed on an active pad recharges to full in about 7 s, faster after a butter landing', () => {
+test('pit stop: an active pad recharges 30% to full in about 7 s (empty to full 10 s), 1.5x faster after a butter landing', () => {
   const s = armedSetup(0); s.p.flight.armed = false;
-  s.p.battery = 0; s.p.state = 'landed'; s.p.onPad = true;
+  s.p.battery = 0.3; s.p.state = 'landed'; s.p.onPad = true;
   run(s.game, 3.5, [s.battery]);
-  assert.ok(Math.abs(s.p.battery - 0.5) < 0.02, `half in 3.5 s (${s.p.battery.toFixed(2)})`);
+  assert.ok(Math.abs(s.p.battery - 0.65) < 0.02, `halfway in 3.5 s (${s.p.battery.toFixed(2)})`);
   assert.ok(s.battery.charging);
-  run(s.game, 4, [s.battery]); assert.equal(s.p.battery, 1);
-  const b = armedSetup(0); b.p.flight.armed = false; b.p.battery = 0; b.p.state = 'landed'; b.p.onPad = true; b.p.pitMult = 1.4;
-  run(b.game, 3.5, [b.battery]); assert.ok(b.p.battery > 0.65);
+  run(s.game, 3.4, [s.battery]); assert.ok(s.p.battery < 1, 'not full before about 7 s');
+  run(s.game, 0.3, [s.battery]); assert.equal(s.p.battery, 1);
+  const b = armedSetup(0); b.p.flight.armed = false; b.p.battery = 0.3; b.p.state = 'landed'; b.p.onPad = true; b.p.pitMult = 1.5;
+  run(b.game, 4.8, [b.battery]); assert.equal(b.p.battery, 1, 'butter: 30% to full in about 4.7 s');
   const off = armedSetup(0); off.p.flight.armed = false; off.p.battery = 0.5; off.p.state = 'landed'; off.p.onPad = false;
   run(off.game, 3, [off.battery]); assert.equal(off.p.battery, 0.5, 'a field landing does not charge');
 });

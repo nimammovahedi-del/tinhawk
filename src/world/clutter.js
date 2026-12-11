@@ -123,7 +123,7 @@ export function createClutter(game, theme, plan, groundTex) {
     return mesh;
   }
   const tuft = tuftGeometry(), peb = pebbleGeometry(); owned.push(tuft, peb);
-  const grass = make(tuft, 13700, 0), pebbles = make(peb, 6400, 1);
+  const grass = make(tuft, 11500, 0), pebbles = make(peb, 4800, 1);
 
   function update(dt, mood, time) {
     const cam = game.camera; if (!cam) return;

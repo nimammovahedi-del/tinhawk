@@ -246,6 +246,23 @@ second airframe lost; stragglers called LAST and sent home; all logged in `missi
 in M3, M5, M8. Heavy armour is gated on the player's own speed. Hunters lose lock on a player low in the
 trench or gorge. The water level is -11 with steep banks; the gorge is a real pass.
 
+**Round 2 (missions fix, balanced with the honest pilots in `tests/pilots.mjs` + `tests/pilot-ai.mjs`).**
+Rules: M1 has a 12-minute limit (clock shown for the last two) and gentle scouts, two alive and six in all.
+M2 needs two of four raids broken (hit or down one drone of each). M3 needs two raiders downed, the
+convoy waits for its escort (within 1 km) and gets one free push, plus one more per drone downed, and the
+delivery window is 8:00. M5: a dark plant at dawn fails, and the restart can be needed twice. M6: stop two
+of four runners, and the courier offsets are `[-16,-14,-12,-10]`. M7: three heavies may leak; a heavy
+reaching its route end escapes for 14 relay hp; teaching heavies take one dive. M8: the carrier has 5 hits,
+pods have 1, and there are six airframes. Every hard limit shows a clock for its last 90 s (`limitWarn`).
+Mission fields: `siteDamage` (scale on attacks on sites), `rateTime(M) -> { label, frac, tip }` (a
+player-driven rating part in place of time), `tips { reason }`, `objectiveText { id }`, `elite: false`,
+`straggle: false`, and per-phase `escalate: false` / `straggle: false`. Medals: bronze 0.5, silver 0.66,
+gold 0.78 of the rating maximum (hidden objectives excluded).
+Result: `missed [{ part, have, need, tip }]`, `nextMedal`, `tip`, `assist`, `assistText`, `skipped`, `adapt`
+(a copy of `mission.adaptLog`). Campaign: `attempts(id)`, `fails(id)`, `offerAssist(id)`; after three
+fails the next mission unlocks; `campaign.assist = true` (or `?assist=1`) plays the next run at 0.75x
+enemy counts and site damage, capped at silver. `record()` ignores skipped runs.
+
 Plus `endless` ("Long Watch"): the existing wave mode, with the new enemy types mixed into later waves.
 
 **Dynamic director**: track pressure (site integrity, kills per minute, airframes lost) and adapt spawn

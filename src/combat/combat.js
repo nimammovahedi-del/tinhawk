@@ -55,6 +55,8 @@ export const COMBAT_TUNING = registerTuning('combat', {
   ramOwnSpeed: 0.5,       // a clean ram also needs the player's own speed >= this x ramMinSpeed
   ramMinClosing: 5,       // ... and a closing speed of at least this (m/s): slower touches are bumps. Low enough that a tail chase at cruise on a slower enemy is a kill
   nudgeHull: 4,           // hull cost of such a slow touch (the enemy loses 1 hp unless that would kill it)
+  bumpBase: 3, bumpPer20: 6,   // bump hull = bumpBase + bumpPer20 x closing / 20, capped at the bump's own value
+  deflectRepeatWindow: 5, deflectRepeatHull: 2,   // armour deflects after the first within this many s cost this
   hitstopHunter: 0.09, shakeHunter: 0.7,
 }, {
   ramMinSpeed: { min: 0, max: 40, step: 0.5 },
@@ -103,6 +105,8 @@ export const COMBAT_TUNING = registerTuning('combat', {
   hunterBumpCooldown: { min: 0, max: 5, step: 0.1 },
   ramOwnSpeed: { min: 0, max: 1, step: 0.05 },
   ramMinClosing: { min: 0, max: 40, step: 0.5 }, nudgeHull: { min: 0, max: 30, step: 1 },
+  bumpBase: { min: 0, max: 20, step: 0.5 }, bumpPer20: { min: 0, max: 30, step: 0.5 },
+  deflectRepeatWindow: { min: 0, max: 15, step: 0.5 }, deflectRepeatHull: { min: 0, max: 20, step: 1 },
   hitstopHunter: { min: 0, max: 0.3, step: 0.005 },
   shakeHunter: { min: 0, max: 1, step: 0.05 },
 });
@@ -232,7 +236,7 @@ export function createCombat(game) {
       if (nudge && !def.armorSpeed && e.hp > 1) E.damage(e, 1, 'bump', { byPlayer: true });
       // it slammed into a (nearly) parked player: both get hurt (armour shrugs it off)
       else if (!nudge && closing >= T.ramMinSpeed && !def.armorSpeed) E.damage(e, 1, 'bump', { byPlayer: true });
-      const hull = nudge ? T.nudgeHull : T.bumpHull;
+      const hull = bumpScale(nudge ? T.nudgeHull : T.bumpHull, closing);
       if (hull > 0 && P.alive) P.damage(hull, 'bump');
     }
   }
@@ -278,12 +282,18 @@ export function createCombat(game) {
     if (tNow < (e.deflectUntil || 0)) return true;     // still bouncing off the same plate: no extra cost
     e.deflectUntil = tNow + (def.deflectCooldown ?? 1);
     stats.deflects++;
+    // repeat deflects within deflectRepeatWindow s cost only deflectRepeatHull (no bleeding to death)
+    const repeat = tNow - (e.lastDeflectAt ?? -1e9) < T.deflectRepeatWindow;
+    e.deflectCount = repeat ? (e.deflectCount || 0) + 1 : 1;
+    e.lastDeflectAt = tNow;
     e.shieldFlash = 1;
     emit('ram:deflect', { enemy: e, speed: measured, need, weak, pos: _hitPos, closing });
     emit('fx:shake', { amount: T.shakeBump * 1.4 });
     emit('fx:hitstop', { duration: T.hitstopRam });
-    const hull = def.deflectHull ?? T.bumpHull;
+    const hull = repeat ? Math.min(T.deflectRepeatHull, def.deflectHull ?? T.bumpHull) : (def.deflectHull ?? T.bumpHull);
     if (hull > 0 && P.alive) P.damage(hull, 'armor');
+    // the second deflect in a row: tell the HUD (flash "BOOST OR HIT REAR")
+    if (e.deflectCount === 2) emit('heavy:hint', { enemy: e, need, have: measured, weak, rearNeed: (def.armorSpeed || 0) * T.armorScale * (def.weakSpot ?? 1) });
     return true;
   }
 
@@ -306,6 +316,7 @@ export function createCombat(game) {
     if (P.state === 'launching') return false;         // launch invulnerability: plain bump
     const tNow = now();
     if (!hunterArmed(e, tNow)) {
+      if (fast) return false;                          // a fast ram outside an armed run: normal ram rules (kill)
       stats.bumps++;
       _dv.copy(_n).multiplyScalar(-(Math.max(closing, 0) * 0.5 + T.bumpKnock));
       applyImpulse(P, _dv);
@@ -313,7 +324,8 @@ export function createCombat(game) {
       e.noHitUntil = tNow + T.hunterBumpCooldown;
       emit('bump', { enemy: e, pos: _hitPos, speed: closing, hunter: true });
       emit('fx:shake', { amount: T.shakeBump });
-      if (T.hunterBump > 0 && P.alive) P.damage(T.hunterBump, 'bump');
+      const hb = bumpScale(T.hunterBump, closing);
+      if (hb > 0 && P.alive) P.damage(hb, 'bump');
       return true;
     }
     const facing = pSpeed > 1 ? P.vel.dot(_n) / pSpeed : 0;
@@ -340,6 +352,11 @@ export function createCombat(game) {
     }
     if (P.alive) P.damage(dmg, 'hunter');
     return true;
+  }
+
+  /** Bump hull cost grows with the closing speed: bumpBase + bumpPer20 x closing / 20, capped at `cap`. */
+  function bumpScale(cap, closing) {
+    return Math.min(cap, T.bumpBase + T.bumpPer20 * Math.max(0, closing) / 20);
   }
 
   /** A hunter's contact hurts only in an announced run: attack state, locked on >= def.lockWarn s ago. */

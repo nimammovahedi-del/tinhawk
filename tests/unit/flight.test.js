@@ -139,11 +139,12 @@ test('a hard pull loads up g and bleeds speed; turns bank right for a right turn
   assert.ok(f.tilt > 60 * DEGR, `frame really banked ${(f.tilt / DEGR).toFixed(0)}`);
   run(f, { forward: 1 }, 3);
   assert.ok(Math.abs(f.roll) < 5 * DEGR, 'levels out');
-  // acro: 80 deg bank, full throttle at about 40 m/s holds about 4.5 g
-  const a = make(deep, 1000, { mode: 'acro', vel: new THREE.Vector3(0, 0, -40) });
+  // acro: 80 deg bank, full throttle at about 40 m/s pulls about 3.5 g (the inflow costs thrust).
+  // (below the ceiling: the old 4.5 g at 1000 m came from the uncapped ceiling push)
+  const a = make(deep, 300, { mode: 'acro', vel: new THREE.Vector3(0, 0, -40) });
   a.up.set(0.985, 0.174, 0); a.bodyQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.up);
   run(a, { throttle: 1 }, 0.5);
-  assert.ok(a.gLoad > 4 && a.gLoad < 5.3, `acro 80 deg bank ${a.gLoad.toFixed(2)} g`);
+  assert.ok(a.gLoad > 3.2 && a.gLoad < 5.3, `acro 80 deg bank ${a.gLoad.toFixed(2)} g`);
 });
 
 test('momentum: steering 90 deg left carves: the nose leads, the path follows', () => {
@@ -451,22 +452,32 @@ test('aim reticle: aimDir / aimLead are exposed, the aim leads the nose by at mo
   assert.ok(a.aimDir.distanceTo(a.forward) < 1e-9 && a.aimLead === 0, 'acro: the aim is the camera');
 });
 
-test('flick: a pilot steering the aim reticle onto a target 90 deg off settles fast (overshoot < 15 deg, settle < 1.2 s)', () => {
-  // the judge's human model: sees the error 0.2 s late, moves the mouse at gain 3/s (max 300 deg/s)
-  for (const fwd of [0, 1]) {
-    const f = make(); run(f, { forward: fwd }, 8, 1 / 120);
-    const tgt = f.yaw - Math.PI / 2, hist = [], nd = 24;
-    let over = 0, settle = null;
-    for (let i = 0; i < 600; i++) {
-      hist.push(f.aimYaw - tgt);
-      const seen = hist.length > nd ? hist[hist.length - 1 - nd] : hist[0];
-      f.step(1 / 120, { forward: fwd, lookYaw: clamp(3 * seen, -300 * DEGR, 300 * DEGR) / 120 }, {});
-      const e = (f.aimYaw - tgt) / DEGR;
-      over = Math.max(over, -e);
-      if (Math.abs(e) < 2) { if (settle === null) settle = (i + 1) / 120; } else settle = null;
+test('flick: the wanted heading keeps the whole mouse move (90 deg instant or over 0.25 s), no overshoot; 30 deg settles < 0.5 s', () => {
+  const ph = f => Math.atan2(-f.vel.x, -f.vel.z);
+  const flick = (fwd, total, spread, nose) => {
+    const f = make(); run(f, { forward: fwd }, 8);
+    const h0 = nose ? f.yaw : ph(f), n = Math.max(1, Math.round(spread * 60)), hist = [];
+    let mx = 0;
+    for (let i = 0; i < 240; i++) {
+      f.step(1 / 60, { forward: fwd, lookYaw: i < n ? -total / n : 0 }, {});
+      let h = (nose ? f.yaw : ph(f)) - h0; h -= 2 * Math.PI * Math.round(h / (2 * Math.PI));
+      hist.push(h); mx = Math.max(mx, h);
+      if (i === 0 && n === 1) assert.ok(f.aimLead <= FLIGHT.maxAimLead + 1e-6 && f.aimPending > total - FLIGHT.maxAimLead - 0.1, 'the reticle is clamped; the rest is pending (chevron)');
     }
-    assert.ok(over < 15 && settle !== null && settle < 1.2, `forward ${fwd}: overshoot ${over.toFixed(1)} deg, settled ${settle} s`);
+    let last = -1; hist.forEach((h, k) => { if (Math.abs(h - total) > 3 * DEGR) last = k; });
+    return { final: hist.at(-1) / DEGR, over: (mx - total) / DEGR, settle: (last + 1) / 60 };
+  };
+  for (const [fwd, spread] of [[1, 0], [1, 0.25], [0, 0], [0, 0.25]]) {
+    const r = flick(fwd, Math.PI / 2, spread, fwd === 0);
+    assert.ok(Math.abs(r.final - 90) <= 6 && r.over <= 8, `fwd ${fwd} spread ${spread}: final ${r.final.toFixed(1)}, overshoot ${r.over.toFixed(1)}`);
   }
+  for (const fwd of [0, 1]) {
+    const r = flick(fwd, 30 * DEGR, 0, true);
+    assert.ok(r.settle < 0.5 && r.over <= 8, `30 deg correction fwd ${fwd}: nose settles in ${r.settle.toFixed(2)} s`);
+  }
+  // the pending excess is bounded (no wind-up): a 400 deg jerk turns at most 1.6 rad past the nose
+  const f = make(); run(f, { forward: 1 }, 2); f.step(1 / 60, { forward: 1, lookYaw: 7 }, {});
+  assert.ok(Math.abs(f.wantYaw - f.yaw) <= FLIGHT.maxAimPending + 1e-6);
 });
 
 test('dive: aiming 30 deg down with W bends the path down in < 1.4 s and reaches 45 m/s within 3 s', () => {

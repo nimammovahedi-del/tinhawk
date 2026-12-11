@@ -553,96 +553,125 @@ function getModel(typeId) {
 }
 
 // ---------------------------------------------------------------- running-light beacons (range readability)
-// Each type carries a distinct running light: colour + blink pattern, drawn as a camera-facing sprite
-// that never shrinks below about BEACON_PX pixels (sized from the camera distance the manager writes
-// to mesh.userData.camDist), so types read apart at 400 m by day and by night. Between SIL_NEAR and
-// SIL_FAR m the whole model is also scaled up toward SIL_MAX (silhouette exaggeration).
+// Each type carries a distinct running light: a saturated colour core, a black outline ring and a soft
+// outer glow (so it reads against a grey overcast sky as well as at night), pulsing per type.
+// Everything here runs from the render path (the body mesh's onBeforeRender, with the real camera
+// and canvas size), so it works while the simulation is paused or slowed by hit-stop, for enemies
+// spawned by any path:
+//   - the beacon core never drops below BEACON_CORE_PX pixels (at 720 p, scaled with the canvas height);
+//   - the model is scaled up with distance: a silhouette ramp 1 -> SIL_MAX between SIL_NEAR and SIL_FAR,
+//     and at least enough that the hull is HULL_MIN_PX wide, capped at SIL_CAP (collision radius unchanged).
 // Telegraphs drive it too: e.strobe (kamikaze wind-up), e.bayOpen (bomber run-in), e.splitOpen
 // (splitter about to burst: the body opens, fast strobe).
-const BEACON_PX = 9, PX_PER_M = 2 * Math.tan(37.5 * Math.PI / 180) / 720;   // world size of 1 px at 1 m (720p, ~75 deg fov)
-const SIL_NEAR = 150, SIL_FAR = 500, SIL_MAX = 1.6;
-/** Pattern per type: colours a / b (b = alternate colour or null), wave(t) 0..1, pair = two wingtip lights. */
+const BEACON_CORE_PX = 6, HULL_MIN_PX = 6, REF_H = 720;
+const SIL_NEAR = 150, SIL_FAR = 500, SIL_MAX = 1.6, SIL_CAP = 2, SCALE_FROM = 80;
+const CORE_HDR = 1.8;   // the frame is tone-mapped in the output pass: push the core so it stays saturated
+/** Pattern per type: a = core colour, b = alternate colour or null, pair = two wingtip beacons. */
 export const BEACONS = {
-  scout:      { a: '#ffffff', b: null, pattern: 'steady' },
-  kamikaze:   { a: '#ff2414', b: null, pattern: 'fast' },
-  bomber:     { a: '#ffae2a', b: null, pattern: 'slow', pair: 1.6 },
-  splitter:   { a: '#39ff5c', b: null, pattern: 'double' },
-  swarmlet:   { a: '#c8ff6a', b: null, pattern: 'steady', size: 0.7 },
-  hunter:     { a: '#ff2414', b: '#ffffff', pattern: 'alt' },
-  courier:    { a: '#3a8cff', b: null, pattern: 'steady' },
-  heavy:      { a: '#ff5a00', b: null, pattern: 'slowpulse', size: 1.2 },
-  jammer:     { a: '#b04dff', b: null, pattern: 'pulse' },
-  carrier:    { a: '#ffffff', b: null, pattern: 'slow', size: 1.6 },
-  carrierPod: { a: '#ffae2a', b: null, pattern: 'steady' },
+  scout:      { a: '#ffe000', b: null, pattern: 'steady' },          // yellow (white had no contrast on haze)
+  kamikaze:   { a: '#ff1a0a', b: null, pattern: 'fast' },
+  bomber:     { a: '#ff9000', b: null, pattern: 'slow', pair: 1.6 },
+  splitter:   { a: '#20ff40', b: null, pattern: 'double' },
+  swarmlet:   { a: '#b8ff20', b: null, pattern: 'steady', size: 0.7 },
+  hunter:     { a: '#ff10d0', b: null, pattern: 'double2' },       // magenta fast double strobe (unique at night)
+  courier:    { a: '#1a6bff', b: null, pattern: 'steady' },
+  heavy:      { a: '#ff4000', b: null, pattern: 'slowpulse', size: 1.2 },
+  jammer:     { a: '#a020ff', b: null, pattern: 'pulse' },
+  carrier:    { a: '#ffffff', b: null, pattern: 'slow', size: 0.4 },
+  carrierPod: { a: '#ff9000', b: null, pattern: 'steady' },
 };
+// brightness 0..1 of the core; the "off" level stays visible (a dark dot in its black ring by day)
 function wave(pattern, t) {
   switch (pattern) {
-    case 'fast': return (t * 4) % 1 < 0.35 ? 1 : 0.08;                      // fast strobe, 4 Hz
-    case 'slow': return (t * 0.8) % 1 < 0.45 ? 1 : 0.1;                     // slow blink
-    case 'double': { const p = (t * 0.8) % 1; return p < 0.09 || (p > 0.18 && p < 0.27) ? 1 : 0.08; }
+    case 'fast': return (t * 4) % 1 < 0.35 ? 1 : 0.3;                       // fast strobe, 4 Hz
+    case 'slow': return (t * 0.8) % 1 < 0.45 ? 1 : 0.35;                    // slow blink
+    case 'double': { const p = (t * 0.8) % 1; return p < 0.09 || (p > 0.18 && p < 0.27) ? 1 : 0.35; }
     case 'alt': return 1;                                                     // colour alternates instead
-    case 'slowpulse': return 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * Math.PI));   // 0.5 Hz
-    case 'pulse': return 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2 * Math.PI));     // 1 Hz
+    case 'double2': { const p = (t * 1.4) % 1; return p < 0.08 || (p > 0.16 && p < 0.24) ? 1 : 0.3; }
+    case 'slowpulse': return 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * Math.PI));   // 0.5 Hz
+    case 'pulse': return 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * 2 * Math.PI));     // 1 Hz
     default: return 1;
   }
 }
-let _beaconTex = null;
-function beaconTexture() {
-  if (_beaconTex) return _beaconTex;
-  const N = 32, data = new Uint8Array(N * N * 4);
+// texture radius (0 centre .. 1 edge): core < coreR, black ring to ringR, soft glow to the edge.
+// Night: sprite = 2x core diameter, at the minimum size (12 px) the ring is 1 px wide, glow 0.67..1.
+// Day: a tighter glow (about 40% less glow relative to the core), ring still about 1 px.
+const TEX = { night: { coreR: 0.5, ringR: 0.67, tex: null }, day: { coreR: 0.6, ringR: 0.8, tex: null } };
+function beaconTexture(kind = 'night') {
+  const K = TEX[kind];
+  if (K.tex) return K.tex;
+  const CORE_R = K.coreR, RING_R = K.ringR;
+  const N = 48, data = new Uint8Array(N * N * 4);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1, r = Math.sqrt(dx * dx + dy * dy);
-    // bright solid core, then a dark rim so it also reads against a bright day sky, then nothing
-    const core = r < 0.5, rim = !core && r < 0.78;
-    const a = core ? 1 : rim ? 0.75 : Math.max(0, 1 - (r - 0.78) / 0.1) * 0.4;
-    const v = core ? 255 : 0;
+    let v = 0, a = 0;
+    if (r < CORE_R) { v = 255; a = 1; }
+    else if (r < RING_R) { v = 0; a = 1; }
+    else if (r < 1) { v = 255; a = 0.4 * (1 - (r - RING_R) / (1 - RING_R)) ** 2; }
     const i = (y * N + x) * 4;
     data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = Math.round(a * 255);
   }
-  _beaconTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
-  _beaconTex.magFilter = THREE.LinearFilter; _beaconTex.minFilter = THREE.LinearFilter;
-  _beaconTex.needsUpdate = true;
-  return _beaconTex;
+  const tx = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  tx.magFilter = THREE.LinearFilter; tx.minFilter = THREE.LinearFilter;
+  tx.needsUpdate = true;
+  K.tex = tx;
+  return tx;
 }
-const _ca = new THREE.Color(), _cb = new THREE.Color(), _red = new THREE.Color('#ff1a0a'), _amber = new THREE.Color('#ffb030'), _green = new THREE.Color('#39ff5c');
-/** Adds beacon sprites to group g and returns a tick(dt, e) that animates them and the distance scale. */
+const _red = new THREE.Color('#ff1a0a'), _amber = new THREE.Color('#ff9000'), _green = new THREE.Color('#20ff40');
+/** Adds beacon sprites to group g and hooks the render-time update on the body mesh. Returns tick(dt, e). */
 function addBeacons(g, typeId, model, body) {
   const B = BEACONS[typeId];
   if (!B) return null;
   const top = model.radius * 0.55, base = (B.size ?? 1) * Math.max(0.5, model.radius * 0.35);
+  const hullW = model.radius * 1.2;   // conservative visible width (the bounding radius includes rotors / fins)
   const sprites = [];
   const offs = B.pair ? [-B.pair * model.radius * 0.45, B.pair * model.radius * 0.45] : [0];
   for (const ox of offs) {
-    const mat = new THREE.SpriteMaterial({ map: beaconTexture(), color: B.a, transparent: true, depthWrite: false, toneMapped: false, fog: false });
+    const mat = new THREE.SpriteMaterial({ map: beaconTexture(), color: B.a, transparent: true, depthWrite: false, depthTest: true, toneMapped: false, fog: false });
     const sp = new THREE.Sprite(mat);
     sp.position.set(ox, top, 0); sp.name = 'beacon'; sp.renderOrder = 3;
     g.add(sp); sprites.push(sp);
   }
   const ca = new THREE.Color(B.a), cb = B.b ? new THREE.Color(B.b) : null;
   const phase = Math.random();
-  return (dt, e) => {
-    const t = U.uTime.value + phase;
-    const d = g.userData.camDist ?? 0;
-    // silhouette exaggeration with distance
-    const k = d > SIL_NEAR ? 1 + (SIL_MAX - 1) * Math.min(1, (d - SIL_NEAR) / (SIL_FAR - SIL_NEAR)) : 1;
-    g.scale.setScalar(k);
-    let lv = wave(B.pattern, t);
-    let col = ca, size = base;
+  let lastE = null;
+  // render path: the opaque body draws before the transparent sprites, so scaling the group here and
+  // refreshing its matrices still applies to this frame's draw of the body, lights, rotors and beacons
+  body.onBeforeRender = (renderer, scene, camera) => {
+    if (!camera.isPerspectiveCamera) return;
+    const H = renderer.domElement?.height || REF_H, res = H / REF_H;
+    const d = camera.position.distanceTo(g.position);
+    const pxPerM = H / (2 * Math.max(d, 1) * Math.tan(camera.fov * Math.PI / 360));
+    // silhouette: ramp 1 -> SIL_MAX over 150..500 m, and at least HULL_MIN_PX of hull from SCALE_FROM m on
+    let k = d > SIL_NEAR ? 1 + (SIL_MAX - 1) * Math.min(1, (d - SIL_NEAR) / (SIL_FAR - SIL_NEAR)) : 1;
+    if (d > SCALE_FROM) k = Math.max(k, Math.min(SIL_CAP, (HULL_MIN_PX * res) / (hullW * pxPerM)));
+    if (g.scale.x !== k) { g.scale.setScalar(k); g.updateMatrixWorld(true); }
+    g.userData.camDist = d; g.userData.pxPerM = pxPerM;
+    // beacon colour and pattern
+    const t = U.uTime.value + phase, e = lastE;
+    let lv = wave(B.pattern, t), col = ca, size = base;
     if (cb && (t * 1.5) % 1 < 0.5) col = cb;
     if (e) {
-      if (e.strobe) { col = _red; lv = (t * 8) % 1 < 0.5 ? 1 : 0.1; size *= 1.6; }
-      else if (e.splitOpen > 0) { col = _green; lv = (t * 10) % 1 < 0.5 ? 1 : 0.15; size *= 1 + e.splitOpen; }
+      if (e.strobe) { col = _red; lv = (t * 8) % 1 < 0.5 ? 1 : 0.3; size *= 1.6; }
+      else if (e.splitOpen > 0) { col = _green; lv = (t * 10) % 1 < 0.5 ? 1 : 0.3; size *= 1 + e.splitOpen; }
       else if (e.bayOpen) { col = _amber; lv = 1; size *= 1.3; }
-      body.scale.set(1 + 0.25 * (e.splitOpen || 0), 1 - 0.1 * (e.splitOpen || 0), 1 + 0.25 * (e.splitOpen || 0));
     }
-    // never smaller than BEACON_PX on screen (world size grows with distance; undo the group scale)
-    const world = Math.max(size, d * PX_PER_M * BEACON_PX) / k;
+    // sprite = 2 x core; core never below BEACON_CORE_PX (scaled with resolution); undo the group scale
+    const core = Math.max(size, (BEACON_CORE_PX * res) / pxPerM);
+    const K = U.uDay.value > 0.5 ? TEX.day : TEX.night, map = K.tex || beaconTexture(K === TEX.day ? 'day' : 'night');
+    const world = core / K.coreR / k;
     for (let i = 0; i < sprites.length; i++) {
       const sp = sprites[i];
+      if (sp.material.map !== map) sp.material.map = map;
       sp.scale.set(world, world, 1);
-      sp.material.color.copy(col);
-      sp.material.opacity = lv;
+      sp.position.y = top + world * 0.4;   // sit above the hull, do not cover it
+      sp.material.color.copy(col).multiplyScalar(CORE_HDR * lv);
+      sp.material.opacity = 1;
     }
+  };
+  return (dt, e) => {
+    lastE = e || null;
+    if (e) body.scale.set(1 + 0.25 * (e.splitOpen || 0), 1 - 0.1 * (e.splitOpen || 0), 1 + 0.25 * (e.splitOpen || 0));
   };
 }
 

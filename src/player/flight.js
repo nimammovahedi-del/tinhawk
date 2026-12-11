@@ -130,7 +130,7 @@ export const FLIGHT = registerTuning('flight', {
   maxYawRate: 3.8,        // rad/s nose / frame yaw rate limit (about 218 deg/s)
   maxPitchRate: 6,        // rad/s nose pitch rate limit
   maxPitchDeg: 80,
-  maxAimLead: 0.35,       // rad, how far the aim may run ahead of a lagging nose (shown as the aim reticle)
+  maxAimLead: 0.35, maxAimPending: 1.6,       // rad, how far the aim may run ahead of a lagging nose (shown as the aim reticle)
   authorityCurve: 1.6,    // steering speed scales with authority^curve
   minAuthority: 0.06,
   authorityGrip: 0.55,    // at authority 0 the grip is this fraction as strong
@@ -154,6 +154,7 @@ export const FLIGHT = registerTuning('flight', {
   restSpeed: 1.2,         // m/s below which a contact settles into resting on the ground
   ceilingBand: 30,
   ceilingPush: 3,
+  ceilingMaxG: 2,         // g, the ceiling push never exceeds this
   throttleResponse: 8,
 }, {
   cruiseSpeed: { min: 10, max: 80, step: 1 }, boostSpeed: { min: 20, max: 120, step: 1 }, reverseSpeed: { min: 0, max: 30, step: 0.5 },
@@ -173,14 +174,14 @@ export const FLIGHT = registerTuning('flight', {
   tiltResponse: { min: 1, max: 60, step: 0.5 }, maxTiltRate: { min: 1, max: 40, step: 0.5 }, turnBleed: { min: 0, max: 12, step: 0.25 }, landSink: { min: 0.3, max: 10, step: 0.1 },
   landDecel: { min: 0.2, max: 8, step: 0.1 }, takeoffClimb: { min: 0, max: 15, step: 0.5 },
   steerResponse: { min: 1, max: 60, step: 0.5 }, stickYawRate: { min: 0.2, max: 8, step: 0.1 }, stickPitchRate: { min: 0.2, max: 8, step: 0.1 },
-  maxYawRate: { min: 1, max: 40, step: 0.1 }, maxPitchRate: { min: 1, max: 40, step: 0.1 }, maxPitchDeg: { min: 30, max: 89, step: 1 }, maxAimLead: { min: 0.1, max: 3, step: 0.05 },
+  maxYawRate: { min: 1, max: 40, step: 0.1 }, maxPitchRate: { min: 1, max: 40, step: 0.1 }, maxPitchDeg: { min: 30, max: 89, step: 1 }, maxAimLead: { min: 0.1, max: 3, step: 0.05 }, maxAimPending: { min: 0.2, max: 3.2, step: 0.05 },
   authorityCurve: { min: 0.5, max: 4, step: 0.1 }, minAuthority: { min: 0, max: 0.5, step: 0.01 }, authorityGrip: { min: 0, max: 1, step: 0.05 },
   boostDrainTime: { min: 0.5, max: 20, step: 0.1 }, boostRefillTime: { min: 0.5, max: 30, step: 0.1 }, boostRefillDelay: { min: 0, max: 5, step: 0.05 },
   viewRollGain: { min: 0, max: 1, step: 0.01 }, maxBankDeg: { min: 0, max: 85, step: 1 }, bankResponse: { min: 0.5, max: 30, step: 0.5 },
   viewPitchGain: { min: 0, max: 1.5, step: 0.01 }, leanSettle: { min: 0.1, max: 5, step: 0.05 }, maxLeanDeg: { min: 0, max: 40, step: 0.5 }, leanResponse: { min: 0.5, max: 30, step: 0.5 },
   clearance: { min: 0.05, max: 3, step: 0.05 }, bounce: { min: 0, max: 1, step: 0.05 }, bounceMinSpeed: { min: 0, max: 30, step: 0.5 },
   groundFriction: { min: 0, max: 10, step: 0.1 }, restSpeed: { min: 0.1, max: 5, step: 0.1 },
-  ceilingBand: { min: 1, max: 200, step: 1 }, ceilingPush: { min: 0, max: 20, step: 0.1 }, throttleResponse: { min: 0.5, max: 30, step: 0.5 },
+  ceilingBand: { min: 1, max: 200, step: 1 }, ceilingPush: { min: 0, max: 20, step: 0.1 }, ceilingMaxG: { min: 0.2, max: 10, step: 0.1 }, throttleResponse: { min: 0.5, max: 30, step: 0.5 },
 });
 
 export const ACRO = registerTuning('acro', {
@@ -192,7 +193,9 @@ export const ACRO = registerTuning('acro', {
   rateResponse: 25,       // 1/s, how fast the frame reaches the commanded rate
   camTiltDeg: 25,         // FPV camera uptilt on the frame (game.settings.uptilt overrides)
   mouseGain: 1,           // mouse movement rotates the frame directly (radians per radian of look)
+  substepHz: 240,         // acro / rigid: the step is split into sub-steps of at most 1/substepHz s (frame-rate independence)
 }, {
+  substepHz: { min: 60, max: 960, step: 10 },
   rollRate: { min: 1, max: 25, step: 0.1 }, pitchRate: { min: 1, max: 25, step: 0.1 }, yawRate: { min: 0.5, max: 15, step: 0.1 },
   centerRate: { min: 0.5, max: 15, step: 0.1 }, yawCenterRate: { min: 0.5, max: 15, step: 0.1 },
   rateResponse: { min: 2, max: 80, step: 1 }, camTiltDeg: { min: 0, max: 60, step: 0.5 }, mouseGain: { min: 0, max: 3, step: 0.05 },
@@ -232,6 +235,8 @@ function rotateToward(u, target, maxStep) {
 export function createFlight({ heightAt } = {}) {
   const groundAt = heightAt || (() => 0);
   const hit = { speed: 0, normal: new THREE.Vector3(0, 1, 0) }; // reused groundHit object
+  const _cs = {};                                                // reused sub-step control object
+  const _hitN = new THREE.Vector3();
   let refillWait = 0, holdY = 0, spool = 0, onPlatform = false, tiltSlow = 0, washT = 0;
   let rigPitch = 0, rigRoll = 0, kbThrottle = -1, holdClimb = 0, floorRise = false;
   // climb-out after a pad launch (angle mode): hold a safe height until the pilot takes over
@@ -266,7 +271,9 @@ export function createFlight({ heightAt } = {}) {
     up: new THREE.Vector3(0, 1, 0),         // thrust axis
     forward: new THREE.Vector3(0, 0, -1),
     yaw: 0, pitch: 0, roll: 0, lean: 0,
-    aimYaw: 0, aimPitch: 0,
+    aimYaw: 0, aimPitch: 0,                 // the aim reticle: the pilot's wanted heading, clamped to maxAimLead around the nose
+    wantYaw: 0, wantPitch: 0,               // the pilot's full wanted heading (unclamped; excess bounded at maxAimPending)
+    aimPending: 0,                          // rad of wanted turn beyond the reticle (HUD chevron when > 0)
     yawRate: 0,
     rates: new THREE.Vector3(),             // acro body rates (x pitch, y yaw, z roll) rad/s
     accel: new THREE.Vector3(),             // non-gravity acceleration last step (thrust + aero + assist)
@@ -301,8 +308,8 @@ export function createFlight({ heightAt } = {}) {
     reset({ pos, yaw = 0, vel, pitch = 0, grounded = false } = {}) {
       if (pos) f.pos.copy(pos);
       if (vel) f.vel.copy(vel); else f.vel.set(0, 0, 0);
-      f.yaw = f.aimYaw = yaw;
-      f.pitch = f.aimPitch = pitch;
+      f.yaw = f.aimYaw = f.wantYaw = yaw;
+      f.pitch = f.aimPitch = f.wantPitch = pitch; f.aimPending = 0;
       f.roll = f.lean = f.yawRate = 0;
       f.rates.set(0, 0, 0);
       f.accel.set(0, 0, 0); f.aero.set(0, 0, 0);
@@ -342,6 +349,26 @@ export function createFlight({ heightAt } = {}) {
 
     step(dt, c = {}, env = {}) {
       if (!(dt > 0)) return;
+      const style = f.mode === 'acro' || f.rigid ? 1 : 0;
+      const n = style ? Math.min(32, Math.ceil(dt * Math.max(60, ACRO.substepHz) - 1e-6)) : 1;
+      if (n <= 1) { stepCore(dt, c || {}, env || {}); return; }
+      // acro / rigid: integrate the rate controller and the frame in short sub-steps so the attitude
+      // (and so the thrust direction) does not depend on the frame rate. Mouse deltas are split evenly.
+      c = c || {}; env = env || {};
+      for (const k in _cs) _cs[k] = undefined;
+      for (const k in c) _cs[k] = c[k];
+      _cs.lookYaw = num(c.lookYaw) / n; _cs.lookPitch = num(c.lookPitch) / n;
+      let hitSpeed = -1; const h = dt / n;
+      for (let i = 0; i < n; i++) {
+        stepCore(h, _cs, env);
+        if (f.groundHit) { if (f.groundHit.speed > hitSpeed) { hitSpeed = f.groundHit.speed; _hitN.copy(f.groundHit.normal); } }
+      }
+      if (hitSpeed >= 0) { hit.speed = hitSpeed; hit.normal.copy(_hitN); f.groundHit = hit; }
+    },
+  };
+
+  function stepCore(dt, c, env) {
+    {
       const T = FLIGHT, P = PHYS, g = P.gravity;
       f.groundHit = null;
       const style = f.mode === 'acro' ? 2 : f.rigid ? 1 : 0;
@@ -451,7 +478,7 @@ export function createFlight({ heightAt } = {}) {
       const ceil = LAYOUT.ceiling;
       if (f.pos.y > ceil) {
         const over = f.pos.y - ceil;
-        f.vel.y -= over * T.ceilingPush * dt;
+        f.vel.y -= Math.min(over * T.ceilingPush, T.ceilingMaxG * g) * dt;   // a firm push, capped (no slingshot)
         if (f.vel.y > 0) f.vel.y *= Math.exp(-dt * over * 0.2);
         if (f.pos.y > ceil + T.ceilingBand) { f.pos.y = ceil + T.ceilingBand; if (f.vel.y > 0) f.vel.y = 0; }
       }
@@ -478,14 +505,14 @@ export function createFlight({ heightAt } = {}) {
       }
 
       finish(dt, f.thrustAccel);
-    },
-  };
+    }
+  }
 
   function onStyleChange() {
     f.rates.set(0, 0, 0);
     if (f.mode === 'angle' && !f.rigid) {
-      f.aimYaw = f.yaw; f.aimPitch = clamp(f.pitch, -FLIGHT.maxPitchDeg * DEG, FLIGHT.maxPitchDeg * DEG);
-      f.pitch = f.aimPitch; holdY = f.pos.y;
+      f.aimYaw = f.wantYaw = f.yaw; f.aimPitch = f.wantPitch = clamp(f.pitch, -FLIGHT.maxPitchDeg * DEG, FLIGHT.maxPitchDeg * DEG);
+      f.pitch = f.aimPitch; f.aimPending = 0; holdY = f.pos.y;
     } else {
       // rigid camera: start the rigid / rate controller from the frame as it is
       rigPitch = 0; rigRoll = 0;
@@ -497,11 +524,17 @@ export function createFlight({ heightAt } = {}) {
   function angleController(dt, c, env, T, g, authK, tAvail, tIdle, agl) {
     const maxPitch = T.maxPitchDeg * DEG;
     // aim: mouse = absolute angle change, stick = rate
-    f.aimYaw -= num(c.lookYaw) + num(c.yawRate) * T.stickYawRate * dt;
-    f.aimPitch += num(c.lookPitch) + num(c.pitchRate) * T.stickPitchRate * dt;
-    f.aimPitch = clamp(f.aimPitch, -maxPitch, maxPitch);
-    f.aimYaw = clamp(f.aimYaw, f.yaw - T.maxAimLead, f.yaw + T.maxAimLead);
-    f.aimPitch = clamp(f.aimPitch, f.pitch - T.maxAimLead, f.pitch + T.maxAimLead);
+    // the pilot's wanted heading keeps every bit of input (a fast flick is not thrown away); only the
+    // excess beyond the nose is bounded (maxAimPending) so it cannot wind up forever
+    const pend = T.maxAimPending;
+    f.wantYaw -= num(c.lookYaw) + num(c.yawRate) * T.stickYawRate * dt;
+    f.wantPitch += num(c.lookPitch) + num(c.pitchRate) * T.stickPitchRate * dt;
+    f.wantPitch = clamp(f.wantPitch, -maxPitch, maxPitch);
+    f.wantYaw = clamp(f.wantYaw, f.yaw - pend, f.yaw + pend);
+    f.wantPitch = clamp(f.wantPitch, f.pitch - pend, f.pitch + pend);
+    // the reticle (and what the nose chases) is the wanted heading clamped to maxAimLead around the nose
+    f.aimYaw = clamp(f.wantYaw, f.yaw - T.maxAimLead, f.yaw + T.maxAimLead);
+    f.aimPitch = clamp(f.wantPitch, f.pitch - T.maxAimLead, f.pitch + T.maxAimLead);
     // the nose (and the frame's heading) follows the aim, rate limited
     const prevYaw = f.yaw;
     const ks = kRate(dt, T.steerResponse * authK), ry = T.maxYawRate * dt, rp = T.maxPitchRate * dt;
@@ -519,7 +552,8 @@ export function createFlight({ heightAt } = {}) {
         // (the aim keeps the pilot's wanted heading, up to maxAimLead ahead of the nose)
       }
     }
-    if (f.yaw > Math.PI) { f.yaw -= TAU; f.aimYaw -= TAU; } else if (f.yaw < -Math.PI) { f.yaw += TAU; f.aimYaw += TAU; }
+    if (f.yaw > Math.PI) { f.yaw -= TAU; f.aimYaw -= TAU; f.wantYaw -= TAU; } else if (f.yaw < -Math.PI) { f.yaw += TAU; f.aimYaw += TAU; f.wantYaw += TAU; }
+    f.aimPending = Math.hypot(f.wantYaw - f.aimYaw, f.wantPitch - f.aimPitch);
     let dy = f.yaw - prevYaw; if (dy > Math.PI) dy -= TAU; else if (dy < -Math.PI) dy += TAU;
     f.yawRate += (dy / dt - f.yawRate) * kRate(dt, 20);
 
@@ -821,7 +855,7 @@ export function createFlight({ heightAt } = {}) {
       _euler.setFromQuaternion(f.quat, 'YXZ');
       const prevYaw = f.yaw;
       f.pitch = _euler.x; f.yaw = _euler.y; f.roll = _euler.z; f.lean = 0;
-      f.aimYaw = f.yaw; f.aimPitch = clamp(f.pitch, -T.maxPitchDeg * DEG, T.maxPitchDeg * DEG);
+      f.aimYaw = f.wantYaw = f.yaw; f.aimPitch = f.wantPitch = clamp(f.pitch, -T.maxPitchDeg * DEG, T.maxPitchDeg * DEG); f.aimPending = 0;
       f.forward.set(0, 0, -1).applyQuaternion(f.quat);
       if (dt > 0) { let dy = f.yaw - prevYaw; if (dy > Math.PI) dy -= TAU; else if (dy < -Math.PI) dy += TAU; f.yawRate += (dy / dt - f.yawRate) * kRate(dt, 20); }
       return;

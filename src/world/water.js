@@ -98,15 +98,16 @@ void main() {
   bank *= 0.75 + 0.25 * vn(vec2(dot(p, vec2(-toShore.y, toShore.x)) * 0.12, 0.0));   // ragged treeline
   sky = mix(sky, uBank, clamp(bank, 0.0, 0.92));
   vec3 body = mix(uShallow, uDeep, smoothstep(0.0, 14.0, shore));
-  vec3 col = mix(body, sky, clamp(fres * 0.55 + 0.06 + glass * 0.25, 0.0, 1.0));
+  float nk = 1.0 - 0.8 * uNight;                             // at night the water stays darker than the sky
+  vec3 col = mix(body, sky * nk, clamp((fres * 0.55 + 0.06 + glass * 0.25) * nk, 0.0, 1.0));
   // sun (by day) or moon (at night) glitter: a broad streak plus sparkles on the fine ripples
   vec3 L = normalize(mix(uSunDir, uMoonDir, uNight));
   float rl = max(dot(R, L), 0.0);
-  float glit = (pow(rl, 260.0) * 2.0 * (0.4 + 1.2 * fine) + pow(rl, 18.0) * 0.14) * mix(1.0, 0.22, uNight);
+  float glit = (pow(rl, 260.0) * 2.0 * (0.4 + 1.2 * fine) + pow(rl, 18.0) * 0.14) * mix(1.0, 0.22, uNight) * nk * (1.0 - uRain * uNight * 0.9);
   vec3 lc = mix(uSun * (1.0 - uNight * 0.85), vec3(0.55, 0.62, 0.8) * 0.7, uNight);
   col += lc * glit * uGlint * (1.0 - bank * 0.8);
   // at night the surface keeps a faint sky sheen so the pilot can see where it is
-  col += vec3(0.05, 0.065, 0.09) * uNight * (0.3 + fres * 1.6) * (1.0 - bank * 0.7);
+  col += vec3(0.018, 0.024, 0.034) * uNight * (0.3 + fres * 1.6) * (1.0 - bank * 0.7);
   // lamps: orange glints and streaks from the nearest lights on the bank
   for (int k = 0; k < 4; k++) {
     vec4 lp = uLamp[k]; if (lp.w <= 0.0) continue;
@@ -364,10 +365,10 @@ export function createWater(game, theme, plan) {
     uniforms.uSun.value.copy(mood.sun).multiplyScalar(mood.sunDisc ?? 1);
     uniforms.uSunDir.value.copy(mood.sunDir);
     night0.copy(mood.fog).multiplyScalar(0.12);
-    uniforms.uDeep.value.copy(deepBase).lerp(night0, nt * 0.7);
-    uniforms.uShallow.value.copy(shallowBase).lerp(night0, nt * 0.6);
+    uniforms.uDeep.value.copy(deepBase).lerp(night0, nt * 0.7).multiplyScalar(1 - nt * 0.5);
+    uniforms.uShallow.value.copy(shallowBase).lerp(night0, nt * 0.6).multiplyScalar(1 - nt * 0.5);
     uniforms.uFlash.value = game.world?.sky?.flashLevel || 0;
-    uniforms.uFoam.value.copy(foamBase).lerp(night0, nt * 0.8);
+    uniforms.uFoam.value.copy(foamBase).lerp(night0, nt * 0.8).multiplyScalar(1 - nt * 0.5);
   }
   function dispose() { power.dispose(); group.traverse(o => o.geometry?.dispose()); material.dispose(); weirMesh?.material.dispose(); skirtMat.dispose(); group.removeFromParent(); }
   return { group, update, dispose, material, uniforms };

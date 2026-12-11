@@ -778,14 +778,16 @@ test('bomber climbs away from a player chasing it from below', () => {
   assert.ok(b.pos.y > y0 + 8, `climbed ${(b.pos.y - y0).toFixed(1)} m`);
 });
 
-test('kamikaze: jinks once when the player closes in before it commits', () => {
-  const sim = makeFlySim(8), { E, P, game, fly } = sim;
-  const k = E.spawn('kamikaze', new THREE.Vector3(-900, surfaceAt(-900, 0) + 120, 0));
-  P.pos.copy(k.pos).add(new THREE.Vector3(150, 0, 0)); P.vel.set(-40, 0, 0);
-  fly(6, () => { P.vel.subVectors(k.pos, P.pos).setLength(40); }, () => !k.alive);
-  const ev = events(game, 'enemy:evade').filter(x => x.enemy === k);
-  assert.equal(ev.length, 1, 'exactly one jink');
-  assert.equal(k.jinked, true);
+test('kamikaze: jinks once at low skill, twice at skill >= 0.5, when the player closes in before it commits', () => {
+  for (const [skill, want] of [[0.3, 1], [0.8, 2]]) {
+    const sim = makeFlySim(8), { E, P, game, fly } = sim;
+    const k = E.spawn('kamikaze', new THREE.Vector3(-900, surfaceAt(-900, 0) + 120, 0), { skill });
+    P.pos.copy(k.pos).add(new THREE.Vector3(150, 0, 0)); P.vel.set(-40, 0, 0);
+    fly(8, () => { P.vel.subVectors(k.pos, P.pos).setLength(40); }, () => !k.alive);
+    const ev = events(game, 'enemy:evade').filter(x => x.enemy === k);
+    assert.equal(ev.length, want, `skill ${skill}: ${ev.length} jinks`);
+    assert.equal(k.jinked, true);
+  }
 });
 
 test('heavy: braces, turning its armoured nose toward a closing player', () => {
@@ -915,4 +917,20 @@ test('heavy: braces only inside 120 m and swings slowly (<= 25 deg/s)', () => {
   }, () => h.pos.distanceTo(P.pos) < 20);
   assert.equal(bracedFar, false);
   assert.ok(maxRate < 30 * Math.PI / 180, `turn rate ${(maxRate * 180 / Math.PI).toFixed(1)} deg/s`);
+});
+
+test('hunter: an armed run emits enemy:telegraph hunter-run and keeps e.attackEta (s to impact) until it ends', () => {
+  const R = playerRef();
+  const sim = hunterSim(5), { h, game } = sim;
+  let armedEta = [], after = null;
+  sim.fly(40, () => {
+    sim.P.vel.set(0, 0, -R.cruise);
+    if (h.state === 'attack' && h.attackEta > 0) armedEta.push(h.attackEta);
+    if (armedEta.length && h.state !== 'attack' && after === null) after = h.attackEta;
+  }, () => after !== null || !h.alive);
+  const tel = events(game, 'enemy:telegraph').filter(p => p.type === 'hunter-run');
+  assert.ok(tel.length >= 1, 'telegraph');
+  assert.ok(armedEta.length > 10, 'eta while armed');
+  assert.ok(armedEta[armedEta.length - 1] < armedEta[0], 'counts down');
+  if (after !== null) assert.equal(after, -1);
 });

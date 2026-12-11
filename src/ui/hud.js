@@ -139,7 +139,13 @@ export function createHud(game) {
   // site attack edges: the UNDER ATTACK warning shows for 2.5 s after a site comes under attack
   const atkPrev = Object.create(null), atkAt = Object.create(null);
   let tabHeld = false;
-  const onKey = e => { if (e.code === 'Tab' && game.state === 'playing') { tabHeld = e.type === 'keydown'; e.preventDefault(); } };
+  const onKey = e => {
+    if (e.code === 'Tab' && game.state === 'playing') { tabHeld = e.type === 'keydown'; e.preventDefault(); }
+    // N: mute / unmute (KeyN is not bound in input.js)
+    if (e.code === 'KeyN' && e.type === 'keydown' && !e.repeat && game.state === 'playing' && game.audio && game.audio.toggleMute) {
+      const m = game.audio.toggleMute(); toast(m ? 'SOUND MUTED (N)' : 'SOUND ON', 'info');
+    }
+  };
   window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
   window.addEventListener('blur', () => { tabHeld = false; });
   let rechargeT = -99, landT = -99, landQ = 1, armedT = -99, modeT = -99;
@@ -247,10 +253,18 @@ export function createHud(game) {
   const TELE = 12, teleE = new Array(TELE).fill(null), teleT = new Float32Array(TELE), teleW = ['', '', '', '', '', '', '', '', '', '', '', ''];
   const TELE_WORD = { dive: 'DIVING', bombrun: 'BOMB RUN', split: 'SPLITTING' };
   on('enemy:telegraph', e => {
+    if (e && e.type === 'hunter-run') return; // the break cue (attackEta) covers it
+    if (e && e.type === 'hunter-raid') { const t = e.target, nm = t && (t.name || (typeof t === 'string' ? siteLong(t) : t.id && siteLong(t.id))); raidStr = 'HUNTER BREAKING OFF FOR ' + upper(nm || 'A SITE'); raidT = Math.max(2.5, Math.min(6, +e.time || 3)); return; }
     const en = e && (e.enemy || (e.id != null && game.enemies && game.enemies.list && game.enemies.list.find(x => x && x.id === e.id)));
     if (!en) return;
     let k = teleE.indexOf(en); if (k < 0) { k = 0; for (let j = 1; j < TELE; j++) if (teleT[j] < teleT[k]) k = j; }
     teleE[k] = en; teleT[k] = Math.max(0.6, Math.min(6, +e.time || 1.2)); teleW[k] = TELE_WORD[e.type] || 'WARNING';
+  });
+  let raidStr = '', raidT = 0, heavyStr = '', heavyT = 0;
+  on('heavy:hint', e => {
+    if (!e) return;
+    heavyStr = 'ARMOUR: NEED ' + Math.round(+e.need || 0) + ' M/S, YOU HAD ' + Math.round(+e.have || 0) + '. BOOST, DIVE OR HIT THE REAR';
+    heavyT = 3;
   });
   function teleOf(e) { for (let k = 0; k < TELE; k++) if (teleE[k] === e && teleT[k] > 0) return k; return -1; }
   function teleDraw(e, x, y, s, osd) {
@@ -260,7 +274,7 @@ export function createHud(game) {
     tx(teleW[k], x, y - s * 1.25 - (hunting(e) || (game.combat && game.combat.lock === e) ? 30 : 12) * u, c, 'center', Math.max(12, Math.round(fs * 0.78))); // above: the ram cue sits below
   }
   // nearing the map edge: TURN BACK with the distance while the event keeps firing
-  let bndD = 0, bndT = 0;
+  let bndD = 0, bndT = 0, fwdOnlyT = 0;
   on('player:boundary', e => { bndD = Math.max(0, +(e && e.distance) || 0); bndT = 0.8; });
   const bndStr = n => n + 'M TO THE EDGE';
   on('ram:deflect', e => {
@@ -478,6 +492,12 @@ export function createHud(game) {
   function update(dt) {
     teleTick(dt || 0);
     if (bndT > 0) bndT -= dt || 0;
+    if (raidT > 0) raidT -= dt || 0;
+    if (heavyT > 0) heavyT -= dt || 0;
+    // launch help: armed on the pad, only forward held (no climb) for 1.5 s
+    const pl0 = game.player, c0 = game.input && game.input.controls, fl0 = pl0 && pl0.flight;
+    if (pl0 && fl0 && fl0.armed && (pl0.state === 'ready' || pl0.state === 'landed') && c0 && (c0.forward || 0) > 0.3 && !((c0.vertical || 0) > 0.1) && !rateLayout(fl0)) fwdOnlyT += dt || 0;
+    else fwdOnlyT = 0;
     if (!(dt > 0)) dt = 0;
     clock += dt;
     redFlash = Math.max(0, redFlash - dt * 2.2);
@@ -587,7 +607,7 @@ export function createHud(game) {
       if (piloting) drawFlightPath();
     }
     if (live) { drawReticle(); aimPoint(game.player); }
-    captureHint();
+    captureHint(); centreCaptions(); breakCue();
     if (showGame) drawScoreBlock(sys);
     objBottom = showObj ? drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u) : 112 * u;
     drawTopCentre(sys);
@@ -1036,6 +1056,17 @@ export function createHud(game) {
     armr.ok = !def.armorSpeed || armr.have >= armr.need;
     return armr;
   }
+  /** Need-versus-have bar for the locked armoured target: fill = your counted speed, tick = need, green when ok. */
+  const ARM_OK = '#46d65a';
+  function armourBar(x, y) {
+    const w = 110 * u, h = 7 * u, top = Math.max(armr.weakNeed, armr.front) * 1.35 || 1;
+    const f = clamp01(armr.have / top), t = clamp01(armr.need / top), c = armr.ok ? ARM_OK : (H.osd ? OSD_HOT : H.warn);
+    plain();
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - w / 2 - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = c; ctx.fillRect(x - w / 2, y, w * f, h);
+    ctx.fillStyle = H.osd ? H.col : '#fff'; ctx.fillRect(x - w / 2 + w * t - 1.5, y - 4 * u, 3, h + 8 * u);
+    ctx.beginPath(); ctx.rect(x - w / 2, y, w, h); stk(H.osd ? H.col : '#fff', 1);
+  }
   let armKey = -1, armStrO = '', armStrL = '';
   function armourStr(osd) {
     const f = kmh(armr.front), w = kmh(armr.weakNeed), k = f * 10000 + w;
@@ -1189,6 +1220,7 @@ export function createHud(game) {
       // a ram needs either our own speed or the closing speed above the threshold (armour: armourInfo())
       const slow = ramSlow(e, closing, own), armor = !!(e.def && e.def.armorSpeed);
       text('CLOSING ' + Math.max(0, kmh(closing)) + ' km/h', lx, ly + small * 1.25, slow ? H.warn : H.good, 'left', Math.round(small * 0.95));
+      if (armor) armourBar(x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0) + fs * 1.0);
       text(armor ? (slow ? armourStr(false) : 'RAM! ' + armourStr(false)) : slow ? 'TOO SLOW' : 'RAM!', x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0), slow ? H.warn : H.accent, 'center', Math.round(fs * 1.1));
     }
     // hp pips
@@ -1720,7 +1752,7 @@ export function createHud(game) {
     ctx.fillStyle = bg; ctx.fillRect(x - w / 2, y - h / 2, w, h);
     ctx.textAlign = 'center'; ctx.fillStyle = fg; ctx.fillText(str, x, y + px * 0.05);
   }
-  const blinkOn = hz => Math.floor(clock * hz * 2) % 2 === 0;
+  const blinkOn = hz => (game.settings && game.settings.flashes === 'reduced') || Math.floor(clock * hz * 2) % 2 === 0; // reduced flashes: solid, no strobe
 
   function drawOSD(pl, pstate, piloting, sys, ground) {
     const flying = !!pl && (pstate === 'flying' || pstate === 'launching');
@@ -1733,7 +1765,7 @@ export function createHud(game) {
     lblAdd(W - 140 * u, Hh - 150 * u, 140 * u, 150 * u); // scope
     if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); drawEdges(); layer(1); if (piloting) drawFlightPath(); }
     if (live) { osdCross(); aimPoint(pl); }
-    captureHint();
+    captureHint(); centreCaptions(); breakCue();
     const yObj = osdLinkBlock(pl, sys, mx, my, hasPl);
     layer(0.75);
     layer(1); // pending objectives: OSD white with the full dark edge (done ones are dimmed in drawObjectives)
@@ -1779,6 +1811,42 @@ export function createHud(game) {
     if (H.osd) ol(c, Math.max(1.2, 1.3 * u)); else stk(c, Math.max(1.2, 1.3 * u));
     ga(1); plain();
   }
+  /** One-off captions: armour lesson (heavy:hint), hunter raid call-out, pad launch help. */
+  function centreCaptions() {
+    const px = Math.max(12, Math.round(fs * 0.85)), wch = Math.max(20, Math.floor((W - 60 * u) / (px * 0.6)));
+    let y = cy - 196 * u;
+    if (heavyT > 0) {
+      const ls = wrapText(heavyStr, wch, 2);
+      for (let k = 0; k < ls.length; k++) tx(ls[k], cx, y + k * px * 1.3, H.osd ? OSD_HOT : H.warn, 'center', px);
+      y += ls.length * px * 1.3 + 6 * u;
+    }
+    if (raidT > 0) { tx(raidStr, cx, y, H.osd ? H.col : H.warn, 'center', px); }
+    if (fwdOnlyT > 1.5) {
+      const ps = game.player && game.player.state;
+      if (ps === 'ready' || ps === 'landed') tx(deviceIsPad() ? 'HOLD  A  TO LIFT OFF' : 'HOLD  SPACE  TO LIFT OFF', cx, cy + 190 * u, H.osd ? OSD_HOT : H.warn, 'center', Math.round(fs * 1.2));
+    }
+  }
+  /** Hunter attack run: brackets close on the crosshair with attackEta (6 s .. 0); below 2.2 s a solid BREAK box. */
+  function breakCue() {
+    const list = game.enemies && game.enemies.list; if (!list) return;
+    let eta = 99;
+    for (let i = 0; i < list.length && i < CAP; i++) { const e = list[i]; if (e && e.alive !== false && e.runArmed && e.attackEta >= 0 && e.attackEta <= 6 && e.attackEta < eta) eta = e.attackEta; }
+    if (eta > 6) return;
+    const hot = eta < 2.2, c = H.osd ? OSD_HOT : H.enemy, k = eta / 6;
+    const gap = 26 * u + k * 150 * u, h = 36 * u + k * 30 * u, lw = Math.max(2, (hot ? 3.2 : 2.2) * u);
+    ctx.beginPath();
+    ctx.moveTo(cx - gap + 10 * u, cy - h / 2); ctx.lineTo(cx - gap, cy - h / 2); ctx.lineTo(cx - gap, cy + h / 2); ctx.lineTo(cx - gap + 10 * u, cy + h / 2);
+    ctx.moveTo(cx + gap - 10 * u, cy - h / 2); ctx.lineTo(cx + gap, cy - h / 2); ctx.lineTo(cx + gap, cy + h / 2); ctx.lineTo(cx + gap - 10 * u, cy + h / 2);
+    if (H.osd) ol(c, lw); else stk(c, lw);
+    const by = cy - 66 * u, big = Math.round(fs * 1.3);
+    if (hot) { // solid state change, no strobe
+      const w = measure('BREAK', big) + 28 * u, bh = big * 1.5;
+      plain(); ctx.fillStyle = c; ctx.fillRect(cx - w / 2, by - bh / 2, w, bh);
+      font(big); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#000'; ctx.fillText('BREAK', cx, by + 1);
+    } else tx(cf(597, Math.ceil(eta * 10), etaStr), cx, by, c, 'center', Math.round(fs * 0.9));
+    plain();
+  }
+  const etaStr = n => 'HUNTER RUN ' + (n / 10).toFixed(1) + 'S';
   function captureHint() {
     const inp = game.input;
     if (game.state !== 'playing' || game.bot || !inp || inp.hasPointerLock !== false || deviceIsPad()) return;
@@ -1922,7 +1990,7 @@ export function createHud(game) {
       ot(cs(7, Math.max(0, kmh(closing)), 'CLS ', 'KM/H'), lx, ty + sm * 2.3, slow ? OSD_HOT : H.col, 'left', sm);
       const cy2 = y + s + 13 * u + (pips ? 9 * u : 0);
       if (deflect.age <= 1.5) { /* the deflect cue says it */ }
-      else if (armor) { if (slow) ga(blinkOn(3) ? 1 : 0.4); ot(armourStr(true), x, cy2, slow ? OSD_HOT : H.col, 'center', sm); ga(1); if (!slow) oinv('RAM', x, cy2 + sm * 1.4, Math.round(fs * 0.9), H.col, '#000'); }
+      else if (armor) { ot(armourStr(true), x, cy2, slow ? OSD_HOT : H.col, 'center', sm); armourBar(x, cy2 + sm * 1.1); if (!slow) oinv('RAM', x, cy2 + sm * 2.6, Math.round(fs * 0.9), H.col, '#000'); }
       else if (!slow) oinv('RAM', x, cy2, Math.round(fs * 0.9), H.col, '#000');
       else { ga(blinkOn(3) ? 1 : 0.4); ot(cs(9, kmh(ramNeed), 'TOO SLOW <', 'KM/H'), x, cy2, OSD_HOT, 'center', sm); ga(1); }
     }

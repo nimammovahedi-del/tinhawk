@@ -202,7 +202,7 @@ export function createAutopilot(game) {
     wantPitch = clamp(Math.max(wantPitch, Math.min(wantPitchMin, 1.2)), -1.2, 1.2);
 
     steer(c, dt, wantYaw, wantPitch);
-    const err = Math.hypot(wrapAngle(wantYaw - (f.aimYaw ?? f.yaw)), wantPitch - (f.aimPitch ?? f.pitch));
+    const err = Math.hypot(wrapAngle(wantYaw - (f.wantYaw ?? f.aimYaw ?? f.yaw)), wantPitch - (f.wantPitch ?? f.aimPitch ?? f.pitch));
     c.forward = (err > 1.6 ? 0.4 : 1) * cruise;
     // close in but off the path: the turn circle (radius ~ v^2 / a) is too wide to reach it, so brake
     // to tighten the turn, then punch through
@@ -245,7 +245,7 @@ export function createAutopilot(game) {
 
   function steer(c, dt, wantYaw, wantPitch) {
     const f = game.player.flight;
-    const ey = wrapAngle(wantYaw - (f.aimYaw ?? f.yaw)), ep = wantPitch - (f.aimPitch ?? f.pitch);
+    const ey = wrapAngle(wantYaw - (f.wantYaw ?? f.aimYaw ?? f.yaw)), ep = wantPitch - (f.wantPitch ?? f.aimPitch ?? f.pitch);
     // aim rate: brisk when slow, capped at speed so the aim does not run far ahead of what the path can
     // follow (the flight model also keeps the nose within ~40 deg of the path above 25 m/s)
     const sp = f.speed ?? 0, rate = (sp > 20 ? AIM_RATE_FAST : sp > 8 ? AIM_RATE_FAST + (20 - sp) / 12 * (3.2 - AIM_RATE_FAST) : 3.2) * ap.skill;
@@ -275,7 +275,7 @@ export function createAutopilot(game) {
     const vx = _vd.x + (_vd.x - f.vel.x) * 0.6 + corrX, vz = _vd.z + (_vd.z - f.vel.z) * 0.6 + corrZ;
     // face the pad while far, hold the heading when close
     if (d > 20) steer(c, dt, Math.atan2(-dx, -dz), 0);
-    else steer(c, dt, f.aimYaw ?? f.yaw, 0);
+    else steer(c, dt, f.wantYaw ?? f.aimYaw ?? f.yaw, 0);
     const yaw = f.yaw, hx = -Math.sin(yaw), hz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
     const along = vx * hx + vz * hz, side = vx * rx + vz * rz;
     c.forward = along >= 0 ? clamp(along / T.cruiseSpeed, 0, 1) : clamp(along / T.reverseSpeed, -1, 0);

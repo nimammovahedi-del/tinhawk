@@ -5,9 +5,10 @@
 // a pad liftoff, invulnerable) | 'flying' | 'landed' (on the ground, idle / disarmed) | 'flipped' (tipped
 // over: hold ARM to turtle back over) | 'dead'. `alive` is true in ready, launching, flying, landed, flipped.
 import * as THREE from 'three';
-import { registerTuning } from '../config.js';
+import { registerTuning, TUNING } from '../config.js';
 import { smoothstep, lerp, clamp01, DEG } from '../core/math.js';
 import { FLIGHT } from './flight.js';
+import { CAMERA } from './camera.js';
 
 const T = registerTuning('player', {
   maxHull: 100,
@@ -45,8 +46,9 @@ const T = registerTuning('player', {
   turtleHold: 1.2,       // s holding ARM to flip back over
   flippedTime: 9,        // s on its back before it counts as a loss
   // pit stop
-  repairTime: 7,         // s from 0 to full hull on a pad
-  butterPit: 1.4,        // pit stop speed multiplier after a butter landing
+  repairTime: 6.7,       // s from 0 to full hull on a pad (about 15 hull per second)
+  butterPit: 1.5,        // pit stop speed multiplier after a butter landing
+  launchHintDelay: 1.5,  // s of W held while armed on the pad before the HOLD SPACE hint
   // obstacles
   obstacleCrash: 14,     // m/s into a hard obstacle that destroys the drone
   obstacleScrape: 4,
@@ -65,7 +67,7 @@ const T = registerTuning('player', {
   bounceSink: { min: 0.5, max: 10, step: 0.1 }, bounceHullMin: { min: 0, max: 50, step: 1 }, bounceHullMax: { min: 0, max: 80, step: 1 },
   hardSink: { min: 1, max: 15, step: 0.1 }, hardHullMax: { min: 0, max: 100, step: 1 }, tipSpeed: { min: 0.5, max: 20, step: 0.1 }, tipTiltDeg: { min: 5, max: 90, step: 1 },
   autoDisarm: { min: 0.1, max: 10, step: 0.1 }, turtleHold: { min: 0.2, max: 5, step: 0.1 }, flippedTime: { min: 1, max: 30, step: 0.5 },
-  repairTime: { min: 1, max: 60, step: 0.5 }, butterPit: { min: 1, max: 3, step: 0.05 },
+  repairTime: { min: 1, max: 60, step: 0.1 }, butterPit: { min: 1, max: 3, step: 0.05 }, launchHintDelay: { min: 0.2, max: 10, step: 0.1 },
   obstacleCrash: { min: 2, max: 40, step: 0.5 }, obstacleScrape: { min: 0, max: 20, step: 0.5 }, obstacleDamage: { min: 0, max: 10, step: 0.1 },
   softHull: { min: 0, max: 50, step: 0.5 }, softSlow: { min: 0.1, max: 1, step: 0.01 },
 });
@@ -86,9 +88,15 @@ export function createPlayer(game, flight) {
     landedT: 0, flippedT: 0, turtleT: 0, lastLanding: null,
     touch: null,             // { sink, speed, tilt } of the first contact of a touchdown
     layoutNote: '',          // non-empty when a camera choice brings its own control layout (HUD shows it)
+    launchHint: '',          // 'HOLD SPACE TO LIFT OFF' (gamepad: 'HOLD A TO LIFT OFF') after W is held 1.5 s armed on the pad
+    pitProgress: 1,          // 0..1 service done on a pad (the lower of battery and hull fractions)
+    pitEta: 0,               // s until fully serviced at the current rate
   };
   const emit = (n, p) => game.events.emit(n, p);
-  let softCd = 0, pitTick = 0, onRail = false;
+  let softCd = 0, pitTick = 0, onRail = false, wHeldT = 0, hintShown = false;
+  // a key held through a menu (briefing, pause) must be released once before it arms or climbs
+  game.events.on('game:start', () => game.input?.requireRelease?.());
+  game.events.on('game:resume', () => game.input?.requireRelease?.());
   // the top of whatever a drone at height refY would hit at x, z: terrain, obstacles (not ones it passes
   // under, like a bridge deck above it) and buildings. Used by the flight model's climb-out and its
   // terrain-ahead altitude floor.
@@ -153,8 +161,8 @@ export function createPlayer(game, flight) {
     if (sig !== sSig || s.padMap !== sPadMap) { sSig = sig; sPadMap = s.padMap; game.input?.setOptions?.(s); }
     // the rigid camera is a camera choice; in angle mode it flies on the stick (rate) layout: say so
     player.layoutNote = flight.mode === 'angle' && flight.rigid ? 'RIGID CAMERA: STICK CONTROLS (W/S THROTTLE, A/D ROLL, ARROWS PITCH + YAW)' : '';
-    // mouse sensitivity follows the field of view (it widens with speed)
-    const fov = game.camera?.fov;
+    // mouse sensitivity follows the pilot's base field of view (not the live speed / boost widening)
+    const fov = typeof s.fov === 'number' && s.fov > 1 ? s.fov : CAMERA.baseFov;
     if (typeof fov === 'number' && fov !== sFov) { sFov = fov; game.input?.setFov?.(fov); }
   }
   player.setMode = mode => {
@@ -276,6 +284,7 @@ export function createPlayer(game, flight) {
     emit('player:armed', {});
   }
   function liftoff(c) {
+    player.launchHint = ''; hintShown = false; wHeldT = 0;
     const fromPad = player.onPad;
     const idx = player.padIndex;
     if (player.state === 'ready' && onRail && flight.mode === 'angle' && !flight.rigid && ((c.forward || 0) > 0.3 || c.boost)) {
@@ -401,10 +410,21 @@ export function createPlayer(game, flight) {
       case 'ready':
       case 'landed': {
         if (armReq) {
-          c.arm = false;
+          const viaConfirm = c.confirm === true;
+          c.arm = false; c.confirm = false;              // consumed on the frame it is used
           if (!flight.armed) tryArm(c);
-          else if (flight.grounded && controlsIdle(c) && c.confirm !== true) { flight.disarm(); emit('player:disarmed', {}); }
+          else if (flight.grounded && controlsIdle(c) && !viaConfirm) { flight.disarm(); emit('player:disarmed', {}); }
         }
+        // W alone never lifts off: after 1.5 s of W held armed on the pad, say what does (once per arming)
+        if (flight.armed && flight.grounded && angleLayout && (c.forward || 0) > 0.5 && !((c.vertical || 0) > 0)) {
+          wHeldT += dt;
+          if (wHeldT >= T.launchHintDelay && !hintShown) {
+            hintShown = true;
+            player.launchHint = c.device === 'gamepad' ? 'HOLD A TO LIFT OFF' : 'HOLD SPACE TO LIFT OFF';
+            emit('player:hint', { text: player.launchHint });
+          }
+        } else wHeldT = 0;
+        if (!flight.armed) { hintShown = false; player.launchHint = ''; }
         stepFlight(dt, c, false);
         if (!flight.grounded) { liftoff(c); break; }
         if (inWater(flight.pos)) { player.destroy('water'); break; }
@@ -489,9 +509,13 @@ export function createPlayer(game, flight) {
     player.pitting = !!pad && (player.hull < player.maxHull || player.battery < 1);
     if (!pad) return;
     if (player.hull < player.maxHull) player.hull = Math.min(player.maxHull, player.hull + player.maxHull / T.repairTime * player.pitMult * dt);
+    const hf = player.maxHull > 0 ? player.hull / player.maxHull : 1, bf = clamp01(player.battery);
+    player.pitProgress = Math.min(hf, bf);
+    const pitTime = TUNING.battery?.pitTime ?? 10, m = Math.max(0.1, player.pitMult || 1);
+    player.pitEta = Math.max((1 - bf) * pitTime, (1 - hf) * T.repairTime) / m;
     if (player.pitting) {
       pitTick -= dt;
-      if (pitTick <= 0) { pitTick = 0.25; emit('player:recharge', { battery: player.battery, hull: player.hull, pad }); }
+      if (pitTick <= 0) { pitTick = 0.25; emit('player:recharge', { battery: player.battery, hull: player.hull, pad, progress: player.pitProgress, eta: player.pitEta }); }
     }
   }
 

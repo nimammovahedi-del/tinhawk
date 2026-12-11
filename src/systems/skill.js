@@ -32,6 +32,7 @@ export const SKILL = registerTuning('skill', {
   boostramPoints: 80,
   highgAcroG: 6, highgAcroTime: 0.5,      // acro: 6 g held half a second
   highgAngleG: 4.2, highgAngleTime: 0.6,  // angle (assisted): 4.2 g held 0.6 s (a saturated angle-mode turn peaks near 4.6 g)
+  highgAngleSpeed: 45, highgAngleTurnDeg: 120,   // ... and at 45 m/s or more, or with 120 deg of heading change while loaded
   highgWindow: 2.5, highgPoints: 150,
   butterPoints: 100,
   chainWindow: 5, chainMin: 3, chainPoints: 60, chainMaxMult: 5,   // chain pays chainPoints x min(n - 2, chainMaxMult)
@@ -52,7 +53,7 @@ export const SKILL = registerTuning('skill', {
   diveAngleDeg: { min: 5, max: 85, step: 1 }, diveSpeed: { min: 10, max: 90, step: 1 }, divePoints: { min: 0, max: 2000, step: 10 },
   headonDot: { min: -1, max: 0, step: 0.05 }, headonEnemySpeed: { min: 0, max: 40, step: 1 }, headonPoints: { min: 0, max: 2000, step: 10 },
   boostramPoints: { min: 0, max: 2000, step: 10 },
-  highgAcroG: { min: 1.5, max: 8, step: 0.1 }, highgAcroTime: { min: 0.1, max: 3, step: 0.05 }, highgAngleG: { min: 1.5, max: 8, step: 0.1 }, highgAngleTime: { min: 0.1, max: 3, step: 0.05 }, highgWindow: { min: 0, max: 10, step: 0.1 }, highgPoints: { min: 0, max: 2000, step: 10 },
+  highgAcroG: { min: 1.5, max: 8, step: 0.1 }, highgAcroTime: { min: 0.1, max: 3, step: 0.05 }, highgAngleG: { min: 1.5, max: 8, step: 0.1 }, highgAngleTime: { min: 0.1, max: 3, step: 0.05 }, highgAngleSpeed: { min: 0, max: 100, step: 1 }, highgAngleTurnDeg: { min: 0, max: 360, step: 5 }, highgWindow: { min: 0, max: 10, step: 0.1 }, highgPoints: { min: 0, max: 2000, step: 10 },
   butterPoints: { min: 0, max: 2000, step: 10 },
   chainWindow: { min: 1, max: 30, step: 0.5 }, chainMin: { min: 2, max: 10, step: 1 }, chainPoints: { min: 0, max: 1000, step: 10 }, chainMaxMult: { min: 1, max: 20, step: 1 },
   repeatDecay: { min: 0, max: 1, step: 0.05 }, repeatFloor: { min: 0, max: 1, step: 0.01 }, takeoffQuiet: { min: 0, max: 20, step: 0.5 },
@@ -73,7 +74,7 @@ const _d = new THREE.Vector3();
 
 export function createSkill(game) {
   const skill = { update, reset, stats: {}, recent: [], cooldowns: new Map() };
-  let time = 0, lowT = 0, lowDone = false, highT = 0, lastHighG = -99, chainLast = -99, chainCount = 0, chainKind = null, takeoffT = -99;
+  let time = 0, lowT = 0, lowDone = false, highT = 0, highTurn = 0, highHdg = null, lastHighG = -99, chainLast = -99, chainCount = 0, chainKind = null, takeoffT = -99;
   const repeats = {};      // per kind count this run (decaying place bonuses)
   let gorge = null;      // { s0, sMax, dir, slowT }
 
@@ -167,7 +168,7 @@ export function createSkill(game) {
     if (game.state && game.state !== 'playing') return;
     time += dt;
     const f = p.flight;
-    if (p.state !== 'flying' || !f) { lowT = 0; highT = 0; gorge = null; return; }
+    if (p.state !== 'flying' || !f) { lowT = 0; highT = 0; highTurn = 0; highHdg = null; gorge = null; return; }
     const pos = p.pos, prev = p.prevPos || pos, speed = f.speed ?? p.speed ?? 0;
 
     // ---- low pass: fast and a few metres up for a while
@@ -181,8 +182,16 @@ export function createSkill(game) {
 
     // ---- high g: sustained load (pays off on the next ram within highgWindow)
     const acro = f.mode === 'acro';
-    if ((f.gLoad ?? 1) >= (acro ? SKILL.highgAcroG : SKILL.highgAngleG)) { highT += dt; if (highT >= (acro ? SKILL.highgAcroTime : SKILL.highgAngleTime)) lastHighG = time; }
-    else highT = 0;
+    // angle mode: any hard mouse hold saturates near 4.6 g, so the load must come with real speed
+    // (highgAngleSpeed) or a real turn (highgAngleTurnDeg of heading change while loaded)
+    const v = p.vel || f.vel, hdg = v && (v.x * v.x + v.z * v.z) > 1 ? Math.atan2(-v.x, -v.z) : null;
+    if ((f.gLoad ?? 1) >= (acro ? SKILL.highgAcroG : SKILL.highgAngleG)) {
+      highT += dt;
+      if (hdg !== null && highHdg !== null) { let d = hdg - highHdg; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); highTurn += Math.abs(d); }
+      const earned = acro || speed >= SKILL.highgAngleSpeed || highTurn >= SKILL.highgAngleTurnDeg * Math.PI / 180;
+      if (highT >= (acro ? SKILL.highgAcroTime : SKILL.highgAngleTime) && earned) lastHighG = time;
+    } else { highT = 0; highTurn = 0; }
+    highHdg = hdg;
 
     // ---- under the bridge: cross the deck line below the deck, between the abutments
     const B = LAYOUT.bridge;
@@ -258,7 +267,7 @@ export function createSkill(game) {
   function reset() {
     resetStats();
     skill.cooldowns.clear();
-    time = 0; lowT = 0; lowDone = false; highT = 0; lastHighG = -99; chainLast = -99; chainCount = 0; chainKind = null; gorge = null; takeoffT = -99;
+    time = 0; lowT = 0; lowDone = false; highT = 0; highTurn = 0; highHdg = null; lastHighG = -99; chainLast = -99; chainCount = 0; chainKind = null; gorge = null; takeoffT = -99;
     for (const k in repeats) delete repeats[k];
   }
 

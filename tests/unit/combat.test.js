@@ -81,7 +81,10 @@ test('slow contact is a bump: no kill, bigger hull cost, knocked apart', () => {
   for (const k of ['enemy', 'pos', 'speed']) assert.ok(k in b[0], k);
   assert.ok(b[0].speed < COMBAT_TUNING.ramMinSpeed);
   assert.equal(events(game, 'ram').length, 0);
-  assert.equal(P.hull, 100 - COMBAT_TUNING.bumpHull);
+  // bump hull scales with the closing speed (8 m/s here), capped at bumpHull
+  const want = Math.min(COMBAT_TUNING.bumpHull, COMBAT_TUNING.bumpBase + COMBAT_TUNING.bumpPer20 * b[0].speed / 20);
+  assert.ok(Math.abs(P.hull - (100 - want)) < 1e-6, `hull ${P.hull} want ${100 - want}`);
+  assert.ok(want < COMBAT_TUNING.bumpHull, 'a slow fumble costs less than a full bump');
   assert.ok(P.vel.z > -8, 'player pushed back');
 });
 
@@ -100,13 +103,14 @@ test('tail chase: closing >= ramMinClosing rams a scout from behind; a slower nu
   {
     const { game, E, P, step } = makeSim();
     P.pos.set(0, 150, 0); P.vel.set(0, 0, -38);
-    const e = hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -6), new THREE.Vector3(0, 0, -30));   // closing 8
+    // below the type's minimum closing (scout ramMinClosing 4, others COMBAT_TUNING.ramMinClosing)
+    const e = hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -6), new THREE.Vector3(0, 0, -35));   // closing 3
     step(30);
     assert.equal(e.alive, true, 'a nudge never kills');
     assert.equal(events(game, 'ram').length, 0);
     assert.equal(events(game, 'bump').length, 1);
     const dmg = P.log.find(l => l[0] === 'damage');
-    assert.equal(dmg[1], COMBAT_TUNING.nudgeHull);
+    assert.ok(Math.abs(dmg[1] - Math.min(COMBAT_TUNING.nudgeHull, COMBAT_TUNING.bumpBase + COMBAT_TUNING.bumpPer20 * 3 / 20)) < 0.3, `nudge hull ${dmg[1]}`);
   }
 });
 
@@ -580,4 +584,30 @@ test('carrier: ramming the shielded core costs no hull, bounces, and emits enemy
   assert.ok(events(game, 'enemy:immune').length >= 1);
   assert.equal(P.log.filter(l => l[0] === 'damage').length, 0, JSON.stringify(P.log));
   assert.ok(P.vel.z > -40, 'bounced');
+});
+
+test('hunter: a fast head-on ram outside an armed run kills it under the normal rules', () => {
+  const { game, E, P, step } = makeSim();
+  P.pos.set(0, 150, 0); P.vel.set(0, 0, -38);
+  const e = parkHunter(E, new THREE.Vector3(0, 150, -20), new THREE.Vector3(0, 0, 30));
+  e.state = 'pursue';
+  step(20);
+  assert.equal(e.alive, false);
+  assert.equal(events(game, 'hunter:hit').length, 0);
+  assert.equal(events(game, 'ram').filter(r => r.killed).length, 1);
+});
+
+test('heavy: first deflect costs deflectHull, repeats within 5 s cost 2, the second emits heavy:hint', () => {
+  const { game, E, P, step } = makeSim();
+  const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));
+  const hulls = [];
+  for (let i = 0; i < 3; i++) {
+    P.pos.set(0, 150, 20); P.vel.set(0, 0, -34);                   // nose on, below armour speed
+    const h0 = P.hull;
+    step(110);                                                        // frames (~1.2 s)
+    hulls.push(+(h0 - P.hull).toFixed(2));
+  }
+  assert.equal(events(game, 'ram:deflect').length, 3, JSON.stringify(hulls));
+  assert.deepEqual(hulls, [ENEMY_TYPES.heavy.deflectHull, COMBAT_TUNING.deflectRepeatHull, COMBAT_TUNING.deflectRepeatHull]);
+  assert.equal(events(game, 'heavy:hint').length, 1);
 });

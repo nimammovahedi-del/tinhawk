@@ -101,7 +101,8 @@ const FeedShader = {
       vec3 dr = lensDrops(uv) * T_LENS;
       uv += dr.xy * dr.z;
       #endif
-      float a = ca * (1.0 + s * 7.0 + glitch * 16.0 + jam * 7.0 + bonus * 4.0 + zap * 6.0) * (1.0 + r2 * 5.0);
+      // chroma fringe stays gentle in the middle 60% of the frame (thin masts must not turn into rainbows)
+      float a = ca * mix(0.5, 1.0, smoothstep(0.3, 0.5, max(abs(c.x), abs(c.y)))) * (1.0 + s * 7.0 + glitch * 16.0 + jam * 7.0 + bonus * 4.0 + zap * 6.0) * (1.0 + r2 * 5.0);
       vec3 col = vec3(texture2D(tDiffuse, uv + vec2(a, 0.0)).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - vec2(a, 0.0)).b);
       // wet lens smear: soft patches where the water film blurs and lifts the image
       #ifndef LOW
@@ -235,6 +236,9 @@ export function createPost(game) {
     const rainT = (W?.rain ?? 0) * (playing || game.freeCam ? 1 : 0.6) * (0.55 + 0.45 * clamp(speed / 30, 0, 1)) * T.lensRain;
     post.rain = damp(post.rain, rainT, 1.2, dtReal);
     post.wet = damp(post.wet, rainT * 0.8, rainT > post.wet ? 0.35 : 0.08, dtReal);
+    if ((W?.rain ?? 0) <= 0) {   // dry again: drops and film clear in about 3 s
+      post.rain = Math.max(0, post.rain - dtReal / 3); post.wet = Math.max(0, post.wet - dtReal / 3);
+    }
     // brown-out on a low battery (and when the pack sags under load)
     let brownT = 0;
     if (player?.alive && playing) {

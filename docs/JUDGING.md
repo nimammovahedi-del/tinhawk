@@ -91,3 +91,7 @@ must be fixed. FAIL means the part does not deliver what the owner asked for.
   own hooks: `dev/flight.html`, `dev/enemies.html`, `dev/world.html`, `dev/fx.html`, `dev/hud.html`,
   `dev/audio.html` (read each file's header comment). `tests/bot.cjs` runs the autopilot and writes a report.
   The autopilot is a weak pilot: do not take its results as what a person can do; fly your own script.
+- Flying the real game from a script: in the default (angle) mode the drone is armed with E, Enter or Space
+  and lifts off only while climb (Space) is held after arming; read `src/core/input.js` and
+  `src/player/player.js` for the fields of the controls object before you write a scripted pilot. The page
+  global is `window.__game`. `?dev=1` enables the tuning panel (F1); it is off for players.

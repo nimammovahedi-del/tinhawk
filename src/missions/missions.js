@@ -379,6 +379,8 @@ const TRUCKS = 5;
 const m3 = {
   id: 'm3', index: 3, name: 'Iron Road', tagline: 'Escort the convoy over Brindle Bridge',
   conditions: 'day', pads: ['pad-d', 'pad-a'], sites: ['bridge'], watch: ['convoy'], airframes: 5, grace: 0, skill: 0.4,
+  elite: false,            // no ELITE hunter: it would drag the escort away from the trucks
+  siteDamage: 0.7,
   par: { time: 400 },
   limit: 540,
   // the convoy's timing is fixed: rate how much of it got home, not the clock
@@ -388,18 +390,21 @@ const m3 = {
     'site:bridge': 'When the bombers turn for the bridge, be at the bridge first: take the bombers before their run, the scouts can wait.',
     convoy: 'Stay over the lead truck and kill whatever dives at the road; the hunters can be outrun.',
     time: 'The convoy only pushes on through trouble with you within 400 m of the lead truck: stay close.',
+    objective: 'Escorting means fighting: down at least two of the drones that come for the road.',
   },
-  rules: { win: 'three of the five trucks reach the plant gate inside the 7:00 delivery window', lose: ['three trucks destroyed', 'a span of Brindle Bridge drops before the convoy has crossed', 'the delivery window runs out', 'all five airframes lost'], length: '5 to 7 minutes' },
+  objectiveText: { raiders: 'The trucks got in, but the escort never fought.' },
+  rules: { win: 'three of the five trucks reach the plant gate inside the 8:00 delivery window, and you down two raiders', lose: ['three trucks destroyed', 'a span of Brindle Bridge drops before the convoy has crossed', 'the delivery window runs out', 'all five airframes lost'], length: '6 to 8 minutes' },
   hotLaunch: { groups: [{ type: 'scout', count: 2, sector: 'north', target: pickAlive('convoy'), tag: 'hot', interval: 2, alt: [40, 70] }], text: 'Scouts already inbound on the trucks. Scramble!', window: 45 },
   briefing: [
     'Five supply trucks are bringing transformer parts to Kessler Station. Their road runs in from the west past FARM STRIP, over Brindle Bridge and in at the plant gate.',
-    'This is a hot launch: scouts are already inbound as you arm. The trucks stop dead when hostiles come within 150 m and roll again once the road has been clear for six seconds. They only push on through trouble with you overhead. Kessler needs the parts inside seven minutes.',
+    'This is a hot launch: scouts are already inbound as you arm. The trucks stop dead when hostiles come within 150 m and roll again once the road has been clear for six seconds. They only push on through trouble with you overhead. They will not move without you within a kilometre, and escorting means fighting: down at least two raiders. Kessler needs the parts inside eight minutes.',
     'Bombers will go for the bridge: if one span drops before the convoy is across, the road is cut and the job is over.',
     'Expect a pair of hunters. They are after you, not the trucks. Out-turn them, or lead them into the ground.',
   ],
   objectives: [
     { id: 'escort', text: 'Bring 3 trucks to the plant gate', kind: 'primary' },
     { id: 'bridgeok', text: 'Keep the bridge up till across', kind: 'primary' },
+    { id: 'raiders', text: 'Down 2 raiders', kind: 'primary', total: 2 },
     { id: 'halts', text: 'No convoy halt longer than 10 s', kind: 'bonus' },
     { id: 'hunters', text: 'Down the hunter pair', kind: 'bonus', total: 2 },
   ],
@@ -417,7 +422,7 @@ const m3 = {
       const s = Math.max(0, 100 - i * 22);
       const pos = path.sample(s, new THREE.Vector3());
       const kind = i === 2 ? 'tanker' : 'truck';
-      const t = M.actor(kind, { pos, yaw: path.heading(s), hp: 80, name: kind === 'tanker' ? `Tanker ${i + 1}` : `Truck ${i + 1}`, site: 'convoy', radius: 4.5, height: 4, defended: true, weight: 2.2 });
+      const t = M.actor(kind, { pos, yaw: path.heading(s), hp: 100, name: kind === 'tanker' ? `Tanker ${i + 1}` : `Truck ${i + 1}`, site: 'convoy', radius: 4.5, height: 4, defended: true, weight: 2.2 });
       M.vars.trucks.push(t);
       M.vars.movers.push(M.follow(t, path, { start: s, speed: 0 }));
     }
@@ -432,9 +437,14 @@ const m3 = {
   on: {
     takeoff: M => {
       M.vars.rolling = true; M.say('Convoy rolling. Keep them breathing.');
-      M.timer('DELIVERY', 420, { warn: 60, onExpire: M2 => M2.fail('time', 'The delivery window closed. The parts did not arrive.') });
+      M.timer('DELIVERY', 480, { warn: 60, onExpire: M2 => M2.fail('time', 'The delivery window closed. The parts did not arrive.') });
     },
-    'enemy:killed'(M, p) { if (p.enemy?.tag === 'hunter' && !notKill(p)) M.progress('hunters', M.killed('hunter'), 2); },
+    'enemy:killed'(M, p) {
+      if (p.enemy?.tag === 'hunter' && !notKill(p)) M.progress('hunters', M.killed('hunter'), 2);
+      // an escort fights: two drones downed by the pilot (any type) are part of the job
+      if (!notKill(p) && p.byPlayer !== false) M.vars.downed = (M.vars.downed || 0) + 1;
+      if (!notKill(p) && p.byPlayer !== false && M.isOpen('raiders')) { M.progress('raiders', M.vars.downed, 2); if (M.vars.downed >= 2) M.done('raiders'); }
+    },
     'target:destroyed'(M, p) {
       if (p.target?.site === 'convoy') {
         const left = M.vars.trucks.filter(t => t.alive).length;
@@ -454,7 +464,9 @@ const m3 = {
     let threat = false;
     for (const t of V.trucks) {
       if (!t.alive || t.progress >= 0.999) continue;
-      for (const e of en) if (e.alive && !e.def?.attached && Math.abs(e.pos.x - t.pos.x) < 150 && Math.abs(e.pos.z - t.pos.z) < 150 && e.pos.distanceTo(t.pos) < 150) { threat = true; break; }
+      // threats are drones after the trucks: hunters (after the pilot), idle loiterers and bombers heading home
+      // after their run do not stop the column
+      for (const e of en) if (e.alive && !e.def?.attached && e.type !== 'hunter' && !HARMLESS.has(e.state) && Math.abs(e.pos.x - t.pos.x) < 150 && Math.abs(e.pos.z - t.pos.z) < 150 && e.pos.distanceTo(t.pos) < 150) { threat = true; break; }
       if (threat) break;
     }
     if (threat) V.clearFor = 0; else V.clearFor = (V.clearFor || 0) + dt;
@@ -462,11 +474,16 @@ const m3 = {
       V.haltFor += dt;
       if (V.haltFor > 10 && M.isOpen('halts')) M.failObjective('halts');
       if (V.clearFor >= 6) { V.halted = false; M.say(M.pick(GO_LINES)); }
-      else if (V.haltFor > 25 && escortNear(M, 400)) { V.halted = false; V.pushing = 8; M.say(M.pick(PUSH_LINES), 'warn'); }
+      // pushes through with the escort overhead: once for free, again each time the escort has downed a drone since
+      else if (V.haltFor > 25 && escortNear(M, 400) && (!V.pushed || (V.downed || 0) > V.pushedAt)) { V.pushed = true; V.pushedAt = V.downed || 0; V.halted = false; V.pushing = 8; M.say(M.pick(PUSH_LINES), 'warn'); }
       else if (V.haltFor > 25 && !V.askedFor) { V.askedFor = true; M.say('Convoy will not move without cover. Get over the lead truck.', 'warn'); }
     } else if (threat && !(V.pushing > 0)) { V.halted = true; V.haltFor = 0; V.askedFor = false; M.say(M.pick(HALT_LINES), 'warn'); M.event('convoy-halt', {}); }
     if (V.pushing > 0) V.pushing -= dt;
-    for (const m of V.movers) { m.speed = 5.5; m.stopped = V.halted; }
+    // no escort, no convoy: with the interceptor more than 1 km from the lead truck for 15 s it waits for cover
+    V.noCover = escortNear(M, 1000) ? 0 : (V.noCover || 0) + dt;
+    if (V.noCover > 15 && !V.waitSaid) { V.waitSaid = true; M.say('Convoy is holding for cover. Get over the lead truck.', 'warn'); }
+    if (V.noCover <= 15) V.waitSaid = false;
+    for (const m of V.movers) { m.speed = 5.5; m.stopped = V.halted || V.noCover > 15; }
     const arrived = V.trucks.filter(t => t.alive && t.progress >= 0.999).length;
     const lead = Math.max(0, ...V.trucks.filter(t => t.alive).map(t => t.progress || 0));
     M.progress('escort', arrived >= 1 ? arrived / 3 : lead * 0.3);
@@ -510,6 +527,7 @@ const m3 = {
     if (M.isOpen('halts')) M.done('halts');
   },
 };
+const HARMLESS = new Set(['loiter', 'egress', 'leave']);
 const HALT_LINES = ['Convoy holding, hostiles near the trucks.', 'Trucks are stopping. Drones over the road.', 'Column halted. Clear them off the road.'];
 const GO_LINES = ['Road is clear, convoy moving.', 'Trucks rolling again.', 'Clear. Column is moving.'];
 const PUSH_LINES = ['With you overhead the convoy pushes on.', 'Lead driver says go. Cover them through.', 'Convoy pushing through under your cover.'];
@@ -794,9 +812,9 @@ const COURIER_SPEED = () => ENEMY_TYPES.courier?.speed ?? 36;
 const GOAL_IN_GORGE = 700;
 const RUNNERS = 4, STOP = 2, LET_THROUGH = 2;
 /** Courier speed over its base (the player's level top speed), per runner: the first is caught at cruise
- * (it runs 8 under cruise; a tail catch is a kill), the second needs a dive or a short boost,
- * the last needs boost on the straights and good lines in the bends. */
-const COURIER_OVER = [-8, -4, -1, 2];   // measured by the enemies builder: -8 at cruise, -4/-1 with boost, +2 hard
+ * (it runs 16 under cruise; a tail catch is a kill); each later runner is 2 m/s faster, so the last
+ * wants boost on the straights and good lines in the bends (the type slows 10 % in tight bends). */
+const COURIER_OVER = [-16, -14, -12, -10];   // honest-pilot measured (reaction delay, aim noise); the enemies builder's ideal probe caught -8..+2
 /** A runner's nominal speed: the type's base (read from the type data) shifted by its COURIER_OVER. */
 const runnerSpeed = n => Math.max(20, COURIER_SPEED() - (ENEMY_TYPES.courier?.cruiseOver ?? 0) + (COURIER_OVER[n - 1] ?? 0));
 const m6 = {
@@ -816,7 +834,7 @@ const m6 = {
   briefing: [
     'Dusk at KESTREL POST, the hilltop camp above the gorge. Four courier drones are going to try to carry something out of the valley, one after another.',
     'Each runner takes one of four ways out: up Kestrel Gap to the lit pass gate 700 m into the gorge, down the river trench under Brindle Bridge to a goal line just short of the footbridge (its deck sits too low to fly under), over the western hills, or along the lakeside road to the south-east rim. Hearth calls each route twenty seconds before the runner commits: use that time to get there.',
-    'Couriers stay low, and each runner is faster than the last: the first can be caught at cruise, the last only with boost or a dive. Stop two of the four: a third runner through and it is over. Repeaters on the gorge rim, the Cut and the lake keep your link alive down low.',
+    'Couriers stay low, and each runner is faster than the last: the first is an easy catch at cruise, the last needs boost on the straights and clean lines. Stop two of the four: a third runner through and it is over. Repeaters on the gorge rim, the Cut and the lake keep your link alive down low.',
   ],
   objectives: [
     { id: 'runners', text: 'Stop two of the four runners', kind: 'primary', total: STOP },

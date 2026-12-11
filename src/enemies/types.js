@@ -55,6 +55,7 @@ export const ENEMY_TYPES = {
     diveAngle: 38 * Math.PI / 180, cruiseAlt: 140,
     diveGap: 1.6,        // squads: seconds between dives (staggered)
     jinkRange: 80, jinkTime: 0.7, jinkSpeed: 34,   // one jink from a close player before it commits
+    jinkRange2: [80, 110],         // skill >= 0.5: a second jink, from this far (skill 0.5 .. 1)
     windupTime: 1.2, windupClimb: 5,  // telegraph: a nose-up wing-over with a strobe before the dive
     diveAbortTime: 1.5,  // target destroyed this early in the dive: pull out and pick another
     diveMaxTime: 9,      // never longer than this in a dive: it finishes into the ground
@@ -68,6 +69,7 @@ export const ENEMY_TYPES = {
   bomber: {
     id: 'bomber', name: 'Bomber', label: 'BMB', brain: 'bomber',
     radius: 3.2, hp: 2, speed: 14, accel: 8, turnAccel: 6,
+    pop: { range: 90, time: 1.3, cooldown: 4, climb: 15, slip: 14, accel: 16 },   // skill >= 0.5: dodge a fast head-on player
     damage: 20, score: 300, threat: 3,
     alt: [112, 125], bombAlt: 115, clearance: 45, lookTime: 4, lookMin: 60,
     terminalRange: 0, separation: 14, mass: 3, ramHull: 4, bumpHull: 18,
@@ -92,10 +94,10 @@ export const ENEMY_TYPES = {
     id: 'swarmlet', name: 'Swarmlet', label: 'SWM', brain: 'swarmlet',
     radius: 1.0, hp: 1, speed: 24, accel: 24, turnAccel: 30,
     damage: 8, score: 40, threat: 1,
-    alt: [18, 45], clearance: 9, lookTime: 2, lookMin: 24,
+    alt: [25, 55], clearance: 9, lookTime: 2, lookMin: 24,
     terminalRange: 80, separation: 5, mass: 0.5, ramHull: 1, bumpHull: 6,
     flock: { radius: 24, cohesion: 0.6, alignment: 0.8, separation: 2.2, home: 1.0 },
-    scatterRange: 45, scatterTime: 0.7, scatterCooldown: 3.2, reformTime: 2.4,   // scatter from a charging player, then regroup
+    scatterRange: 45, scatterTime: 0.7, scatterCooldown: 4.5, reformTime: 2.4,   // scatter from a charging player, then regroup
     prefs: { village: 1.3, plant: 1.0, relay: 1.0 },
     visual: { pitchFollow: 0.3, tilt: 0.014, bank: 0.03, maxBank: 0.8 },
     size: 0.9,
@@ -161,7 +163,7 @@ export const ENEMY_TYPES = {
   // second, so it can be out-turned, dragged into the ground or a gorge wall, or rammed side-on.
   hunter: {
     id: 'hunter', name: 'Hunter', label: 'HNT', brain: 'hunter', role: 'hunter', huntsPlayer: true,
-    hint: 'Hunts you. Boost away from a run, break hard when it locks on, drag it into the ground or hide low in the trench, and ram it side-on or from behind: nose to nose you both get hurt.',
+    hint: 'Hunts you. When it locks on, wait: break hard when its tone goes solid, about 2 seconds out, then boost after it while it extends and ram it from behind. Running away only sends it after the valley.',
     // Speeds are relative to the player (ai.js playerRef: live TUNING.flight cruise / boost):
     // pursuit = cruise + pursueOver, far pursuit + farOver more, ram run = boost - attackUnderBoost.
     // speed / attackSpeed below are nominal values for HUD and docs only.
@@ -186,7 +188,13 @@ export const ENEMY_TYPES = {
     extendBand: 25,                // break-off climb stays below altPref + this above the ground
     freshDist: 260,                // after 3 repositions in a row it extends until this far, then a fresh approach
     evadeTime: 1.5,                // player on its tail: hard break turn this long
-    evadeCooldown: 6,              // s between evade checks
+    evadeCooldown: 9,              // s between evade checks
+    maxEvadesPerPass: 2,           // evades between two runs at most (none in the extend after a run)
+    punishTime: 3.0,              // s of straight extend, no evade, after a run that missed
+    punishOver: -3,                // m/s over his cruise during that extend (his boost closes at ~16 m/s)
+    breakWindow: 3.0, breakLate: 0.3, breakTurn: 25 * Math.PI / 180,   // a break of breakTurn between breakWindow and breakLate s out beats the run
+    aimFreeze: 0.8,                // last s of a run: straight-line aim point, no more re-leading
+    raidTime: [12, 15], raidAlt: 15, raidReach: 35, raidDamage: 20,   // after 2 out-run runs: raid the nearest site
     evadeChance: 0.6,              // below skill 0.6 it evades only this often
     minSpeedFrac: 0.7,             // never slower than this x pursuit speed outside a run (no stalls)
     standOff: 40,                  // not attacking and inside commitMin + 20: hold this far off his beam
@@ -235,7 +243,7 @@ export const ENEMY_TYPES = {
     // The PLAYER's own speed a ram needs: his total speed when the hit lies within armorCone of his
     // flight direction, else his speed along the contact normal. Rear / top hits need weakSpot x that.
     armorSpeed: 42, armorCone: 50 * Math.PI / 180, weakSpot: 0.65,
-    deflectHull: 8, deflectKnock: 14, deflectCooldown: 1,
+    deflectHull: 8, deflectKnock: 22, deflectCooldown: 1,   // later deflects within 5 s cost 2 (combat deflectRepeat*)
     braceRange: 120,               // a closing player inside this: it swings its armoured nose toward him
     braceTurnRate: 25 * Math.PI / 180,   // ...at no more than this (rad/s): a fast pilot can get round it
     prefs: { village: 1.0, plant: 1.3, relay: 0.8, bridge: 1.6 },

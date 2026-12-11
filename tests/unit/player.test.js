@@ -465,3 +465,52 @@ test('sub-steps: a 15 fps frame (8 sub-steps) flies the same as 60 fps (2 sub-st
   assert.ok(a.flight.pos.distanceTo(b.flight.pos) < 10, `15 vs 60 fps (inputs land on 67 ms frames): ${a.flight.pos.distanceTo(b.flight.pos).toFixed(2)} m apart`);
   assert.ok([a.flight.pos.x, a.flight.pos.y, a.flight.vel.z].every(Number.isFinite) && a.player.alive);
 });
+
+// ---------------------------------------------------------------- final round
+test('pit stop: ~7 s for 30% battery + 40 hull, hull ~15/s, butter 1.5x; pitProgress / pitEta for the HUD', () => {
+  const s = setup();
+  s.player.beginRun();
+  const pad = s.game.world.pads[1];
+  s.flight.reset({ pos: new THREE.Vector3(pad.pos.x, pad.pos.y + PLAYER.padTop + FLIGHT.clearance, pad.pos.z), yaw: 0, grounded: true });
+  s.player.state = 'landed'; s.player.onPad = pad; s.player.pitMult = 1;
+  s.player.battery = 0.3; s.game.systems.battery.level = 0.3; s.player.hull = 60;
+  tick(s, {}, 1);
+  assert.ok(Math.abs(s.player.hull - 75) < 1.5, `hull ${s.player.hull.toFixed(1)} after 1 s (15/s)`);
+  assert.ok(s.player.pitting && s.player.pitProgress < 0.5 && Math.abs(s.player.pitEta - 6) < 0.5, `progress ${s.player.pitProgress.toFixed(2)} eta ${s.player.pitEta.toFixed(2)}`);
+  tick(s, {}, 5.5);
+  assert.ok(s.player.battery < 1, 'not done at 6.5 s');
+  tick(s, {}, 1);
+  assert.ok(s.player.battery > 0.99 && s.player.hull === 100 && s.player.pitProgress > 0.99, `done at 7.5 s (${s.player.battery.toFixed(3)})`);
+  assert.equal(PLAYER.butterPit, 1.5);
+  const ev = s.events('player:recharge').at(-1).payload;
+  assert.ok(typeof ev.progress === 'number' && typeof ev.eta === 'number');
+});
+
+test('launch hint: W held 1.5 s armed on the pad sets player.launchHint once (HOLD SPACE TO LIFT OFF); cleared on liftoff', () => {
+  const s = setup();
+  s.player.beginRun();
+  tick(s, { arm: true }, dt);
+  tick(s, { forward: 1 }, 1.3);
+  assert.equal(s.player.launchHint, '');
+  tick(s, { forward: 1 }, 0.4);
+  assert.equal(s.player.launchHint, 'HOLD SPACE TO LIFT OFF');
+  tick(s, { forward: 1 }, 2);
+  assert.equal(s.events('player:hint').length, 1, 'one-shot');
+  tick(s, { vertical: 1 }, 1);
+  assert.notEqual(s.player.state, 'ready');
+  assert.equal(s.player.launchHint, '');
+});
+
+test('menus: confirm is consumed when it arms; a mission start asks input for a fresh press; mouse uses the base FOV', () => {
+  const s = setup();
+  let released = 0, fov = null;
+  s.game.input = { requireRelease: () => released++, setOptions() {}, setFov: f => { fov = f; } };
+  s.game.camera = { fov: 104 };          // live speed-widened FOV: must not change the mouse
+  s.game.events.emit('game:start', {}); s.game.events.emit('game:resume', {});
+  assert.equal(released, 2);
+  s.player.beginRun();
+  const c = { confirm: true };
+  s.player.update(dt, c);
+  assert.ok(s.flight.armed); assert.equal(c.confirm, false, 'confirm consumed');
+  assert.equal(fov, 82);
+});

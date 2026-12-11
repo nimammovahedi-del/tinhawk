@@ -245,11 +245,21 @@ test('padMap: a radio on non-standard axes flies the rate layout (roll / pitch /
   core.setOptions({ padMap: { roll: { axis: 0 }, pitch: { axis: 1 }, yaw: { axis: 3 }, throttle: { axis: 2 }, throttleCentered: true } });
   axes[2] = 0; c = core.update(1 / 60);
   assert.ok(Math.abs(c.throttle - hoverStick()) < 1e-9);
-  // angle layout with the same radio: pitch = forward, roll = strafe, throttle = climb / descend
+  // angle layout with the same radio (final round): pitch stick = aim pitch rate (forward = nose down),
+  // roll stick = aim yaw rate, throttle = forward drive (low = none), climb / descend on buttons
   core.setOptions({ flightMode: 'angle', padMap: { roll: { axis: 0 }, pitch: { axis: 1 }, yaw: { axis: 3 }, throttle: { axis: 2 } } });
   axes[0] = 0.8; axes[1] = 0.9; axes[2] = 1; axes[3] = 0;
   c = core.update(1 / 60);
-  assert.ok(c.forward > 0.7 && c.strafe > 0.6 && c.vertical > 0.99, `${c.forward} ${c.strafe} ${c.vertical}`);   // after dead zone and expo
+  assert.ok(c.pitchRate < -0.6 && c.yawRate > 0.5 && c.forward > 0.99 && c.vertical === 0 && c.strafe === 0, `${c.pitchRate} ${c.yawRate} ${c.forward} ${c.vertical}`);
+  axes[0] = 0; axes[1] = 0; axes[2] = -1; axes[3] = -0.7;
+  c = core.update(1 / 60);
+  assert.equal(c.forward, 0, 'throttle at the bottom = no drive (not a constant descent)');
+  assert.equal(c.vertical, 0);
+  assert.ok(c.yawRate < -0.3, 'the yaw stick aims when roll is centred');
+  core.setGamepad({ axes, buttons: [1] });   // A = climb
+  c = core.update(1 / 60);
+  assert.equal(c.vertical, 1);
+  core.setGamepad({ axes, buttons: [] });
   // null falls back to the standard mapping
   core.setOptions({ padMap: null });
   assert.equal(core.options.padMap, null);
@@ -273,4 +283,29 @@ test('padAxes reports the raw axes; detectAxis reports the axis moved furthest, 
   const got2 = []; const c2 = core.detectAxis(r => got2.push(r)); c2();
   axes[2] = 1; core.update(1 / 60);
   assert.equal(got2.length, 0, 'cancelled'); cancel();
+});
+
+test('requireRelease: Space / Enter / E (and pad A) held from a menu neither arm nor climb until released once', () => {
+  const core = createInputCore({ flightMode: 'angle' });
+  core.keyDown('Space'); core.keyDown('KeyW');
+  core.requireRelease();
+  let c = core.update(1 / 60);
+  assert.equal(c.vertical, 0, 'held Space does not climb');
+  assert.equal(c.confirm, false); assert.equal(c.arm, false);
+  assert.equal(c.forward, 1, 'other keys are not affected');
+  c = core.update(1 / 60);
+  assert.equal(c.vertical, 0);
+  core.keyUp('Space'); c = core.update(1 / 60);
+  core.keyDown('Space'); c = core.update(1 / 60);
+  assert.equal(c.vertical, 1, 'a fresh press climbs');
+  assert.equal(c.confirm, true, 'and confirms once');
+  // a gamepad A held through the menu
+  core.keyUp('Space');
+  core.setGamepad({ axes: [0, 0, 0, 0], buttons: [1] });
+  core.requireRelease();
+  c = core.update(1 / 60);
+  assert.equal(c.vertical, 0); assert.equal(c.confirm, false);
+  core.setGamepad({ axes: [0, 0, 0, 0], buttons: [0] }); core.update(1 / 60);
+  core.setGamepad({ axes: [0, 0, 0, 0], buttons: [1] }); c = core.update(1 / 60);
+  assert.equal(c.vertical, 1); assert.equal(c.confirm, true);
 });

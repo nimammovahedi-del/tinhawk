@@ -45,6 +45,7 @@ const KEYS_ANGLE = [
   ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back', 0],
   ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y', 0],
   ['Pause', '<kbd>Esc</kbd> or <kbd>P</kbd>', 'Start', 0],
+  ['Mute sound', '<kbd>N</kbd>', '-', 0],
 ];
 const KEYS_ACRO = [
   ['Arm / disarm', '<kbd>E</kbd> or <kbd>Enter</kbd>', 'Back or R3', 1],
@@ -58,6 +59,7 @@ const KEYS_ACRO = [
   ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back', 0],
   ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y', 0],
   ['Pause', '<kbd>Esc</kbd> or <kbd>P</kbd>', 'Start', 0],
+  ['Mute sound', '<kbd>N</kbd>', '-', 0],
 ];
 const NEW_IDEA = {
   m1: 'arm, lift off, fly the rings, ram the scouts, land',
@@ -136,6 +138,7 @@ export function createMenus(game) {
   function hints(back) {
     return `<div class="fm-hints"><span><b>&uarr;&darr;&larr;&rarr;</b> move</span><span><b>ENTER</b> / <b>A</b> select</span>${back ? `<span><b>ESC</b> / <b>B</b> ${back}</span>` : ''}</div>`;
   }
+  const muteLabel = () => 'Sound: ' + (game.audio && game.audio.muted ? 'Muted' : 'On') + ' <small>N in flight</small>';
   const assistOffered = id => { try { return !!(game.campaign && game.campaign.offerAssist && game.campaign.offerAssist(id)); } catch (e) { return false; } };
   const assistLabel = () => 'Reduced threat: ' + (game.campaign && game.campaign.assist ? 'On' : 'Off');
   const rateMode = () => setting('flightMode', 'angle') === 'acro' || !!setting('rigidCam', false);
@@ -280,6 +283,7 @@ export function createMenus(game) {
           ${btn('Restart', 'retry')}
           ${btn('Settings', 'settings')}
           ${btn('Controls', 'controls')}
+          ${game.audio && game.audio.toggleMute ? btn(muteLabel(), 'mute') : ''}
           ${btn(camp ? 'Abort to missions' : 'Quit to title', camp ? 'abort' : 'title')}
         </nav>
       </div>${hints('resume')}`;
@@ -829,6 +833,7 @@ export function createMenus(game) {
       case 'settings': show('settings'); break;
       case 'controls': show('controls'); break;
       case 'padsetup': show('padsetup'); break;
+      case 'mute': if (game.audio && game.audio.toggleMute) { game.audio.toggleMute(); el.innerHTML = muteLabel(); } break;
       case 'padassign': padAssign(el.dataset.ax); break;
       case 'padinv': { const map = Object.assign({}, (game.settings && game.settings.padMap) || {}), k = el.dataset.ax; if (map[k]) { map[k] = { axis: map[k].axis, invert: !map[k].invert }; savePadMap(map); show('padsetup'); } break; }
       case 'padreset': padCancel(); savePadMap(null); show('padsetup'); padMsg('Back to the standard gamepad mapping.'); break;

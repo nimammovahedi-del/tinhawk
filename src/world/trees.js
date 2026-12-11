@@ -54,33 +54,31 @@ const bar = (a, b, r0, r1, seg = 5) => {          // a tapered cylinder from a t
   return g;
 };
 
-/** broadleaf: trunk, a few branches and a crown of overlapping lumpy lobes */
-function broadleaf(wood, seed, { lobes, H, R, flatten = 0.86, tall = 1, spread = 1, detail = 2 }) {
+/** broadleaf: a visible trunk (about a quarter of the height), limbs, and a crown of 4-7 overlapping
+ *  lumps at different heights inside an upright ellipsoid (crown height = ratio x width) */
+function broadleaf(wood, seed, { lobes, R, ratio = 1.05, trunkF = 0.27, spread = 1, detail = 2, bush = false }) {
   const rng = mulberry32(seed), list = [];
-  const trunkTop = H * 0.34, lean = (rng() - 0.5) * 0.3;
-  const top = [lean, trunkTop, (rng() - 0.5) * 0.25];
-  list.push(part(bar([0, -0.4, 0], top, 0.3 + R * 0.07, 0.22 + R * 0.04, 8), wood, (x, y) => 1.7 + 0.5 * Math.min(1, y / H)));
-  const centres = [];
-  for (let k = 0; k < lobes; k++) {
-    const a = k / lobes * Math.PI * 2 + rng() * 0.9, d = k === 0 ? 0 : R * (0.55 + rng() * 0.45) * spread;
-    const y = trunkTop + R * (k === 0 ? 1.0 : 0.45 + rng() * 1.0) * tall;
-    const r = R * (k === 0 ? 0.7 : 0.4 + rng() * 0.22);
-    centres.push([Math.cos(a) * d, y, Math.sin(a) * d, r]);
+  const ch = 2 * R * ratio, trunkTop = bush ? 0.1 : ch * trunkF / (1 - trunkF), lean = (rng() - 0.5) * 0.5, leanZ = (rng() - 0.5) * 0.4;
+  const cy0 = trunkTop + ch * 0.5, top = [lean, trunkTop + ch * 0.18, leanZ];
+  if (!bush) list.push(part(bar([0, -0.4, 0], top, 0.26 + R * 0.06, 0.16 + R * 0.03, 7), wood, (x, y) => 1.6 + 0.4 * Math.min(1, y / cy0)));
+  const centres = [[lean, cy0 - ch * 0.04, leanZ, R * 0.74], [lean + (rng() - 0.5) * R * 0.5, cy0 + ch * 0.27, leanZ + (rng() - 0.5) * R * 0.4, R * (0.5 + rng() * 0.1)]];
+  for (let k = 2; k < lobes; k++) {
+    const a = k / (lobes - 2) * Math.PI * 2 + rng() * 1.1, hy = (rng() * 2 - 1) * 0.36, ring = Math.sqrt(Math.max(0.15, 1 - (hy / 0.5) ** 2));
+    const d = R * (0.5 + rng() * 0.38) * spread * ring, r = R * (0.36 + rng() * 0.22);
+    centres.push([lean + Math.cos(a) * d, cy0 + hy * ch, leanZ + Math.sin(a) * d, r]);
   }
-  // limbs: from the trunk top out to each outer lobe, plus a leader up the middle
-  centres.forEach(([x, y, z, r], i) => { if (i < 6) list.push(part(bar(top, [x * 0.8, y - r * 0.35, z * 0.8], i ? 0.16 + R * 0.02 : 0.2 + R * 0.03, 0.06, 5), wood, () => 1.8)); });
-  const yLo = Math.min(...centres.map(c => c[1] - c[3] * flatten)), yHi = Math.max(...centres.map(c => c[1] + c[3] * flatten));
-  const cy = (yLo + yHi) / 2;
+  if (!bush) centres.forEach(([x, y, z, r], i) => { if (i > 1 && i < 6) list.push(part(bar(top, [x * 0.75 + lean * 0.25, y - r * 0.4, z * 0.75 + leanZ * 0.25], 0.1 + R * 0.025, 0.05, 4), wood, () => 1.7)); });
+  const yLo = Math.min(...centres.map(c => c[1] - c[3])), yHi = Math.max(...centres.map(c => c[1] + c[3]));
   const crown = [];
   centres.forEach(([x, y, z, r], k) => {
-    const g = lump(r, k < 3 ? detail : Math.max(1, detail - 1), seed * 13 + k * 7, 0.38, 1, flatten, 1);
-    const tint = 0.92 + rng() * 0.16;
+    const g = lump(r, k < 2 ? detail : Math.max(1, detail - 1), seed * 13 + k * 7, 0.34, 1, 0.94, 1);
+    const tint = 0.9 + rng() * 0.2;
     crown.push(part(g, '#ffffff', (px, py, pz) => {
-      const up = Math.min(1, Math.max(0, (py + y - yLo) / (yHi - yLo))), out = Math.min(1, Math.hypot(px + x, pz + z) / (R * 1.3));
-      return tint * (0.36 + 0.66 * Math.pow(up, 0.8)) * (0.74 + 0.34 * out);
+      const up = Math.min(1, Math.max(0, (py + y - yLo) / (yHi - yLo))), out = Math.min(1, Math.hypot(px + x - lean, pz + z - leanZ) / (R * 1.2));
+      return tint * (0.34 + 0.7 * Math.pow(up, 0.75)) * (0.72 + 0.36 * out);
     }, x, y, z, 0, rng() * 6, 0));
   });
-  const cg = merge(crown); softNormals(cg, 0, cy, 0, -1e9, 0.25);
+  const cg = merge(crown); softNormals(cg, lean, cy0, leanZ, -1e9, 0.25);
   list.push(cg);
   return merge(list);
 }
@@ -107,23 +105,26 @@ function conifer(wood, seed, { tiers, H, R, narrow = 1 }) {
     u.computeVertexNormals();
     list.push(part(u, '#ffffff', () => 0.34, 0, y + h * 0.5 - r * 0.2 - h * 0.15, 0, 0, rot, 0));
   }
+  { const sp = new THREE.ConeGeometry(0.32 * narrow, H * 0.2, 6, 1, true); list.push(part(sp, '#ffffff', (x, y) => 0.6 + 0.25 * (y / (H * 0.1)), 0, H * 0.93, 0)); }   // narrow spire leader
   // soften: normals of the tier surfaces lean outward from the axis
   const g = merge(list), p = g.attributes.position, n = g.attributes.normal;
   for (let i = 0; i < p.count; i++) { if (p.getY(i) < base) continue; const x = p.getX(i), z = p.getZ(i), l = Math.hypot(x, z) || 1; _v.set(n.getX(i) + x / l * 0.5, n.getY(i) + 0.15, n.getZ(i) + z / l * 0.5).normalize(); n.setXYZ(i, _v.x, _v.y, _v.z); }
   return g;
 }
 
-/** very low far-field versions (matched average colour) */
-function farRound(wood, R, H, sy = 0.86, sx = 1) {
-  const c = new THREE.IcosahedronGeometry(R * 1.05, 0); c.scale(sx, sy, sx);
-  // a single trunk quad (two triangles) is enough at this range
-  const tr = new THREE.PlaneGeometry(0.45, H * 0.6); tr.translate(0, H * 0.3 - 0.4, 0);
-  const g = merge([part(tr, wood, () => 1.6), part(c, '#ffffff', (x, y) => 0.6 + 0.2 * Math.max(-1, Math.min(1, y / R)), 0, H * 0.5 + R * 0.75, 0)]);
-  return g;
+/** very low far-field versions, same silhouette and average colour, about 30 triangles */
+function farBroad(wood, R, ratio, trunkF = 0.27, spread = 1) {
+  const ch = 2 * R * ratio, tt = ch * trunkF / (1 - trunkF), cy = tt + ch * 0.5;
+  const a = new THREE.OctahedronGeometry(1, 0); a.rotateY(0.4); a.scale(R * 1.02 * spread, ch * 0.46, R * 1.02 * spread);
+  const b = new THREE.OctahedronGeometry(1, 0); b.scale(R * 0.6, ch * 0.3, R * 0.55);
+  const tr = new THREE.PlaneGeometry(0.5, tt + 0.6); tr.translate(0, (tt + 0.6) / 2 - 0.4, 0);
+  const sh = (x, y) => 0.6 + 0.22 * Math.max(-1, Math.min(1, y / (ch * 0.4)));
+  return merge([part(tr, wood, () => 1.6), part(a, '#ffffff', sh, 0, cy - ch * 0.04, 0), part(b, '#ffffff', (x, y) => 0.78, R * 0.25, cy + ch * 0.22, 0)]);
 }
 function farCone(wood, R, H) {
   return merge([part(new THREE.CylinderGeometry(0.12, 0.25, H * 0.2, 3, 1, true), wood, () => 1.9, 0, H * 0.1 - 0.4, 0),
-    part(new THREE.ConeGeometry(R * 0.92, H * 0.86, 6, 1, false), '#ffffff', (x, y) => 0.56 + 0.3 * Math.min(1, Math.max(0, y / (H * 0.86) + 0.5)), 0, H * 0.14 + H * 0.43, 0)]);
+    part(new THREE.ConeGeometry(R * 0.95, H * 0.55, 5, 1, true), '#ffffff', () => 0.55, 0, H * 0.14 + H * 0.27, 0),
+    part(new THREE.ConeGeometry(R * 0.62, H * 0.6, 5, 1, true), '#ffffff', () => 0.7, 0, H * 0.52 + H * 0.18, 0)]);
 }
 
 export function createTrees(game, theme, plan, foliage, opts = {}) {
@@ -134,33 +135,41 @@ export function createTrees(game, theme, plan, foliage, opts = {}) {
   const det = flat || theme.toon ? 1 : 2;
   // species and variants: hi geometry, far geometry key
   const V = {
-    con0: { hi: conifer(wood, 3, { tiers: 7, H: 13, R: 3.3 }), far: 'cone' },
-    con1: { hi: conifer(wood, 7, { tiers: 6, H: 11, R: 3.6, narrow: 1.05 }), far: 'cone' },
-    con2: { hi: conifer(wood, 11, { tiers: 8, H: 15, R: 2.7, narrow: 0.9 }), far: 'cone' },
-    brd0: { hi: broadleaf(wood, 5, { lobes: 9, H: 9.5, R: 3.4, flatten: 0.9, detail: det }), far: 'round' },
-    brd1: { hi: broadleaf(wood, 9, { lobes: 10, H: 9, R: 3.2, flatten: 0.95, tall: 1.15, detail: det }), far: 'round' },
-    pop: { hi: broadleaf(wood, 13, { lobes: 7, H: 9, R: 1.8, tall: 2.6, spread: 0.4, detail: det }), far: 'pop' },
-    wide: { hi: broadleaf(wood, 17, { lobes: 10, H: 7.5, R: 3.4, flatten: 0.7, spread: 1.5, detail: Math.max(1, det - 1) }), far: 'wide' },
-    bush0: { hi: (() => { const g = broadleaf(wood, 21, { lobes: 4, H: 0.2, R: 1.15, flatten: 0.8, spread: 1.1, detail: 1 }); return g; })(), far: 'bush' },
-    bush1: { hi: broadleaf(wood, 23, { lobes: 3, H: 0.1, R: 1.0, flatten: 0.9, spread: 1.0, detail: 1 }), far: 'bush' },
+    con0: { hi: conifer(wood, 3, { tiers: 6, H: 13, R: 3.3 }), far: 'cone' },
+    con1: { hi: conifer(wood, 7, { tiers: 5, H: 10.5, R: 3.6, narrow: 1.05 }), far: 'cone' },
+    con2: { hi: conifer(wood, 11, { tiers: 7, H: 16, R: 2.6, narrow: 0.9 }), far: 'cone' },
+    bush0: { hi: broadleaf(wood, 21, { lobes: 3, R: 1.15, ratio: 0.8, spread: 1.1, detail: 1, bush: true }), far: 'bush' },
+    bush1: { hi: broadleaf(wood, 23, { lobes: 3, R: 1.0, ratio: 0.9, detail: 1, bush: true }), far: 'bush' },
   };
+  // broadleaf species: the same seed builds the near (detail 2 core lumps) and mid-ring (all detail 1) meshes
+  for (const [k, seed, o, far] of [['brd0', 5, { lobes: 6, R: 3.3, ratio: 1.0 }, 'round'], ['brd1', 9, { lobes: 6, R: 2.6, ratio: 1.32, trunkF: 0.24 }, 'oval'],
+    ['pop', 13, { lobes: 5, R: 1.7, ratio: 2.4, trunkF: 0.15, spread: 0.6 }, 'pop'], ['wide', 17, { lobes: 7, R: 3.9, ratio: 0.8, trunkF: 0.33, spread: 1.25 }, 'wide']])
+    V[k] = { hi: broadleaf(wood, seed, { ...o, detail: det }), mid: det > 1 ? broadleaf(wood, seed, { ...o, detail: 1 }) : null, far };
   const FAR = {
-    cone: farCone(wood, 3.1, 13), round: farRound(wood, 3.4, 9.5), pop: farRound(wood, 1.9, 9, 2.4), wide: farRound(wood, 4.0, 7.5, 0.6, 1.15),
-    bush: (() => { const c = new THREE.IcosahedronGeometry(1.25, 0); c.scale(1.2, 0.8, 1.2); return merge([part(c, '#ffffff', (x, y) => 0.62 + 0.18 * y, 0, 0.75, 0)]); })(),
+    cone: farCone(wood, 3.1, 13), round: farBroad(wood, 3.3, 1.0), oval: farBroad(wood, 2.6, 1.32, 0.24), pop: farBroad(wood, 1.7, 2.4, 0.15, 0.6), wide: farBroad(wood, 3.9, 0.8, 0.33, 1.25),
+    bush: (() => { const c = new THREE.OctahedronGeometry(1.3, 0); c.scale(1.25, 0.8, 1.25); return merge([part(c, '#ffffff', (x, y) => 0.62 + 0.18 * y, 0, 0.75, 0)]); })(),
   };
   for (const k in V) if (flat) V[k].hi.computeVertexNormals();
 
   // palettes and per-instance tint
   const treeCols = theme.tree.map(C), leaf = theme.tree.map(t => C(t).lerp(C(theme.grass[0]), 0.42)), autumn = C(theme.fields[2]).lerp(C(theme.roofs[2 % theme.roofs.length]), 0.35);
   const COL = new THREE.Color(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-  const tint = (pal, it, withAutumn) => { COL.copy(pal[Math.floor(it[5] * 97) % pal.length]).multiplyScalar(0.9 + it[5] * 0.42); if (withAutumn && (it[5] * 1000) % 1 < 0.1) COL.lerp(autumn, 0.55); };
+  const yellow = C(theme.grass[0]).lerp(C('#b8b44a'), 0.45), deep = C(theme.tree[0]).multiplyScalar(0.7);
+  const tint = (pal, it, withAutumn) => {
+    COL.copy(pal[Math.floor(it[5] * 97) % pal.length]).multiplyScalar(0.9 + it[5] * 0.42);
+    const g = (it[5] * 371.3) % 1; if (withAutumn) COL.lerp(g < 0.5 ? deep : yellow, Math.abs(g - 0.5) * 0.9);   // yellow-green to deep green
+    if (withAutumn && (it[5] * 1000) % 1 < 0.1) COL.lerp(autumn, 0.6);
+  };
+  const TILT = new THREE.Quaternion(), AX = new THREE.Vector3();
   // records per variant: positions and packed matrices / colours
   const rec = {}; for (const k in V) rec[k] = { pos: [], mat: [], col: [] };
   const add = (key, it, i, pal, autumnOk, sxz = 1, sy = 1, dy = -0.35) => {
-    Q.setFromAxisAngle(UP, it[4]); const s = it[3]; S3.set(s * sxz, s * sy * (0.9 + (i % 5) * 0.06), s * sxz); P3.set(it[0], it[1] + dy, it[2]); M.compose(P3, Q, S3);
+    const v = (it[5] * 53.7 + i * 0.618) % 1, s = it[3] * (autumnOk && dy < 0 ? 0.72 + v * 0.62 : 1);   // strong per-instance scale
+    Q.setFromAxisAngle(UP, it[4]); AX.set(Math.cos(it[4] * 3.1), 0, Math.sin(it[4] * 3.1)); TILT.setFromAxisAngle(AX, (v - 0.5) * 0.14); Q.premultiply(TILT);   // lean
+    S3.set(s * sxz, s * sy * (0.88 + (i % 5) * 0.06), s * sxz); P3.set(it[0], it[1] + dy, it[2]); M.compose(P3, Q, S3);
     tint(pal, it, autumnOk); const r = rec[key]; r.pos.push(it[0], it[2]); r.mat.push(...M.elements); r.col.push(COL.r, COL.g, COL.b);
   };
-  plan.veg.conifers.forEach((it, i) => add(['con0', 'con1', 'con2'][Math.floor(it[5] * 13.7) % 3], it, i, treeCols, false));
+  plan.veg.conifers.forEach((it, i) => add(['con0', 'con1', 'con2'][Math.floor(it[5] * 13.7) % 3], it, i, treeCols, false, 0.9 + ((it[5] * 41.3) % 1) * 0.25, 0.8 + ((it[5] * 91.3) % 1) * 0.5));
   const shapeOf = it => (it[5] * 7.31) % 1;
   plan.veg.broadleaf.forEach((it, i) => { const s = shapeOf(it); add(s < 0.14 ? 'pop' : s < 0.32 ? 'wide' : (Math.floor(it[5] * 31) % 2 ? 'brd0' : 'brd1'), it, i, leaf, true); });
   plan.veg.bushes.forEach((it, i) => add(i % 3 ? 'bush0' : 'bush1', it, i, leaf, true, 1.15, 1, 0.05));
@@ -175,16 +184,16 @@ export function createTrees(game, theme, plan, foliage, opts = {}) {
     const g = new Map(); for (let i = 0; i < r.n; i++) { const key = Math.floor(r.pos[i * 2] / CELL) + ',' + Math.floor(r.pos[i * 2 + 1] / CELL); let l = g.get(key); if (!l) g.set(key, l = []); l.push(i); }
     grid[k] = g;
     // two sets: the closest trees cast shadows, the ring beyond them does not (halves the shadow pass)
-    const mk = (cap, name, shadow) => {
-      const im = new THREE.InstancedMesh(V[k].hi, nearMat, cap); im.count = 0; im.frustumCulled = false; im.name = name;
+    const mk = (cap, name, shadow, geo = V[k].hi) => {
+      const im = new THREE.InstancedMesh(geo, nearMat, cap); im.count = 0; im.frustumCulled = false; im.name = name;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, COL.setRGB(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
       if (!shadow) im.userData.noShadow = true; group.add(im); return im;
     };
     const bush = k.startsWith('bush');
-    near[k] = { a: mk(Math.min(r.n, bush ? 1600 : 900), 'trees-near-' + k, !bush), b: bush ? null : mk(Math.min(r.n, 2000), 'trees-mid-' + k, false) };
+    near[k] = { a: mk(Math.min(r.n, bush ? 1600 : 900), 'trees-near-' + k, !bush), b: bush ? null : mk(Math.min(r.n, 2000), 'trees-mid-' + k, false, V[k].mid || V[k].hi) };
   }
   // far: one chunked set per far shape (variants of a species share it)
-  const farList = [], FCH = 1280;
+  const farList = [], FCH = 640;
   const farGroups = {};
   for (const k in V) { const f = V[k].far; (farGroups[f] = farGroups[f] || []).push(k); }
   for (const f in farGroups) {

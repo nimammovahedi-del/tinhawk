@@ -127,7 +127,7 @@ export function createEnemyManager(game, opts = {}) {
       siteBias: o.site || null, yaw: 0, pitch: 0, roll: 0,
       noTerrain: false, terminal: false, vyMin: -Infinity,
       lonMax: def.accel, latMax: def.turnAccel, speedCap: def.speed,
-      hitFlash: 0, shieldFlash: 0, noHitUntil: 0, lastHitAt: -1, retargets: 0,
+      hitFlash: 0, shieldFlash: 0, noHitUntil: 0, lastHitAt: -1, retargets: 0, lastDeflectAt: -1e9, deflectCount: 0, attackEta: -1, punishUntil: -1, evadesPass: 0, raidUntil: -1, outruns: 0,
       // campaign update
       skill: Math.min(1, Math.max(0, o.skill ?? 0.5)), tag: o.tag ?? null, squad: null, slot: 0,
       anchor: o.anchor ? { x: o.anchor.x, z: o.anchor.z } : null, shadow: false,
@@ -168,6 +168,8 @@ export function createEnemyManager(game, opts = {}) {
       }
       e.podsAlive = def.podOffsets.length;
     }
+    // mesh now, not at the next update: enemies spawned while paused (or by tools) are drawn at once
+    ensureModels(); attachMesh(e); e.mesh?.userData.tick?.(0, e);
     return e;
   }
 
@@ -398,7 +400,6 @@ export function createEnemyManager(game, opts = {}) {
 
   function syncMeshes(dt) {
     if (!game.scene) return;
-    const cam = game.camera;
     models?.setEnemyNight?.(game.world?.sky?.mood?.night ?? 0);
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
@@ -407,7 +408,6 @@ export function createEnemyManager(game, opts = {}) {
       if (!m) continue;
       m.position.copy(e.pos);
       m.quaternion.copy(e.quat);
-      m.userData.camDist = cam ? cam.position.distanceTo(e.pos) : 0;   // models: beacon size + silhouette scale
       m.userData.tick?.(dt, e);
     }
     for (const b of bombs) {

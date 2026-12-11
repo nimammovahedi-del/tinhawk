@@ -578,7 +578,8 @@ export function createMissionDirector(game) {
    */
   function stepElite(dt) {
     if (R.eliteN >= 2 || finalPhase() || R.phaseIndex < 1 || mission.state !== 'active' || R.def.elite === false) return;
-    if (mission.adapt < 0.45 || mission.losses > 0) { R.eliteHot = 0; return; }
+    // only for a pilot who is actually winning fights: high adapt alone also happens in a quiet phase
+    if (mission.adapt < 0.35 || mission.losses > 1 || R.kills < 4 || R.kills / Math.max(1, mission.flightTime / 60) < 1.2) { R.eliteHot = 0; return; }
     R.eliteHot += dt;
     if (R.eliteHot < 20 || mission.flightTime - R.lastElite < 120) return;
     R.eliteN++; R.lastElite = mission.flightTime; R.eliteHot = 0;

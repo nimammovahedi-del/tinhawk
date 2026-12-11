@@ -160,7 +160,7 @@ export function createScenery(game, theme, mat, plan) {
     const hedgeCol = C(theme.tree[1 % theme.tree.length]).lerp(C(theme.grass[1]), 0.25);
     chunked('hedges', hg, foliageMat, plan.veg.hedges, (it, i) => {
       Q.setFromAxisAngle(UP, it[3]); S3.set(it[4], it[5], 1); P3.set(it[0], it[1] - 0.1, it[2]); M.compose(P3, Q, S3); COL.copy(hedgeCol).multiplyScalar(0.85 + (i % 7) * 0.05);
-    });
+    }, 640, null, false, 700);
     // fences: 3.2 m panels
     const fb = new Builder();
     fb.add(box(3.2, 0.09, 0.05), wood, 0, 0.5, 0); fb.add(box(3.2, 0.09, 0.05), wood, 0, 0.95, 0); fb.add(box(0.11, 1.2, 0.11), wood, -1.6, 0.6, 0);
@@ -236,6 +236,7 @@ export function createScenery(game, theme, mat, plan) {
   const power = createPower(game);
   const passLampMat = new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }); owned.push(passLampMat);
   const strobeMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }); owned.push(strobeMat);
+  const markerMat = new THREE.MeshBasicMaterial({ color: '#ff7a24', toneMapped: false }); owned.push(markerMat);
   const markerOrange = theme.neon ? '#ff7a2a' : '#e2601c';
   const winDay = C('#232c36'), winNight = C(theme.window), lampDay = C('#6a6e72'), lampNight = C(theme.neon ? '#bff6ff' : '#ffe9bf');
   {
@@ -427,7 +428,7 @@ export function createScenery(game, theme, mat, plan) {
           for (let y = 1; y < H; y += 2.2) for (let k = 0; k < 4; k++) { const a0 = k * HALF_PI + Math.PI / 4, a1 = a0 + HALF_PI, r0 = 1.4 - 0.9 * y / H, r1 = 1.4 - 0.9 * (y + 2.2) / H; beam(s, [Math.cos(a0) * r0, y, Math.sin(a0) * r0], [Math.cos(a1) * r1, y + 2.2, Math.sin(a1) * r1], 0.04, (Math.floor(y / 4.4) % 2) ? theme.white : theme.accent); }
           s.add(box(1.6, 0.25, 1.6), darkMetal, 0, H, 0); s.add(box(3.4, 1.2, 3.4), theme.concrete, 0, -0.1, 0);
           // solid core in bold aviation bands so the mast reads from a distance
-          for (let y = 0, k = 0; y < H - 0.5; y += 3, k++) { const w0 = 1.0 - 0.45 * y / H, w1 = 1.0 - 0.45 * Math.min(H, y + 3) / H, g = new THREE.CylinderGeometry(w1 * 0.72, w0 * 0.72, Math.min(3, H - y), 4, 1); g.rotateY(Math.PI / 4); s.add(g, k % 2 ? theme.white : '#c8321e', 0, y + Math.min(3, H - y) / 2, 0); }
+          for (let y = 0, k = 0; y < H - 0.5; y += 3, k++) { const w0 = 1.0 - 0.45 * y / H, w1 = 1.0 - 0.45 * Math.min(H, y + 3) / H, g = new THREE.CylinderGeometry(w1 * 0.85, w0 * 0.85, Math.min(3, H - y), 8, 1); s.add(g, k % 2 ? theme.white : '#c8321e', 0, y + Math.min(3, H - y) / 2, 0); }
         } else {
           const n = Math.ceil(H / 2);
           for (let k = 0; k < n; k++) s.add(cyl(0.16, 0.18, 2, 6), stripe[k % 2], 0, 1 + k * 2, 0);
@@ -456,7 +457,7 @@ export function createScenery(game, theme, mat, plan) {
       _m.compose(_p.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), _q, _s.set(1, 1, 1)); g.applyMatrix4(_m); s.list.push(g);
     }
     // ---- structures laid out in world coordinates ----
-    const strobe = new Builder(); const lightGlow = new Builder();      // always-on amber lamps (pass gate, jetty)
+    const strobe = new Builder(), markerGlow = new Builder(); const lightGlow = new Builder();      // always-on amber lamps (pass gate, jetty)
     for (const d of plan.decor) {
       if (d.kind === 'jetty') {
         const y = d.deckY, c = Math.cos(d.rotY), sn = Math.sin(d.rotY), W = (l, t) => [d.x + l * c + t * sn, d.z - l * sn + t * c];
@@ -478,10 +479,10 @@ export function createScenery(game, theme, mat, plan) {
         const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux, y = d.deckY;
         const ya = d.ya ?? y, yb = d.yb ?? y, deckAt = t => ya + (yb - ya) * t - Math.sin(t * Math.PI) * 0.8, n = Math.ceil(L / 3);
         for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n; const p0 = [ax + ux * L * t0, deckAt(t0), az + uz * L * t0], p1 = [ax + ux * L * t1, deckAt(t1), az + uz * L * t1]; const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2, mz = (p0[2] + p1[2]) / 2, ry = Math.atan2(-uz, ux), pitch = Math.atan2(p1[1] - p0[1], L / n);
-          body.add(box(L / n + 0.1, 0.22, d.w), mixHex(wood, theme.metal, 0.3), mx, my, mz, 0, ry, pitch, () => 0.9 + hash2(k, 7) * 0.2);
-          for (const sd of [-1, 1]) body.add(box(L / n + 0.1, 0.75, 0.3), mixHex(theme.metal, '#22262a', 0.35), mx + nx * (d.w / 2 + 0.15) * sd, my - 0.25, mz + nz * (d.w / 2 + 0.15) * sd, 0, ry, pitch);   // edge girders
-          for (const sd of [-1, 1]) for (const [t, yy] of [[t0, p0[1]], [(t0 + t1) / 2, my]]) { const px = ax + ux * L * t + nx * (d.w / 2 + 0.1) * sd, pz = az + uz * L * t + nz * (d.w / 2 + 0.1) * sd; body.add(box(0.09, 1.15, 0.09), darkMetal, px, yy + 0.6, pz); }
-          for (const sd of [-1, 1]) for (const hy of [1.15, 0.6]) body.add(box(L / n + 0.1, hy > 1 ? 0.09 : 0.05, hy > 1 ? 0.12 : 0.05), hy > 1 ? mixHex(wood, theme.white, 0.2) : darkMetal, mx + nx * (d.w / 2 + 0.1) * sd, my + hy, mz + nz * (d.w / 2 + 0.1) * sd, 0, ry, pitch);
+          body.add(box(L / n + 0.1, 0.4, d.w + 0.3), mixHex(mixHex(wood, theme.white, 0.45), theme.metal, 0.2), mx, my, mz, 0, ry, pitch, () => 0.9 + hash2(k, 7) * 0.2);
+          for (const sd of [-1, 1]) body.add(box(L / n + 0.1, 0.95, 0.4), mixHex(theme.white, theme.metal, 0.35), mx + nx * (d.w / 2 + 0.15) * sd, my - 0.25, mz + nz * (d.w / 2 + 0.15) * sd, 0, ry, pitch);   // edge girders
+          for (const sd of [-1, 1]) for (const [t, yy] of [[t0, p0[1]], [(t0 + t1) / 2, my]]) { const px = ax + ux * L * t + nx * (d.w / 2 + 0.1) * sd, pz = az + uz * L * t + nz * (d.w / 2 + 0.1) * sd; body.add(box(0.14, 1.2, 0.14), mixHex(theme.white, theme.metal, 0.4), px, yy + 0.6, pz); }
+          for (const sd of [-1, 1]) for (const hy of [1.15, 0.6]) body.add(box(L / n + 0.1, hy > 1 ? 0.18 : 0.1, hy > 1 ? 0.2 : 0.1), hy > 1 ? theme.white : mixHex(theme.white, theme.metal, 0.4), mx + nx * (d.w / 2 + 0.1) * sd, my + hy, mz + nz * (d.w / 2 + 0.1) * sd, 0, ry, pitch);
         }
         // two river piers at the third points with cutwaters
         for (const t of [1 / 3, 2 / 3]) {
@@ -504,12 +505,14 @@ export function createScenery(game, theme, mat, plan) {
         const [ax, az] = d.a, [bx, bz] = d.b, N = 30;
         const P = t => [ax + (bx - ax) * t, d.ya + (d.yb - d.ya) * t - Math.sin(t * Math.PI) * d.sag, az + (bz - az) * t];
         for (let k = 0; k < N; k++) { beam(body, P(k / N), P((k + 1) / N), 0.06, darkMetal); }
-        for (let k = 1; k < 12; k++) { const p = P(k / 12); if (k % 2) lightGlow.add(new THREE.IcosahedronGeometry(0.32, 0), '#ffffff', p[0], p[1] - 0.9, p[2]); else body.add(new THREE.IcosahedronGeometry(0.6, 1), markerOrange, p[0], p[1], p[2]); }
+        const span = Math.hypot(bx - ax, bz - az), nb = Math.max(4, Math.round(span / 6));
+        for (let k = 1; k < nb; k++) { const p = P(k / nb); markerGlow.add(new THREE.IcosahedronGeometry(0.8, 1), '#ffffff', p[0], p[1] - 0.2, p[2]); }   // lit 1.6 m marker balls every 6 m
         // day strobes on both mast tops
-        for (const [x, y, z] of [[ax, d.ya + 1.9, az], [bx, d.yb + 1.9, bz]]) strobe.add(new THREE.IcosahedronGeometry(0.55, 1), '#ffffff', x, y, z);
+        for (const [x, y, z] of [[ax, d.ya + 1.9, az], [bx, d.yb + 1.9, bz]]) strobe.add(new THREE.IcosahedronGeometry(0.9, 1), '#ffffff', x, y, z);
       }
     }
     if (!lightGlow.empty) { const lm = new THREE.Mesh(lightGlow.build(false), passLampMat); lm.name = 'pass-lamps'; group.add(lm); }
+    if (!markerGlow.empty) { const mm = new THREE.Mesh(markerGlow.build(false), markerMat); mm.name = 'pass-markers'; mm.userData.noShadow = true; group.add(mm); }
     if (!strobe.empty) { const sm = new THREE.Mesh(strobe.build(false), strobeMat); sm.name = 'pass-strobes'; sm.userData.noShadow = true; group.add(sm); }
     for (const d of plan.decor) {
       const fn = kinds[d.kind]; if (!fn) continue;
@@ -759,7 +762,7 @@ export function createScenery(game, theme, mat, plan) {
     for (const r of rotors) r.rotation.z += dt * (0.25 + wind * 0.09);
     water.update(dt, mood, time); life.update(dt, mood, time);
     { const t = time || 0, on = (t % 1.6) < 0.45, k = 0.35 + 0.65 * Math.max(night, 0.25); beaconRed.color.setRGB(on ? 1.6 * k : 0.12, on ? 0.18 * k : 0.02, on ? 0.1 * k : 0.01); const on2 = ((t + 0.8) % 1.2) < 0.5; beaconAmber.color.setRGB(on2 ? 1.5 * k : 0.15, on2 ? 0.75 * k : 0.08, on2 ? 0.2 * k : 0.02); passLampMat.color.setRGB(1.0 + night, 0.6 + night * 0.6, 0.2 + night * 0.2);
-      const ph = t % 1.5, fl = ph < 0.07 || (ph > 0.2 && ph < 0.27); strobeMat.color.setScalar(fl ? 4 : 0.18); }
+      const ph = t % 1.5, fl = ph < 0.07 || (ph > 0.2 && ph < 0.27); strobeMat.color.setScalar(fl ? 9 : 0.25); markerMat.color.setRGB(1.6 + night * 0.8, 0.62 + night * 0.3, 0.16); }
     // hide instanced chunks that are entirely inside the fog
     const cam = game.camera, far = game.scene && game.scene.fog ? game.scene.fog.far * 1.02 : 1e9;
     { const nk = game.world?.terrain?.material?.userData?.nearK; if (nk) nk.value = game.settings?.quality === 'low' ? 0.6 : 1; }

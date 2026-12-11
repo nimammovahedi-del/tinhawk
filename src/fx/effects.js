@@ -172,19 +172,20 @@ export function createFx(game) {
     const bx = vel ? vel.x * 0.3 : 0, by = vel ? vel.y * 0.3 : 0, bz = vel ? vel.z * 0.3 : 0;
     const B = T.fireBright * (opts.bright ?? 1);
     // 1. flash
-    flash(pos, k * 7, 0.11, 1);
-    gl(pos.x, pos.y, pos.z, bx, by, bz, 0.6, k * 3, k * 6, hdr(fireMid, B * 0.9), fireDeep, 0.7, 2, 0, SHAPE.GLOW);
+    flash(pos, k * 9, 0.13, 1.5);
+    farFlash(pos, k);
+    gl(pos.x, pos.y, pos.z, bx, by, bz, 0.8, k * 4.5, k * 9, hdr(fireMid, B * 0.9), fireDeep, 0.7, 2, 0, SHAPE.GLOW);
     // 2. fireball: a short white-hot core, then a body of orange fire that expands, rises and cools to red
     const nFire = Math.round(clamp(10 + k * 4, 10, 44) * q);
     for (let i = 0; i < nFire; i++) {
-      _v.set(rnd(1), rnd(1) * 0.8 + 0.2, rnd(1)).normalize().multiplyScalar((1.5 + k * 2.6) * (0.3 + Math.random() * 0.8));
-      const life = 0.65 + Math.random() * 0.75 + k * 0.06;
+      _v.set(rnd(1), rnd(1) * 0.8 + 0.2, rnd(1)).normalize().multiplyScalar((2.2 + k * 3.9) * (0.3 + Math.random() * 0.8));
+      const life = 0.9 + Math.random() * 0.9 + k * 0.08;
       const j = gl(pos.x + _v.x * 0.2, pos.y + _v.y * 0.2, pos.z + _v.z * 0.2, bx + _v.x, by + _v.y + k * 0.4, bz + _v.z,
-        life, k * (1.2 + Math.random() * 0.6), k * (3.0 + Math.random() * 1.4), hdr(fireMid, B * 1.15), fireDeep, 1, 2.6, -2.5);
+        life, k * (1.8 + Math.random() * 0.9), k * (4.5 + Math.random() * 2.1), hdr(fireMid, B * 1.15), fireDeep, 1, 2.6, -2.5);
       glow.r1[j] *= B; glow.g1[j] *= B; glow.b1[j] *= B; glow.a1[j] = 0.75;
       if (i % 3 === 0) {   // hot core: only the first fifth of the fireball's life
         const h = gl(pos.x + _v.x * 0.1, pos.y + _v.y * 0.1, pos.z + _v.z * 0.1, bx + _v.x * 0.6, by + _v.y * 0.6, bz + _v.z * 0.6,
-          life * 0.22, k * (1.0 + Math.random() * 0.5), k * 2.0, hdr(fireHot, B * 1.3), fireMid, 1, 3, 0);
+          life * 0.25, k * (1.5 + Math.random() * 0.75), k * 3.0, hdr(fireHot, B * 1.8), fireMid, 1, 3, 0);
         glow.a1[h] = 0.6;
       }
     }
@@ -193,7 +194,7 @@ export function createFx(game) {
     for (let i = 0; i < nSmoke; i++) {
       _v.set(rnd(1), Math.random() * 0.8 + 0.3, rnd(1)).normalize().multiplyScalar((1 + k * 1.3) * (0.4 + Math.random() * 0.7));
       const j = sm(pos.x + _v.x * 0.3, pos.y + _v.y * 0.3, pos.z + _v.z * 0.3, bx * 0.6 + _v.x, by * 0.4 + _v.y + 1, bz * 0.6 + _v.z,
-        3.5 + Math.random() * 3.5 + k * 0.3, k * (0.6 + Math.random() * 0.3), k * (2.6 + Math.random() * 1.6), smokeDark, smokeCol, 0.95, 1.1, -1.4, 1);
+        4.5 + Math.random() * 2 + k * 0.2, k * (0.9 + Math.random() * 0.4), k * (3.6 + Math.random() * 2.2), smokeDark, smokeCol, 0.95, 1.1, -1.4, 1);
       smoke.fadeIn[j] = 0.12 + Math.random() * 0.1;
     }
     // 4. sparks and 5. debris
@@ -205,8 +206,13 @@ export function createFx(game) {
         addDebris(pos.x, pos.y, pos.z, bx * 1.4 + rnd(sp), by * 1.4 + rnd(sp) + 5, bz * 1.4 + rnd(sp), 0.12 + Math.random() * 0.22 * Math.min(k, 4), Math.random() < 0.35);
       }
     }
-    // 6. shock ring
-    ring(pos, k * 7, 0.2, hdr(fireHot, 0.7), 0.22);
+    // 6. shock ring and a skirt of dust and fragments thrown out sideways, sagging as it slows
+    ring(pos, k * 9, 0.22, hdr(fireHot, 0.8), 0.25);
+    for (let i = 0, n = Math.round(12 * q); i < n; i++) {
+      const a = i / n * 6.283 + rnd(0.2), sp = 4 + k * 3.2;
+      const j = sm(pos.x, pos.y, pos.z, bx + Math.cos(a) * sp, by - 0.5 + rnd(1), bz + Math.sin(a) * sp, 3 + Math.random() * 2, k * 0.5, k * (1.8 + Math.random()), smokeCol, dustCol, 0.55, 1.8, 1.5, 1);
+      smoke.fadeIn[j] = 0.05;
+    }
     // 7. ground: dust skirt, scorch or splash
     const gy = surfaceY(pos.x, pos.z), above = pos.y - gy;
     if (above < k * 3 || opts.ground) {
@@ -224,6 +230,10 @@ export function createFx(game) {
 
   /** A bomb on the ground: a hard ground flash, a dust ring racing out to the blast radius, a dirt column,
    *  thrown dirt clods and a crater scorch matched to the blast size. R = blast radius (m). */
+  // a short flash drawn through the halo pool, which has a minimum screen size, so a kill at 300+ m still pops
+  const FF = { x: new Float32Array(16), y: new Float32Array(16), z: new Float32Array(16), s: new Float32Array(16), t: new Float32Array(16), n: 0 };
+  let lastDtR = 0.016;
+  function farFlash(pos, k) { const i = FF.n++ % 16; FF.x[i] = pos.x; FF.y[i] = pos.y; FF.z[i] = pos.z; FF.s[i] = Math.max(k * 6, camDist(pos) * 0.035); FF.t[i] = 0.35; }   // ~15+ px wide at any range
   function groundBlast(pos, R) {
     const gy = surfaceY(pos.x, pos.z), q = low() ? 0.55 : 1;
     if (isWater(pos.x, pos.z)) { splash(pos.x, pos.z, Math.min(10, R * 0.35)); return; }
@@ -453,7 +463,8 @@ export function createFx(game) {
     halo.count = 0;
     const list = game.enemies?.list, cam = game.camera;
     if (!list || !cam || T.haloScale <= 0) { halo.finish(fx.clock); return; }
-    const t = fx.clock, gc = enemyGlowColor(), cp = cam.position, sizeK = T.haloScale * (0.55 + 1.5 * night), aK = 0.6 + 0.4 * night;
+    const t = fx.clock, gc = enemyGlowColor(), cp = cam.position, sizeK = T.haloScale * (0.55 + 1.5 * night), aK = 1.0;
+    halo.uniforms.uMinPx.value = 4 - 1.6 * night;     // by day a light needs ~4 px to be found at all
     const put = (e, lights) => {
       const sc = e.mesh?.scale?.x || 1;
       for (let j = 0; j < lights.length; j++) {
@@ -473,6 +484,11 @@ export function createFx(game) {
     for (let i = 0; i < list.length; i++) { const e = list[i], ls = e.mesh?.userData?.lights; if (ls && e.mesh.visible !== false) put(e, ls); }
     const bombs = game.enemies.bombs;
     if (bombs) for (let i = 0; i < bombs.length; i++) { const b = bombs[i], ls = b.mesh?.userData?.lights; if (ls && b.alive !== false) put(b, ls); }
+    const fk = flashK();
+    for (let i = 0; i < 16; i++) if (FF.t[i] > 0) {
+      const a = FF.t[i] / 0.35; FF.t[i] -= lastDtR;
+      halo.put(FF.x[i], FF.y[i], FF.z[i], FF.s[i] * (0.6 + 0.4 * a), fireHot.r * 3, fireHot.g * 3, fireHot.b * 3, Math.min(1.6, 1.6 * a * fk), SHAPE.GLOW);
+    }
     halo.finish(t);
   }
   const CONTACT_ASP = { scout: 1.7, kamikaze: 2.3, bomber: 1.6, splitter: 1.9, swarmlet: 1.5, carrier: 2.6, carrierPod: 1.7, jammer: 1.4, hunter: 1.9, courier: 2.5, heavy: 1.6 };
@@ -710,6 +726,7 @@ export function createFx(game) {
 
   /** dtReal: wall-clock frame time (for hit-stop and shake); dt: simulation time (for particles). */
   fx.update = (dtReal, dt) => {
+    lastDtR = dtReal || 0;
     // feel
     if (fx.hitstop > 0) { fx.hitstop -= dtReal; fx.timeScale = T.hitstopScale; } else fx.timeScale = 1;
     fx.trauma = Math.max(0, fx.trauma - T.shakeDecay * dtReal);

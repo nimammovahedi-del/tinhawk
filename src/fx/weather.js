@@ -14,7 +14,7 @@ import { createSprites, SHAPE } from './particles.js';
 import { DECAL } from './decals.js';
 
 const T = registerTuning('weather', {
-  rainDrops: 2600, rainBox: 22, rainFall: 15, rainStretch: 0.05, rainAlpha: 0.42,
+  rainDrops: 4400, rainBox: 22, rainFall: 17, rainStretch: 0.055, rainAlpha: 0.55,
   mist: 1, leaves: 1, boltEvery: 11, boltWidth: 2.2,
 }, {
   rainDrops: { min: 0, max: 6000, step: 100 }, rainBox: { min: 10, max: 60, step: 1 }, rainFall: { min: 4, max: 30, step: 0.5 }, rainStretch: { min: 0, max: 0.15, step: 0.005 },
@@ -106,8 +106,9 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
     const len = top.distanceTo(ground), n = 46;
     const W = T.boltWidth * clamp(camPos.distanceTo(ground) / 500, 0.6, 3);
     jag(top, ground, n, len * 0.09, pts, 0);
-    for (let i = 0; i < n; i++) { ribbon(pts[i], pts[i + 1], W * (1.2 - 0.5 * i / n), camPos, 1); }
-    for (let i = 0; i < n; i++) { ribbon(pts[i], pts[i + 1], W * 7, camPos, 0.18); }      // glow sheath
+    for (let i = 0; i < n; i++) { ribbon(pts[i], pts[i + 1], W * (2.0 - 0.7 * i / n), camPos, 1); }   // hot core
+    for (let i = 0; i < n; i++) { ribbon(pts[i], pts[i + 1], W * 4, camPos, 0.35); }     // inner glow
+    for (let i = 0; i < n; i++) { ribbon(pts[i], pts[i + 1], W * 10, camPos, 0.12); }    // outer sheath
     const nb = 3 + ((Math.random() * 4) | 0);
     for (let b = 0; b < nb; b++) {
       const at = 4 + ((Math.random() * (n * 0.65)) | 0);
@@ -122,6 +123,19 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
     boltGeo.attributes.position.needsUpdate = true; boltGeo.attributes.aA.needsUpdate = true; boltGeo.attributes.aI.needsUpdate = true;
     boltGeo.setDrawRange(0, vCount);
   }
+  // glow sprites along the channel and a cloud glow on the bolt's side of the sky (clamped nearer the camera so fog keeps it)
+  const boltGlowCol = new THREE.Color(0.7, 0.78, 1.0);
+  function boltGlow(k, cp, channel = true) {
+    const fk = game.tuning?.post?.flashScale ?? 1, Wd = T.boltWidth * clamp(cp.distanceTo(boltGround) / 500, 0.6, 3);
+    if (channel) for (let i = 0; i <= 46; i += 3) {
+      const p = pts[i], j = glow.spawn(p.x, p.y, p.z, 0, 0, 0, 0.16, Wd * 14, Wd * 18, SHAPE.GLOW);
+      glow.color(j, _c.copy(boltGlowCol).multiplyScalar(1.6 * k * fk), boltGlowCol, 0.5 * k, 0); glow.fadeIn[j] = 0;
+    }
+    _v.subVectors(boltTop, cp); const d = _v.length(), near = Math.min(d, 650); _v.multiplyScalar(near / d).add(cp);
+    const j = glow.spawn(_v.x, _v.y, _v.z, 0, 0, 0, 0.28, near * 0.7, near * 0.9, SHAPE.GLOW);
+    glow.color(j, _c.copy(boltGlowCol).multiplyScalar(0.9 * k * fk), boltGlowCol, 0.45 * k, 0); glow.fadeIn[j] = 0;
+  }
+  let boltPulseDone = -1;
   let boltT = -1, boltPulse = [0, 0.07, 0.19, 0.31], boltDur = 0.45, nextStrike = 8 + Math.random() * 10, gustKick = 0;
   const strikePos = new THREE.Vector3();
   /** Lightning now. pos: ground point (optional, else random around the camera). cloud: intra-cloud flash only. */
@@ -143,7 +157,10 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
     }
     boltT = 0; boltDur = 0.35 + Math.random() * 0.3; boltPulse[2] = 0.14 + Math.random() * 0.1; boltPulse[3] = cloud ? 9 : 0.26 + Math.random() * 0.12;
     const amt = clamp(1.25 - dist / 1800, 0.35, 1) * (cloud ? 0.55 : 1);
-    w?.sky?.flash?.(amt);
+    w?.sky?.flash?.(amt * 0.7);          // flatter sky flash; the light is localised by boltGlow
+    boltPulseDone = 0;
+    if (!cloud) boltGlow(amt, cp);
+    else { _v.copy(boltTop.set(strikePos.x, 500, strikePos.z)); boltGlow(amt * 0.6, cp, false); }
     fx.lightning = amt;
     if (!cloud) {
       game.events.emit('weather:lightning', { pos: strikePos.clone(), distance: dist });
@@ -215,7 +232,7 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
 
       // ---- rain
       rain.count = 0;
-      const want = Math.min(low() ? 800 : MAX_DROPS, Math.round(T.rainDrops * clamp(W.rain, 0, 1)));
+      const want = Math.min(low() ? 800 : MAX_DROPS, Math.round(T.rainDrops * Math.pow(clamp(W.rain, 0, 1), 1.4)));   // storm clearly heavier than rain
       if (want > 0) {
         const B = T.rainBox, fall = T.rainFall, wnd = fx.wind, cv = fx.camVel;
         if (!rainInit) { rainInit = true; }
@@ -224,12 +241,14 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
         for (let i = 0; i < want; i++) {
           const k = dk[i];
           // drop positions live in a unit cube that scrolls with the wind; wrapped around the camera
-          dx[i] += (wnd.x * 0.9) * dt / (2 * B); dz[i] += (wnd.z * 0.9) * dt / (2 * B); dy[i] -= fall * k * dt / (2 * B);
+          dx[i] += (wnd.x * 1.2) * dt / (2 * B); dz[i] += (wnd.z * 1.2) * dt / (2 * B); dy[i] -= fall * k * dt / (2 * B);
           let x = cp.x + (((dx[i] * 2 * B - cp.x) % (2 * B)) + 3 * B) % (2 * B) - B;
           let y = cp.y + (((dy[i] * 2 * B - cp.y) % (2 * B)) + 3 * B) % (2 * B) - B;
           let z = cp.z + (((dz[i] * 2 * B - cp.z) % (2 * B)) + 3 * B) % (2 * B) - B;
-          const vx = wnd.x * 0.9 - cv.x, vy = -fall * k - cv.y, vz = wnd.z * 0.9 - cv.z;
-          rain.putStreak(x, y, z, 0.018 + k * 0.012, rainCol.r, rainCol.g, rainCol.b, a * k, vx, vy, vz, T.rainStretch);
+          const vx = wnd.x * 1.2 - cv.x, vy = -fall * k - cv.y, vz = wnd.z * 1.2 - cv.z;
+          // the nearest streaks are wider and brighter: they are what sells the rain on an FPV feed
+          const dd = (x - cp.x) * (x - cp.x) + (y - cp.y) * (y - cp.y) + (z - cp.z) * (z - cp.z), near = dd < 49 ? 1 + (1 - dd / 49) * 0.8 : 1;
+          rain.putStreak(x, y, z, (0.02 + k * 0.014) * near, rainCol.r, rainCol.g, rainCol.b, Math.min(1, a * k * near), vx, vy, vz, T.rainStretch);
         }
         // splashes on the ground / water close below
         const g = surf(cp.x, cp.z), agl = cp.y - g;
@@ -262,7 +281,12 @@ export function createWeather(game, fx, { smoke, fine, glow, decals }) {
         boltT += dtReal;
         let I = 0;
         for (let pi = 0; pi < 4; pi++) { const d = boltT - boltPulse[pi]; if (d >= 0 && d < 0.09) I = Math.max(I, 1 - d / 0.09); }
-        if (boltT > boltPulse[2] && boltT < boltPulse[2] + 0.02) w.sky?.flash?.(0.55);
+        // re-strikes: each pulse flickers the sky and the channel glow again, a little weaker
+        for (let pi = boltPulseDone + 1; pi < 4; pi++) if (boltT >= boltPulse[pi]) {
+          boltPulseDone = pi; const kk = 0.75 - pi * 0.12;
+          w.sky?.flash?.(0.5 * kk); fx.lightning = Math.max(fx.lightning || 0, 0.6 * kk);
+          if (game.camera) boltGlow(kk, game.camera.position, bolt.visible);
+        }
         boltMat.uniforms.uI.value = I;
         if (boltT > boltDur && boltT > boltPulse[3] + 0.1) { boltT = -1; bolt.visible = false; }
       }
