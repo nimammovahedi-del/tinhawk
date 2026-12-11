@@ -12,9 +12,9 @@ function setup(throttle = 0.5) {
 }
 const count = (game, n) => game.eventLog.filter(e => e.name === n).length;
 
-test('cruising drains a full battery in about 150 s', () => {
+test('cruising drains a full battery in about 235 s', () => {
   const { game, battery, p } = setup(0.5);
-  run(game, 150, [battery]);
+  run(game, 235, [battery]);
   assert.ok(p.battery < 0.03 && p.battery >= 0, `battery ${p.battery}`);
   assert.ok(Math.abs(1 - p.battery - 1) < 0.03);
 });
@@ -25,7 +25,7 @@ test('hovering drains slower than full throttle; boost drains much faster', () =
   for (const s of [a, b, c]) run(s.game, 10, [s.battery]);
   assert.ok(a.p.battery > b.p.battery);
   assert.ok(b.p.battery > c.p.battery);
-  assert.ok((1 - c.p.battery) / (1 - b.p.battery) > 2.5);
+  assert.ok((1 - c.p.battery) / (1 - b.p.battery) > 2.0);
 });
 
 test('only drains while flying', () => {
@@ -46,7 +46,7 @@ test('does not drain when the game is paused', () => {
 
 test('battery:low once at 25% and battery:critical once at 10%', () => {
   const { game, battery, p } = setup();
-  run(game, 200, [battery]);
+  run(game, 320, [battery]);
   assert.equal(count(game, 'battery:low'), 1);
   assert.equal(count(game, 'battery:critical'), 1);
   const low = game.eventLog.find(e => e.name === 'battery:low');
@@ -59,7 +59,7 @@ test('battery:low once at 25% and battery:critical once at 10%', () => {
 
 test('empty battery destroys the player once with cause battery', () => {
   const { game, battery, p } = setup();
-  run(game, 200, [battery]);
+  run(game, 320, [battery]);
   assert.equal(p.alive, false);
   assert.deepEqual(p.log.filter(l => l[0] === 'destroy'), [['destroy', 'battery']]);
 });
@@ -67,7 +67,7 @@ test('empty battery destroys the player once with cause battery', () => {
 test('empty battery destroy is not repeated while still flying', () => {
   const { game, battery, p } = setup();
   p.destroy = function (c) { this.log.push(['destroy', c]); }; // does not change state
-  run(game, 200, [battery]);
+  run(game, 320, [battery]);
   assert.equal(p.log.filter(l => l[0] === 'destroy').length, 1);
 });
 
@@ -85,11 +85,11 @@ test('player kills recharge, other kills do not, capped at 1', () => {
 
 test('launch refills and re-arms warnings', () => {
   const { game, battery, p } = setup();
-  run(game, 140, [battery]);
+  run(game, 220, [battery]);
   assert.equal(count(game, 'battery:low'), 1);
   p.deploy(); game.events.emit('player:launch', { pad: {}, index: 0 });
   assert.equal(p.battery, 1);
-  run(game, 140, [battery]);
+  run(game, 220, [battery]);
   assert.equal(count(game, 'battery:low'), 2);
   assert.equal(count(game, 'battery:critical'), 2);
 });

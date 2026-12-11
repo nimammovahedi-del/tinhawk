@@ -226,7 +226,7 @@ export function createInput(domElement) {
       if (!domElement || !domElement.requestPointerLock || locked) return;
       try {
         const p = domElement.requestPointerLock({ unadjustedMovement: true });
-        if (p && p.catch) p.catch(() => { try { domElement.requestPointerLock(); } catch { /* ignore */ } });
+        if (p && p.catch) p.catch(() => { try { const p2 = domElement.requestPointerLock(); if (p2 && p2.catch) p2.catch(() => {}); } catch { /* ignore */ } });
       } catch { try { domElement.requestPointerLock(); } catch { /* ignore */ } }
     },
     exitPointerLock() { if (doc && locked) doc.exitPointerLock(); },

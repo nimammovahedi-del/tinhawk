@@ -88,10 +88,11 @@ export const ENEMY_TYPES = {
     standoff: 320, loiterRadius: 80, launchDelay: 6,
     launchKamikazeEvery: 9, launchPackEvery: 14, packSize: 5,
     pod: 'carrierPod',
-    // pod positions in the carrier's local space (nose toward +Z, +Y up). The mesh builder
-    // should put the engine pods here so the collision spheres line up with the visuals.
+    // pod positions in the carrier's local space (nose toward +Z, +Y up): the tips of the
+    // forward / aft pylon wings of the carrier mesh (wings span x +-11 at z +-6, y -0.6).
+    // The mesh builder should put the engine pods here so collision spheres match the visuals.
     podOffsets: [
-      [14, -2, 8], [-14, -2, 8], [14, -2, -8], [-14, -2, -8],
+      [12.5, -0.6, 6], [-12.5, -0.6, 6], [12.5, -0.6, -6], [-12.5, -0.6, -6],
     ],
     immuneWhilePods: true,
     prefs: { village: 0.2, plant: 1.0, relay: 0.1 },

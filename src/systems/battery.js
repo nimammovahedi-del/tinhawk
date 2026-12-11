@@ -3,11 +3,11 @@ import { registerTuning } from '../config.js';
 import { clamp01 } from '../core/math.js';
 
 const T = registerTuning('battery', {
-  baseDrain: 0.0030,       // fraction/s even when hovering
-  throttleDrain: 0.0073,   // extra fraction/s at full throttle (cruise at 0.5 throttle ~ 150 s)
+  baseDrain: 0.0020,       // fraction/s even when hovering
+  throttleDrain: 0.0045,   // extra fraction/s at full throttle (half throttle lasts ~235 s, full throttle ~155 s)
   defaultThrottle: 0.5,    // used when the player exposes no flight.throttle
-  boostMult: 3,            // total drain multiplier while boosting
-  killRecharge: 0.03,      // fraction gained per player kill
+  boostMult: 2.2,           // total drain multiplier while boosting
+  killRecharge: 0.05,      // fraction gained per player kill
   lowLevel: 0.25,
   criticalLevel: 0.10,
 }, {

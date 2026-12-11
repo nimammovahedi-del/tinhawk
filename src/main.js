@@ -79,8 +79,8 @@ game.debugPanel = createDebugPanel(game);
 const rotorMat = new THREE.MeshBasicMaterial({ color: '#101216', transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
 const rotors = new THREE.Group();
 for (const s of [-1, 1]) {
-  const d = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), rotorMat);
-  d.position.set(s * 0.33, 0.215, -0.42); d.rotation.set(-1.32, 0, s * 0.18); d.renderOrder = 999; rotors.add(d);
+  const d = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), rotorMat);
+  d.position.set(s * 0.47, 0.31, -0.42); d.rotation.set(-1.2, 0, s * 0.35); d.renderOrder = 999; rotors.add(d);
 }
 camera.add(rotors);
 
@@ -99,7 +99,7 @@ resize();
 const E = game.events;
 function startRun() {
   world.reset();
-  game.enemies.clear();
+  game.enemies.clear(); game.combat.reset?.();
   for (const s of Object.values(game.systems)) s.reset?.();
   game.fx.reset();
   game.time.now = 0; game.time.scale = 1;

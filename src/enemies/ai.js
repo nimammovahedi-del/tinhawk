@@ -108,13 +108,16 @@ export function separation(e, ctx, radius, weight, out) {
   const n = ctx.grid.query(e.pos.x, e.pos.z, radius + 6);
   for (let i = 0; i < n; i++) {
     const o = NEIGH[i];
-    if (o === e || !o.alive || o.def.attached || o === e.parent) continue;
+    if (o === e || !o.alive || o.def.attached || o === e.parent || o.parent === e) continue;
     const r = radius + o.radius;
     _a.subVectors(e.pos, o.pos);
     const d2 = _a.lengthSq();
     if (d2 >= r * r || d2 < 1e-8) continue;
     const d = Math.sqrt(d2);
-    out.addScaledVector(_a, (weight * (1 - d / r)) / d);
+    // heavier neighbours push harder, light ones barely move a heavy enemy
+    const mo = o.def.mass || 1, me = e.def.mass || 1;
+    const m = Math.min(1, (2 * mo) / (mo + me));
+    out.addScaledVector(_a, (weight * m * (1 - d / r)) / d);
   }
   return out;
 }

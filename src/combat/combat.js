@@ -8,7 +8,7 @@ import { LAYOUT } from '../world/layout.js';
 import { sweptSpheres, sweptSphereTarget, lerpPoint } from './collision.js';
 
 export const COMBAT_TUNING = registerTuning('combat', {
-  ramMinSpeed: 16,        // closing speed (m/s) at or above which contact is a ram, below it a bump
+  ramMinSpeed: 20,        // ram if the player's speed OR the closing speed reaches this (m/s); else a bump
   hitBonus: 0.6,          // extra radius added to the player for ram tests (m)
   ramDamage: 1,
   boostRamDamage: 2,
@@ -16,7 +16,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
   ramKeepSpeed: 0.92,     // fraction of speed the player keeps after a killing ram
   ramDeflect: 0.55,       // fraction of the closing speed removed when a ram does not kill
   hitCooldown: 0.35,      // s before the same enemy can be hit again after a non-lethal ram
-  bumpHullScale: 1,       // multiplies def.bumpHull
+  bumpHull: 12,           // hull damage of a slow bump
   bumpKnock: 9,           // m/s separation impulse on a bump
   bumpCooldown: 0.5,
   hitstopRam: 0.05,       // non-lethal ram
@@ -48,7 +48,7 @@ export const COMBAT_TUNING = registerTuning('combat', {
   ramKeepSpeed: { min: 0.3, max: 1, step: 0.01 },
   ramDeflect: { min: 0, max: 1.5, step: 0.05 },
   hitCooldown: { min: 0, max: 1.5, step: 0.05 },
-  bumpHullScale: { min: 0, max: 4, step: 0.1 },
+  bumpHull: { min: 0, max: 50, step: 1 },
   bumpKnock: { min: 0, max: 30, step: 0.5 },
   bumpCooldown: { min: 0, max: 2, step: 0.05 },
   hitstopRam: { min: 0, max: 0.3, step: 0.005 },
@@ -139,7 +139,8 @@ export function createCombat(game) {
       return;
     }
 
-    if (closing >= T.ramMinSpeed) {
+    const pSpeed = P.vel.length();
+    if (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) {
       const dmg = boosted ? T.boostRamDamage : T.ramDamage;
       const killed = E.damage(e, dmg, 'ram', { byPlayer: true, boosted });
       stats.rams++;
@@ -165,7 +166,7 @@ export function createCombat(game) {
       e.noHitUntil = tNow + T.bumpCooldown;
       emit('bump', { enemy: e, pos: _hitPos, speed: closing });
       emit('fx:shake', { amount: T.shakeBump });
-      const hull = (def.bumpHull || 0) * T.bumpHullScale;
+      const hull = T.bumpHull;
       if (hull > 0 && P.alive) P.damage(hull, 'bump');
     }
   }
@@ -335,6 +336,8 @@ export function createCombat(game) {
 
   const combat = {
     lock: null, stats,
+    /** Live ram threshold (m/s) for the HUD. */
+    get ramMinSpeed() { return T.ramMinSpeed; },
     update, getAimAssist,
     reset() { combat.lock = null; buildingCd = 0; },
     dispose() { unsub?.(); },
