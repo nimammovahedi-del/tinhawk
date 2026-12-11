@@ -4,11 +4,11 @@
 // Only live particles are packed and uploaded each frame. No allocations per frame.
 import * as THREE from 'three';
 
-export const SHAPE = { SMOKE: 0, FIRE: 1, STREAK: 2, GLOW: 3, RING: 4, LEAF: 5, DOT: 6, MIST: 7, CHUNK: 8 };
+export const SHAPE = { SMOKE: 0, FIRE: 1, STREAK: 2, GLOW: 3, RING: 4, LEAF: 5, DOT: 6, MIST: 7, CHUNK: 8, CONTACT: 9 };
 
 const VERT = `
   attribute vec4 iPos; attribute vec4 iCol; attribute vec4 iMisc; attribute vec4 iVel;
-  uniform vec2 uRes; uniform float uMinPx; uniform vec2 uNear;
+  uniform vec2 uRes; uniform float uMinPx, uMaxPx; uniform vec2 uNear;
   varying vec2 vUv; varying vec4 vCol; varying float vSeed, vShape, vDepth;
   void main(){
     vec4 mv = modelViewMatrix * vec4(iPos.xyz, 1.0);
@@ -17,8 +17,13 @@ const VERT = `
     vUv = q + 0.5; vCol = iCol; vSeed = iMisc.z; vShape = iMisc.w; vDepth = -mv.z;
     if (mv.z > -0.25) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     // keep tiny far sprites at least uMinPx tall, and fade sprites that are about to fill the lens
+    // smoke and fire right at the lens shrink so a close kill streams past instead of filling the frame
+    if ((iMisc.w < 1.5 || (iMisc.w > 2.5 && iMisc.w < 3.5)) && iMisc.y <= 0.0) sz *= clamp(-mv.z / 8.0, 0.3, 1.0);
     float pxSize = sz * P11 / -mv.z * uRes.y * 0.5;
+    // contact sprites stand in for a model only while the model itself is a few pixels big
+    if (iMisc.w > 8.5) vCol.a *= 1.0 - smoothstep(7.0, 16.0, pxSize);
     if (pxSize < uMinPx) { sz *= uMinPx / max(pxSize, 1e-4); }
+    else if (pxSize > uMaxPx) { sz *= uMaxPx / pxSize; }
     vCol.a *= smoothstep(uNear.x, uNear.y, -mv.z);
     if (iMisc.y > 0.0) {
       vec3 vel = (viewMatrix * vec4(iVel.xyz, 0.0)).xyz;
@@ -45,7 +50,7 @@ const VERT = `
   }`;
 
 const FRAG = `
-  uniform vec3 fogColor; uniform float fogNear, fogFar, uAdd, uTime;
+  uniform vec3 fogColor; uniform float fogNear, fogFar, uAdd, uTime, uMinPx;
   varying vec2 vUv; varying vec4 vCol; varying float vSeed, vShape, vDepth;
   float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -70,7 +75,7 @@ const FRAG = `
       a *= exp(-r * r * 4.5) + 0.6 * exp(-r * r * 40.0);
       col *= 1.0 + exp(-r * r * 30.0);
     } else if (s < 4.5) {              // shock ring
-      a *= smoothstep(0.62, 0.86, r) * (1.0 - smoothstep(0.9, 1.0, r));
+      a *= smoothstep(0.4, 0.84, r) * (1.0 - smoothstep(0.84, 1.0, r)) * 0.8;
     } else if (s < 5.5) {              // leaf: pointed oval with a darker vein
       vec2 e = q * vec2(2.4, 1.0);
       float m = 1.0 - smoothstep(0.38, 0.46, length(e) + abs(q.y) * 0.25);
@@ -81,14 +86,20 @@ const FRAG = `
     } else if (s < 7.5) {              // mist bank: very soft, slow internal motion
       float n = vn(q * 2.2 + vSeed * 7.0 + uTime * 0.03) * 0.7 + vn(q * 5.0 + vSeed * 3.0 - uTime * 0.05) * 0.3;
       a *= pow(max(0.0, 1.0 - r), 1.6) * (0.45 + 0.9 * n);
+    } else if (s > 8.5) {              // contact: a dark silhouette that keeps a distant enemy visible
+      // dark core reads against sky; a pale sky-lit rim reads against dark ground
+      float core = 1.0 - smoothstep(0.62, 0.8, r), rim = 1.0 - smoothstep(0.86, 1.0, r);
+      col = mix(vec3(0.78, 0.8, 0.8), col, core);
+      a *= max(core, rim * 0.5);
     } else {                           // chunky grit with a hard edge
       float n = vn(q * 5.0 + vSeed * 31.0);
       a *= step(r + (n - 0.5) * 0.6, 0.75);
     }
-    float f = smoothstep(fogNear, fogFar, vDepth);
+    // sprites with a guaranteed size (halos, contacts) only half-fade in fog so they are not erased
+    float f = smoothstep(fogNear, fogFar, vDepth) * (uMinPx > 0.0 ? 0.4 : 1.0);
     if (uAdd > 0.5) {
       // premultiplied: fire also occludes what is behind it (so it stays orange over a bright sky); sparks and glows only add
-      float occ = (s > 0.5 && s < 1.5) ? 0.8 : 0.0;
+      float occ = (s > 0.5 && s < 1.5) ? 0.95 : 0.0;
       gl_FragColor = vec4(col * a * (1.0 - f * 0.92), a * occ * (1.0 - f));
     }
     else { col = mix(col, fogColor, f); gl_FragColor = vec4(col, a); }
@@ -98,7 +109,7 @@ const FRAG = `
 
 /**
  * A pool of n sprite particles.
- * opts: { add: additive blending, minPx: minimum on-screen size in pixels, near: [fade start, fade end] metres,
+ * opts: { add: additive blending, minPx / maxPx: on-screen size clamp in pixels, near: [fade start, fade end] metres,
  *         depthTest (default true), order: renderOrder }
  */
 export function createSprites(n, opts = {}) {
@@ -125,12 +136,13 @@ export function createSprites(n, opts = {}) {
   const aCol = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const aMisc = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
   const aVel = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  const ATTRS = [aPos, aCol, aMisc, aVel];
   quad.setAttribute('iPos', aPos); quad.setAttribute('iCol', aCol); quad.setAttribute('iMisc', aMisc); quad.setAttribute('iVel', aVel);
   quad.instanceCount = 0;
   const uniforms = {
     fogColor: { value: new THREE.Color('#888888') }, fogNear: { value: 1e8 }, fogFar: { value: 2e8 },
     uAdd: { value: opts.add ? 1 : 0 }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1280, 720) },
-    uMinPx: { value: opts.minPx || 0 }, uNear: { value: new THREE.Vector2(...(opts.near || [0.3, 1.2])) },
+    uMinPx: { value: opts.minPx || 0 }, uMaxPx: { value: opts.maxPx || 1e5 }, uNear: { value: new THREE.Vector2(...(opts.near || [0.3, 1.2])) },
   };
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent: true, depthWrite: false, depthTest: opts.depthTest !== false,
@@ -190,7 +202,7 @@ export function createSprites(n, opts = {}) {
     }
     P.count = k; quad.instanceCount = k;
     if (k) {
-      for (const at of [aPos, aCol, aMisc, aVel]) { at.clearUpdateRanges(); at.addUpdateRange(0, k * 4); at.needsUpdate = true; }
+      for (let ai = 0; ai < 4; ai++) { const at = ATTRS[ai]; at.clearUpdateRanges(); at.addUpdateRange(0, k * 4); at.needsUpdate = true; }
     }
     uniforms.uTime.value = time;
   };
@@ -219,7 +231,7 @@ export function createSprites(n, opts = {}) {
   };
   P.finish = time => {
     const k = P.count; quad.instanceCount = k;
-    if (k) for (const at of [aPos, aCol, aMisc, aVel]) { at.clearUpdateRanges(); at.addUpdateRange(0, k * 4); at.needsUpdate = true; }
+    if (k) for (let ai = 0; ai < 4; ai++) { const at = ATTRS[ai]; at.clearUpdateRanges(); at.addUpdateRange(0, k * 4); at.needsUpdate = true; }
     uniforms.uTime.value = time;
   };
   /** Copy fog and resolution from the scene / renderer once per frame. */

@@ -30,9 +30,16 @@ export const SKILL = registerTuning('skill', {
   diveAngleDeg: 35, diveSpeed: 45, divePoints: 200,
   headonDot: -0.7, headonEnemySpeed: 8, headonPoints: 150,
   boostramPoints: 80,
-  highgG: 4, highgTime: 0.5, highgWindow: 2.5, highgPoints: 150,
+  highgAcroG: 6, highgAcroTime: 0.5,      // acro: 6 g held half a second
+  highgAngleG: 4.5, highgAngleTime: 1,    // angle (assisted): 4.5 g held a full second
+  highgWindow: 2.5, highgPoints: 150,
   butterPoints: 100,
-  chainWindow: 8, chainMin: 3, chainPoints: 60,
+  chainWindow: 5, chainMin: 3, chainPoints: 60, chainMaxMult: 5,   // chain pays chainPoints x min(n - 2, chainMaxMult)
+  repeatDecay: 0.6,        // each repeat of a place bonus in a run pays this much of the last (and refills less boost)
+  repeatFloor: 0.1,
+  takeoffQuiet: 5,         // s after takeoff with no low pass / thread the gap (the climb-out is not a trick)
+  acroMult: 1.5,           // every bonus pays more in acro
+  homecomingMult: 3,       // a butter landing when the mission asks you to land
   boostRefill: 0.2,        // boost meter fraction for the flying bonuses
   comboExtend: 2,          // s the ram bonuses add to the combo timer
 }, {
@@ -45,9 +52,11 @@ export const SKILL = registerTuning('skill', {
   diveAngleDeg: { min: 5, max: 85, step: 1 }, diveSpeed: { min: 10, max: 90, step: 1 }, divePoints: { min: 0, max: 2000, step: 10 },
   headonDot: { min: -1, max: 0, step: 0.05 }, headonEnemySpeed: { min: 0, max: 40, step: 1 }, headonPoints: { min: 0, max: 2000, step: 10 },
   boostramPoints: { min: 0, max: 2000, step: 10 },
-  highgG: { min: 1.5, max: 8, step: 0.1 }, highgTime: { min: 0.1, max: 3, step: 0.05 }, highgWindow: { min: 0, max: 10, step: 0.1 }, highgPoints: { min: 0, max: 2000, step: 10 },
+  highgAcroG: { min: 1.5, max: 8, step: 0.1 }, highgAcroTime: { min: 0.1, max: 3, step: 0.05 }, highgAngleG: { min: 1.5, max: 8, step: 0.1 }, highgAngleTime: { min: 0.1, max: 3, step: 0.05 }, highgWindow: { min: 0, max: 10, step: 0.1 }, highgPoints: { min: 0, max: 2000, step: 10 },
   butterPoints: { min: 0, max: 2000, step: 10 },
-  chainWindow: { min: 1, max: 30, step: 0.5 }, chainMin: { min: 2, max: 10, step: 1 }, chainPoints: { min: 0, max: 1000, step: 10 },
+  chainWindow: { min: 1, max: 30, step: 0.5 }, chainMin: { min: 2, max: 10, step: 1 }, chainPoints: { min: 0, max: 1000, step: 10 }, chainMaxMult: { min: 1, max: 20, step: 1 },
+  repeatDecay: { min: 0, max: 1, step: 0.05 }, repeatFloor: { min: 0, max: 1, step: 0.01 }, takeoffQuiet: { min: 0, max: 20, step: 0.5 },
+  acroMult: { min: 1, max: 4, step: 0.05 }, homecomingMult: { min: 1, max: 10, step: 0.5 },
   boostRefill: { min: 0, max: 1, step: 0.01 }, comboExtend: { min: 0, max: 10, step: 0.1 },
 });
 
@@ -58,11 +67,14 @@ export const SKILL_LABELS = {
 const KINDS = Object.keys(SKILL_LABELS);
 const _r = { d: 0, s: 0 };
 const _near = [];
+const DECAYING = new Set(['underbridge', 'lowpass', 'threadgap', 'gorgerun', 'butter']);
+const RAMS = new Set(['diveram', 'headon', 'boostram', 'highg']);
 const _d = new THREE.Vector3();
 
 export function createSkill(game) {
   const skill = { update, reset, stats: {}, recent: [], cooldowns: new Map() };
-  let time = 0, lowT = 0, lowDone = false, highT = 0, lastHighG = -99, chainTimes = [], chainLast = -99, chainCount = 0;
+  let time = 0, lowT = 0, lowDone = false, highT = 0, lastHighG = -99, chainLast = -99, chainCount = 0, chainKind = null, takeoffT = -99;
+  const repeats = {};      // per kind count this run (decaying place bonuses)
   let gorge = null;      // { s0, sMax, dir, slowT }
 
   function resetStats() {
@@ -87,9 +99,15 @@ export function createSkill(game) {
     skill.cooldowns.set(placeKey(kind, pos), time);
     const p = game.player, f = p?.flight;
     const reward = {};
+    // repeats of the same trick pay less and less this run
+    let k = 1;
+    if (DECAYING.has(kind)) { const n = repeats[kind] || 0; k = Math.max(SKILL.repeatFloor, Math.pow(SKILL.repeatDecay, n)); repeats[kind] = n + 1; }
+    if (f?.mode === 'acro') k *= SKILL.acroMult;
+    points = Math.round(points * k);
     if (kind === 'lowpass' || kind === 'underbridge' || kind === 'threadgap' || kind === 'gorgerun') {
-      reward.boost = SKILL.boostRefill;
-      if (f && typeof f.boostCharge === 'number') { f.boostCharge = Math.min(1, f.boostCharge + SKILL.boostRefill); f.boostLocked = false; }
+      const refill = SKILL.boostRefill * Math.min(1, k);
+      reward.boost = refill;
+      if (f && typeof f.boostCharge === 'number') { f.boostCharge = Math.min(1, f.boostCharge + refill); f.boostLocked = false; }
     }
     if (kind === 'diveram' || kind === 'headon' || kind === 'highg' || kind === 'boostram') {
       reward.combo = SKILL.comboExtend;
@@ -99,17 +117,20 @@ export function createSkill(game) {
     skill.stats[kind]++; skill.stats.points += points; skill.stats.bonuses++;
     const label = extra?.label || SKILL_LABELS[kind];
     game.events.emit('skill:bonus', { kind, points, label, pos: pos.clone(), reward, ...(extra || {}) });
-    if (kind !== 'chain') chain(pos);
+    if (kind !== 'chain') chain(kind, pos);
     return true;
   }
 
-  function chain(pos) {
-    if (time - chainLast > SKILL.chainWindow) chainCount = 0;
-    chainLast = time; chainCount++;
+  // a chain grows with rams and with DIFFERENT tricks in quick succession (the same trick again does not)
+  function chain(kind, pos) {
+    if (time - chainLast > SKILL.chainWindow) { chainCount = 0; chainKind = null; }
+    if (!RAMS.has(kind) && kind === chainKind) return;
+    chainLast = time; chainCount++; chainKind = kind;
     skill.stats.bestChain = Math.max(skill.stats.bestChain, chainCount);
     if (chainCount >= SKILL.chainMin) {
       skill.cooldowns.delete(placeKey('chain', pos));
-      award('chain', SKILL.chainPoints * (chainCount - SKILL.chainMin + 1), pos, { label: `CHAIN x${chainCount}`, count: chainCount });
+      const mult = Math.min(chainCount - 2, SKILL.chainMaxMult);
+      award('chain', SKILL.chainPoints * mult, pos, { label: `CHAIN x${chainCount}`, count: chainCount });
     }
   }
 
@@ -131,8 +152,14 @@ export function createSkill(game) {
   });
   // ---- landings
   game.events.on('player:landed', ev => {
-    if (ev?.butter && ev.pad) award('butter', SKILL.butterPoints, ev.pos || game.player.pos);
+    if (!ev?.butter || !ev.pad) return;
+    // the mission asks for a landing (a 'land' marker): a butter landing there is a homecoming
+    const home = !!game.mission?.markers?.some?.(m => m.kind === 'land');
+    award('butter', SKILL.butterPoints * (home ? SKILL.homecomingMult : 1), ev.pos || game.player.pos, home ? { label: 'HOMECOMING' } : undefined);
   });
+  game.events.on('player:takeoff', () => { takeoffT = time; });
+  // touching a wall or the ground ends a gorge run
+  game.events.on('player:damaged', () => { gorge = null; });
 
   function update(dt) {
     const p = game.player;
@@ -145,21 +172,23 @@ export function createSkill(game) {
 
     // ---- low pass: fast and a few metres up for a while
     const agl = typeof f.aglHint === 'number' ? f.aglHint : pos.y - (game.world.heightAt?.(pos.x, pos.z) ?? 0);
-    if (agl < SKILL.lowpassAgl && speed >= SKILL.lowpassSpeed) {
+    const quiet = time - takeoffT < SKILL.takeoffQuiet;
+    if (f.groundHit) gorge = null;
+    if (!quiet && agl < SKILL.lowpassAgl && speed >= SKILL.lowpassSpeed) {
       lowT += dt;
       if (lowT >= SKILL.lowpassTime && !lowDone) lowDone = award('lowpass', SKILL.lowpassPoints, pos) || true;
     } else { lowT = 0; lowDone = false; }
 
     // ---- high g: sustained load (pays off on the next ram within highgWindow)
-    if ((f.gLoad ?? 1) >= SKILL.highgG) { highT += dt; if (highT >= SKILL.highgTime) lastHighG = time; }
+    const acro = f.mode === 'acro';
+    if ((f.gLoad ?? 1) >= (acro ? SKILL.highgAcroG : SKILL.highgAngleG)) { highT += dt; if (highT >= (acro ? SKILL.highgAcroTime : SKILL.highgAngleTime)) lastHighG = time; }
     else highT = 0;
 
     // ---- under the bridge: cross the deck line below the deck, between the abutments
     const B = LAYOUT.bridge;
     if (B) {
       const ax = B.axis[0], az = B.axis[1];
-      const side = (x, z) => (x - B.x) * -az + (z - B.z) * ax;      // across the deck
-      const s0 = side(prev.x, prev.z), s1 = side(pos.x, pos.z);
+      const s0 = (prev.x - B.x) * -az + (prev.z - B.z) * ax, s1 = (pos.x - B.x) * -az + (pos.z - B.z) * ax;   // across the deck
       if ((s0 < 0) !== (s1 < 0) && Math.abs(s1 - s0) < 60) {
         const along = (pos.x - B.x) * ax + (pos.z - B.z) * az;
         if (Math.abs(along) < B.length / 2 - 3 && pos.y < B.deckY - 0.3) award('underbridge', SKILL.underbridgePoints, pos);
@@ -167,7 +196,7 @@ export function createSkill(game) {
     }
 
     // ---- thread the gap: pass between two solid things close together
-    if (speed >= SKILL.threadSpeed) threadCheck(prev, pos);
+    if (!quiet && speed >= SKILL.threadSpeed) threadCheck(prev, pos);
 
     // ---- gorge run
     gorgeCheck(dt, pos, speed);
@@ -229,7 +258,8 @@ export function createSkill(game) {
   function reset() {
     resetStats();
     skill.cooldowns.clear();
-    time = 0; lowT = 0; lowDone = false; highT = 0; lastHighG = -99; chainLast = -99; chainCount = 0; gorge = null;
+    time = 0; lowT = 0; lowDone = false; highT = 0; lastHighG = -99; chainLast = -99; chainCount = 0; chainKind = null; gorge = null; takeoffT = -99;
+    for (const k in repeats) delete repeats[k];
   }
 
   return skill;

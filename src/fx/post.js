@@ -65,7 +65,7 @@ const FeedShader = {
       vec3 b = dropCell(qp, rain * 0.7, time, 0.6, vec2(0.55, 2.6));
       vec3 s1 = a + a2 * 0.8;
       vec3 r = mix(s1, b, flowK);
-      r.xy *= 0.012;
+      r.xy *= 0.03;
       return r;
     }
 
@@ -95,18 +95,27 @@ const FeedShader = {
         if (hash(vec2(row, gt)) < glitch * 0.15) uv.x += 0.05 * glitch;
       }
       // drops on the lens refract what is behind them
+      #ifdef LOW
+      vec3 dr = vec3(0.0);
+      #else
       vec3 dr = lensDrops(uv) * T_LENS;
       uv += dr.xy * dr.z;
+      #endif
       float a = ca * (1.0 + s * 7.0 + glitch * 16.0 + jam * 7.0 + bonus * 4.0 + zap * 6.0) * (1.0 + r2 * 5.0);
       vec3 col = vec3(texture2D(tDiffuse, uv + vec2(a, 0.0)).r, texture2D(tDiffuse, uv).g, texture2D(tDiffuse, uv - vec2(a, 0.0)).b);
       // wet lens smear: soft patches where the water film blurs and lifts the image
+      #ifndef LOW
       if (wet > 0.01) {
         float m = wet * smoothstep(0.35, 0.85, vn(uv * vec2(3.0, 2.2) + vec2(0.0, time * 0.02)) * 0.7 + vn(uv * 9.0) * 0.3);
         float o = 0.004 + 0.006 * wet;
         vec3 bl = (texture2D(tDiffuse, uv + vec2(o, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(o, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, o)).rgb + texture2D(tDiffuse, uv - vec2(0.0, o)).rgb) * 0.25;
         col = mix(col, bl * 1.04 + 0.015, m * 0.85);
       }
-      col *= 1.0 - dr.z * 0.06; col += dr.z * smoothstep(0.0, 0.3, -dr.y) * 0.05;
+      // each drop: darker body, a bright rim where its edge catches the light, a highlight on its lower side
+      col *= 1.0 - dr.z * 0.12;
+      col += smoothstep(0.25, 0.9, dr.z * (1.0 - dr.z) * 4.0) * 0.07;
+      col += dr.z * smoothstep(0.0, 0.01, -dr.y) * 0.07;
+      #endif
       float l = dot(col, vec3(0.3, 0.59, 0.11));
       col = mix(vec3(l), col, sat * (1.0 - s * 0.75) * (1.0 - jam * 0.35));
       // brown-out: dim, sepia, supply flicker
@@ -152,6 +161,7 @@ export function createPost(game) {
   const shader = { ...FeedShader, uniforms: { ...FeedShader.uniforms, lensK: { value: 1 } },
     fragmentShader: FeedShader.fragmentShader.replace('uniform float grain,', 'uniform float lensK; uniform float grain,').replace('T_LENS', 'lensK') };
   const feedPass = new ShaderPass(shader);
+  feedPass.material.defines = feedPass.material.defines || {};
   composer.addPass(renderPass); composer.addPass(bloomPass); composer.addPass(outputPass); composer.addPass(feedPass);
   const U = feedPass.uniforms;
 
@@ -165,7 +175,23 @@ export function createPost(game) {
   E.on('bomb:explode', p => { const cam = game.camera; if (cam && p?.pos && cam.position.distanceTo(p.pos) < 120) post.flash = Math.max(post.flash, 0.18); });
   E.on('weather:lightning', p => { if (!p?.cloud) post.flash = Math.max(post.flash, clamp(0.25 - (p?.distance ?? 1000) / 6000, 0.04, 0.22)); });
 
+  // bloom renders at half resolution on low quality
+  const bloomSetSize = bloomPass.setSize.bind(bloomPass);
+  bloomPass.setSize = (w, h) => bloomSetSize(lowQ ? Math.max(1, w >> 1) : w, lowQ ? Math.max(1, h >> 1) : h);
+  let lowQ = false, qInit = false, lastW = size.x, lastH = size.y, lastPR = 1;
+  /** Low quality: no MSAA on the scene target, no lens drops / wet smear branches, half-res bloom. */
+  function applyQuality() {
+    const q = game.settings?.quality === 'low';
+    if (q === lowQ && qInit) return;
+    lowQ = q; qInit = true;
+    const samples = q ? 0 : Math.min(4, renderer.capabilities.maxSamples || 0);
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== samples) { t.samples = samples; t.dispose(); }
+    if (q) feedPass.material.defines.LOW = 1; else delete feedPass.material.defines.LOW;
+    feedPass.material.needsUpdate = true;
+    bloomPass.setSize(lastW * lastPR, lastH * lastPR);
+  }
   post.resize = (w, h, pixelRatio) => {
+    lastW = w; lastH = h; lastPR = pixelRatio;
     composer.setPixelRatio(pixelRatio); composer.setSize(w, h);
     U.res.value.set(w * pixelRatio, h * pixelRatio);
   };
@@ -213,7 +239,8 @@ export function createPost(game) {
     post.brown = damp(post.brown, brownT * K, 3, dtReal);
 
     const bloom = (mood ? mood.bloom : 0) * T.bloomScale + white * 0.6;
-    bloomPass.enabled = T.bloom && bloom > 0.03 && game.settings?.quality !== 'low';
+    applyQuality();
+    bloomPass.enabled = T.bloom && bloom > 0.03;
     bloomPass.strength = bloom;
 
     if (!T.enabled) { renderer.render(game.scene, game.camera); return; }

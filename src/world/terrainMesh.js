@@ -75,17 +75,19 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
     material.normalScale = new THREE.Vector2(0.55 * amt, 0.55 * amt);
   }
   if (tex.macro) {
+    material.userData.cloud = { value: new THREE.Vector3(0, 0, 0) };
     material.onBeforeCompile = sh => {
       sh.uniforms.gMacro = { value: tex.macro };
       sh.uniforms.gDetail = { value: tex.detail ? tex.detail.noise : null };
       sh.uniforms.gAmt = { value: tex.detail ? amt : 0 };
+      sh.uniforms.gCloud = material.userData.cloud;      // drifting cloud shadows: offset xz, strength
       sh.uniforms.gRock = { value: new THREE.Color(theme.rock) };
       sh.uniforms.gWet = { value: WATER_LEVEL };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 gWPos; varying vec3 gWN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n  gWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; gWN = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; uniform vec3 gRock; uniform float gWet; varying vec3 gWPos; varying vec3 gWN;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; uniform vec3 gCloud; uniform vec3 gRock; uniform float gWet; varying vec3 gWPos; varying vec3 gWN;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec2 gUv = gWPos.xz / ${(MACRO_EXT * 2).toFixed(1)} + 0.5;
@@ -113,6 +115,9 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
               gRc = mix(gRc, gRc * vec3(1.08, 1.0, 0.86), clamp((gT2.g - 0.5) * 2.5, 0.0, 1.0));     // iron staining
               diffuseColor.rgb = mix(diffuseColor.rgb, gRc, gRk * (1.0 - gM.a * 0.6));
             }
+            // drifting cloud shadows (moved by scenery.update with the wind)
+            { float cA = texture2D(gDetail, (gWPos.xz + gCloud.xy) * 0.0009).g, cB = texture2D(gDetail, (gWPos.xz + gCloud.xy * 0.8) * 0.0021 + 0.31).b;
+              diffuseColor.rgb *= 1.0 - gCloud.z * smoothstep(0.48, 0.62, cA * 0.7 + cB * 0.3); }
             // a damp dark band just above the waterline
             float gW = gWPos.y - gWet;
             diffuseColor.rgb *= 1.0 - 0.32 * (1.0 - smoothstep(0.0, 0.9, gW)) * step(-0.5, gW);

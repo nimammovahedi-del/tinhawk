@@ -5,6 +5,9 @@
 import * as THREE from 'three';
 import { RIVER, LAKE, WATER_LEVEL, riverHalfAt, lakeField, heightAt } from './terrain.js';
 import { lineAt, lakeEdge } from './plan.js';
+/** height of the pool above the weir over WATER_LEVEL at river distance s */
+export const poolAt = (s, weir) => (weir && s <= weir.s - 1 ? 1.6 * smoothstep(weir.s - 650, weir.s - 420, s) : 0);
+function smoothstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 
 const vert = `
 attribute vec3 aFlow;      // xy: flow direction * speed (m/s), z: 1 in the river ribbon, 0 in the lake
@@ -75,7 +78,7 @@ void main() {
     float wake = (1.0 - smoothstep(2.0, 4.5 + max(al, 0.0) * 0.12, ac)) * (1.0 - smoothstep(-4.0, 40.0, al)) * step(-5.0, al);
     foam += wake * smoothstep(0.35, 0.8, vn(q * 0.8 - fd * uTime * 1.6)) * 0.9;
   }
-  col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.42);
+  col = mix(col, uFoam, clamp(clamp(foam, 0.0, 1.0) * 0.42 + vEdge.y * 0.3 * smoothstep(0.2, 0.6, vn(q * 1.7 - fd * uTime * 3.0)), 0.0, 0.85));
   col += vec3(0.62, 0.68, 0.85) * uFlash * 0.25;
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -96,7 +99,7 @@ export function createWater(game, theme, plan) {
   }]);
   if (plan?.bridge) { const pr = plan.bridge.piers; uniforms.uPiers.value.set(pr[0][0], pr[0][1], pr[1][0], pr[1][1]); }
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: vert, fragmentShader: frag, fog: true });
-  const deepBase = uniforms.uDeep.value.clone(), shallowBase = uniforms.uShallow.value.clone();
+  const foamBase = uniforms.uFoam.value.clone(), deepBase = uniforms.uDeep.value.clone(), shallowBase = uniforms.uShallow.value.clone();
 
   // ---------- river ribbon ----------
   {
@@ -106,15 +109,17 @@ export function createWater(game, theme, plan) {
       const [x, z, dx, dz] = lineAt(RIVER, s);
       if (Math.hypot(x, z) > 1290) continue;
       const hw = riverHalfAt(s), W = hw + 22, inLake = lakeField(x, z) < 0.92;
+      // the pool above the weir stands 1.6 m higher, just over the crest
+      const pool = poolAt(s, weir);
       const speed = 1.6 + 1.1 * (34 / hw - 1) * 2.0;     // faster in the narrow reaches
       for (let c = 0; c <= COLS; c++) {
         const o = (c / COLS * 2 - 1) * W, px = x - dz * o, pz = z + dx * o;
-        pos.push(px, WATER_LEVEL, pz);
+        pos.push(px, WATER_LEVEL + pool, pz);
         const k = Math.max(0, 1 - Math.pow(Math.abs(o) / (hw + 4), 2)) * (inLake ? 0.15 : 1);
         flow.push(dx * speed * (0.35 + 0.65 * k), dz * speed * (0.35 + 0.65 * k), inLake ? 0 : 1);
         const le = lakeEdge(px, pz);
         let foamW = 0;
-        if (weir) { const ds = s - weir.s; foamW = ds > -1.5 ? Math.exp(-Math.max(0, ds) / 11) * (ds < 0 ? 0.6 : 1) : 0; }
+        if (weir) { const ds = s - weir.s; foamW = ds < -2 ? 0 : ds < 16 ? 1 : Math.exp(-(ds - 16) / 9); }
         edge.push(Math.min(Math.abs(o) - hw - 3, le), foamW);
       }
       if (rows > 0) { const a = (rows - 1) * (COLS + 1), b = rows * (COLS + 1); for (let c = 0; c < COLS; c++) idx.push(a + c, a + c + 1, b + c, a + c + 1, b + c + 1, b + c); }
@@ -154,6 +159,53 @@ export function createWater(game, theme, plan) {
     group.add(m);
   }
 
+  // ---------- shore skirt: a gravel ribbon along the analytic waterline (hides the 20 m terrain sawtooth) ----------
+  const skirtMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: !!theme.flat, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  {
+    const pos = [], col = [], idx = [], wet = new THREE.Color(theme.rock).lerp(new THREE.Color('#2a2620'), 0.45), dry = new THREE.Color(theme.rock).lerp(new THREE.Color(theme.fields ? theme.fields[2] : '#b8a878'), 0.3), tmp = new THREE.Color();
+    const OFF = [-6, -3.5, -1.5, 0, 1.5, 3.5, 6, 9];
+    const strip = (rows) => {    // rows: [[cx, cz, nx, nz, waterY], ...] (n points outward)
+      const base = pos.length / 3, C = OFF.length;
+      rows.forEach(([cx, cz, nx, nz, wy], r) => {
+        OFF.forEach((o, c) => {
+          const x = cx + nx * o, z = cz + nz * o, y = Math.max(wy + 0.07, heightAt(x, z) + 0.12);
+          pos.push(x, y, z);
+          const n = 0.85 + 0.3 * (Math.sin(x * 1.7 + z * 2.3) * 0.5 + 0.5);
+          tmp.copy(wet).lerp(dry, Math.min(1, Math.max(0, (y - wy) / 1.6))).multiplyScalar(n); col.push(tmp.r, tmp.g, tmp.b);
+        });
+        if (r > 0) for (let c = 0; c < C - 1; c++) { const a = base + (r - 1) * C + c, b = base + r * C + c; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+      });
+    };
+    const L = RIVER[RIVER.length - 1][2], weir = plan?.water?.weir;
+    for (const side of [-1, 1]) {
+      const rows = [];
+      for (let s = 0; s <= L; s += 2.5) {
+        const [x, z, dx, dz] = lineAt(RIVER, s);
+        if (Math.hypot(x, z) > 1290 || lakeField(x, z) < 1.05) continue;
+        const hw = riverHalfAt(s), nx = -dz * side, nz = dx * side;
+        rows.push([x + nx * hw, z + nz * hw, nx, nz, WATER_LEVEL + poolAt(s, weir)]);
+      }
+      strip(rows);
+    }
+    { // lake: march out from the centre to the smooth shore
+      const rows = [], SEG = 360;
+      for (let k = 0; k <= SEG; k++) {
+        const a = k / SEG * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+        let lo = 0.2, hi = 2.2; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; if (lakeEdge(LAKE.x + c * LAKE.rx * m, LAKE.z + sn * LAKE.rz * m) < 0) lo = m; else hi = m; }
+        const ex = LAKE.x + c * LAKE.rx * lo, ez = LAKE.z + sn * LAKE.rz * lo, nx = c * LAKE.rz, nz = sn * LAKE.rx, l = Math.hypot(nx, nz);
+        rows.push([ex, ez, nx / l, nz / l, WATER_LEVEL]);
+      }
+      strip(rows);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+    // the river's two sides wind opposite ways: make every face point up
+    { const p = g.attributes.position, ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const a = ix[i], b = ix[i + 1], c = ix[i + 2]; const ux = p.getX(b) - p.getX(a), uz = p.getZ(b) - p.getZ(a), vx = p.getX(c) - p.getX(a), vz = p.getZ(c) - p.getZ(a); if (uz * vx - ux * vz < 0) { ix[i + 1] = c; ix[i + 2] = b; } } g.computeVertexNormals(); }
+    const m = new THREE.Mesh(g, skirtMat); m.name = 'shore-skirt'; m.userData.noShadow = true; m.receiveShadow = true;
+    group.add(m);
+  }
+
   const night0 = new THREE.Color();
   function update(dt, mood, time) {
     uniforms.uTime.value = time;
@@ -168,8 +220,9 @@ export function createWater(game, theme, plan) {
     night0.copy(mood.fog).multiplyScalar(0.12);
     uniforms.uDeep.value.copy(deepBase).lerp(night0, nt * 0.7);
     uniforms.uShallow.value.copy(shallowBase).lerp(night0, nt * 0.6);
-    uniforms.uFlash.value = game.world?.sky?.mood ? 0 : 0;
+    uniforms.uFlash.value = game.world?.sky?.flashLevel || 0;
+    uniforms.uFoam.value.copy(foamBase).lerp(night0, nt * 0.8);
   }
-  function dispose() { group.traverse(o => o.geometry?.dispose()); material.dispose(); group.removeFromParent(); }
+  function dispose() { group.traverse(o => o.geometry?.dispose()); material.dispose(); skirtMat.dispose(); group.removeFromParent(); }
   return { group, update, dispose, material, uniforms };
 }

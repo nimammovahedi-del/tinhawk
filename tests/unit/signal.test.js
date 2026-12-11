@@ -196,3 +196,17 @@ test('jamming: enemies with def.jam (or e.jam) lower the link and emit signal:ja
   assert.equal(signal.jammed, 0);
   assert.equal(game.eventLog.filter(e => e.name === 'signal:jammed').at(-1).payload.level, 0);
 });
+test('on the ground the link is still computed, but a ready, landed or flipped drone is never lost to it', () => {
+  const { game, signal, p } = setup();
+  place(p, 5000, 60, 5000);          // far outside the valley: zero link
+  for (const st of ['ready', 'landed', 'flipped']) {
+    p.state = st; p.alive = true;
+    run(game, 6, [signal]);
+    assert.ok(signal.quality < 0.05, `${st}: quality ${signal.quality}`);
+    assert.equal(game.eventLog.filter(e => e.name === 'signal:lost').length, 0, st);
+    assert.equal(p.state, st, `${st} drone not destroyed`);
+  }
+  p.state = 'flying';
+  run(game, 6, [signal]);
+  assert.equal(game.eventLog.filter(e => e.name === 'signal:lost').length, 1);
+});

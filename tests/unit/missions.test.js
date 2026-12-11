@@ -296,7 +296,8 @@ test('M1: six ordered rings through the valley (real ring actors with next / pas
   const { game, mission } = setup('m1', 1, { real: true });
   takeoff(game); step(game, 3);
   assert.equal(mission.phase.id, 'course');
-  const gates = mission.markers.filter(m => m.kind === 'gate');
+  assert.equal(mission.markers.filter(m => m.kind === 'gate').length, 1, 'only the next ring is a marker');
+  const gates = mission.script.gates;
   assert.equal(gates.length, 6);
   const rings = game.world.actors.list.filter(a => a.kind === 'gate');
   assert.equal(rings.length, 6);
@@ -442,4 +443,103 @@ test('campaign: m1 unlocked, each mission unlocks after the previous is complete
   assert.doesNotThrow(() => c3.record({ missionId: 'm1', success: true }));
   assert.equal(c3.list().length, 8);
   c3.unlockAll(); assert.equal(c3.isUnlocked('m8'), true);
+});
+
+// ---------------------------------------------------------------- routes against the real world's obstacles
+import { routeHits } from '../../src/missions/routes.js';
+test('every route handed to an enemy or actor stays clear of world.obstacles (hard obstacles), for several seeds', () => {
+  const bad = [];
+  let checked = 0;
+  for (const id of ['m3', 'm6', 'm7', 'm8']) for (const seed of [1, 2, 3, 4]) {
+    const { game, mission } = setup(id, seed, { real: true });
+    if (id === 'm7') { takeoff(game); for (let k = 0; k < 4; k++) mission.skipPhase(); }    // lake waves are built phase by phase
+    assert.ok(mission.routes.length > 0, `${id} routes recorded`);
+    for (const r of mission.routes) {
+      checked++;
+      const hits = routeHits(game.world, r.points, r.spec);
+      if (hits.length) bad.push([id, seed, r.name, hits.slice(0, 3).map(h => `${h.kind}@${h.x | 0},${h.z | 0}`).join(' ')]);
+    }
+  }
+  assert.ok(checked >= 30, `checked ${checked}`);
+  assert.deepEqual(bad, []);
+});
+
+test('the river runner goes under both bridges and over the weir; the carrier crosses Brindle Bridge high on purpose', () => {
+  const { game, mission } = setup('m6', 2, { real: true });
+  const L = game.world.landmarks, river = mission.routes.find(r => r.name === 'courier-river').points;
+  const nearest = pos => river.reduce((b, p) => (Math.hypot(p.x - pos.x, p.z - pos.z) < Math.hypot(b.x - pos.x, b.z - pos.z) ? p : b));
+  const surfY = p => Math.max(heightAt(p.x, p.z), WATER_LEVEL) + 7.5;
+  const fbLow = L.footbridge.pos.y - WATER_LEVEL < 13;
+  assert.equal(mission.plan.riverGoal, fbLow ? 'footbridge' : 'lake');
+  for (const [name, top, pos] of [['bridge', L.bridge.deckY, L.bridge.pos], ...(fbLow ? [] : [['footbridge', L.footbridge.pos.y, L.footbridge.pos]])]) {
+    const p = nearest(pos);
+    assert.ok(Math.hypot(p.x - pos.x, p.z - pos.z) < 25, `${name} on the route`);
+    assert.ok(surfY(p) < top - 2, `${name}: courier altitude ${surfY(p).toFixed(1)} under the deck ${top.toFixed(1)}`);
+  }
+  if (fbLow) { const end = river.at(-1); assert.ok(Math.hypot(end.x - L.footbridge.pos.x, end.z - L.footbridge.pos.z) > 40, 'low footbridge: the run ends short of it'); }
+  const w = nearest(L.weir.pos);
+  assert.ok(Math.hypot(w.x - L.weir.pos.x, w.z - L.weir.pos.z) < 15, 'over the weir');
+  const c = setup('m8', 2, { real: true }).mission.routes.find(r => r.name === 'carrier').points;
+  const atBridge = c.reduce((b, p) => (Math.hypot(p.x - L.bridge.pos.x, p.z - L.bridge.pos.z) < Math.hypot(b.x - L.bridge.pos.x, b.z - L.bridge.pos.z) ? p : b));
+  assert.ok(atBridge.y > L.bridge.deckY + 40, 'carrier is well above the deck');
+});
+
+test('M2: the wind blows from the side the raids come from; M5 pack scale is restored when the mission ends', () => {
+  const { game, mission } = setup('m2', 5, { real: true });
+  playToEnd(game);
+  const log = game.world.windLog;
+  assert.ok(log.length >= 4, `wind set ${log.length} times`);
+  const COMPASS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+  const a = log[0], b = COMPASS[mission.plan.axes.w1] * Math.PI / 180;
+  // raids spawn at (sin b, -cos b); the wind blows toward (sin a, cos a): opposite directions
+  assert.ok(Math.abs(Math.sin(a) + Math.sin(b)) < 1e-6 && Math.abs(Math.cos(a) - -(-Math.cos(b))) < 1e-6);
+  const g5 = setup('m5', 1, { battery: true });
+  assert.equal(g5.game.systems.battery.capacityScale, 0.6);
+  g5.mission.skipPhase(); g5.mission.skipPhase(); g5.mission.skipPhase();
+  assert.equal(g5.mission.state, 'complete');
+  assert.equal(g5.game.systems.battery.capacityScale, 1);
+  const g6 = setup('m5', 1, { battery: true }); g6.mission.reset();
+  assert.equal(g6.game.systems.battery.capacityScale, 1);
+});
+
+test('escaped or despawned enemies resolve phases but are never counted as kills', () => {
+  // M7: heavies that escape still move the phase on, but the "stop the raiders" objective fails
+  const { game, mission } = setup('m7', 3);
+  takeoff(game); step(game, 8);
+  let guard = 0;
+  while (mission.state === 'active' && guard++ < 4000) {
+    step(game, 0.5);
+    for (const e of [...game.enemies.list]) {
+      if (e.tag === 'heavy') { game.events.emit('enemy:escaped', { enemy: e }); game.enemies.kill(e, 'escape'); }
+      else game.enemies.kill(e, 'ram');
+    }
+  }
+  assert.equal(mission.state, 'complete', `ended ${mission.state} in ${mission.phase?.id}`);
+  assert.equal(mission.result.objectives.find(o => o.id === 'heavies').state, 'failed');
+  assert.equal(mission.script.killed('heavy'), 0);
+  // M5: escaped bombers are not kills; dawn still wins, the bombers objective fails
+  const b = setup('m5', 3).game;
+  takeoff(b);
+  guard = 0;
+  while (b.mission.state === 'active' && guard++ < 3000) {
+    step(b, 0.5);
+    for (const e of [...b.enemies.list]) {
+      if (e.tag === 'bomber') { b.events.emit('enemy:escaped', { enemy: e }); b.enemies.kill(e, 'escape'); }
+      else b.enemies.kill(e, 'despawn');
+    }
+  }
+  assert.equal(b.mission.state, 'complete');
+  assert.equal(b.mission.result.objectives.find(o => o.id === 'bombers').state, 'failed');
+  assert.equal(b.mission.result.objectives.find(o => o.id === 'bombers').count, '0/6');
+});
+
+test('M8: a carrier that leaves without being killed ends the mission instead of hanging', () => {
+  const { game, mission } = setup('m8', 2);
+  takeoff(game);
+  let g = 0; while (!game.enemies.list.some(e => e.tag === 'carrier') && g++ < 600) { step(game, 0.5); for (const e of [...game.enemies.list]) if (e.tag === 'jammer') game.enemies.kill(e, 'ram'); }
+  const c = game.enemies.list.find(e => e.tag === 'carrier');
+  assert.ok(c, 'carrier spawned');
+  game.enemies.kill(c, 'despawn');
+  step(game, 0.5);
+  assert.equal(mission.state, 'failed'); assert.equal(mission.result.reason, 'carrier');
 });

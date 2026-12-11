@@ -16,7 +16,7 @@ import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 import { safeSpawn } from './spawn.js';
 import { medalFor } from '../systems/score.js';
-import { getRoute, landmark, makePath, roadY, underBridge } from './routes.js';
+import { getRoute, landmark, makePath, roadY, underBridge, clearRoute, routeHits } from './routes.js';
 
 const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 export const SITE_NAMES = { village: 'Brindle Hollow', plant: 'Kessler Station', relay: 'Relay Hill', bridge: 'Brindle Bridge', convoy: 'Convoy' };
@@ -48,6 +48,7 @@ export function createMissionDirector(game) {
     // beyond the contract (HUD / audio / debug can read these)
     seed: 0, attempt: 0, plan: null, adapt: 0, flightTime: 0, losses: 0, airframes: Infinity,
     sites: [],            // [{ id, name, integrity, failAt }] the sites that matter in this mission
+    routes: [],           // [{ name, points, spec, hits }] routes handed to enemies / actors (cleared of obstacles)
     events: [],           // dynamic events fired so far [{ id, t }]
     active: {},           // dynamic events currently running { gustfront: secondsLeft, powercut: ..., jamming: ... }
     nextSeed: null,
@@ -127,6 +128,15 @@ export function createMissionDirector(game) {
     /** The world's landmark record (masts, piers, list...) or null when the world does not publish it. */
     landmarkData: name => game.world?.landmarks?.[name] || null,
     path: points => makePath(points),
+    /**
+     * Route for an enemy or actor, nudged clear of the world's hard obstacles and recorded in mission.routes
+     * (for tests and debug views). spec: { name, radius, alt: 'given'|'surface'|'road', height, skip[], maxShift }.
+     */
+    safeRoute(points, spec = {}) {
+      const pts = clearRoute(game.world, points, spec);
+      mission.routes.push({ name: spec.name || `route${mission.routes.length}`, points: pts, spec, hits: routeHits(game.world, pts, spec).length });
+      return pts;
+    },
     gate: (id, pos, o = {}) => addGate(id, pos, o),
     actor: (kind, o = {}) => addActor(kind, o),
     follow: (actor, path, o = {}) => addMover(actor, path, o),
@@ -148,6 +158,7 @@ export function createMissionDirector(game) {
     drive(e, path, speed, o = {}) { if (!e) return null; const d = { e, path: path.sample ? path : makePath(path), s: o.start || 0, speed, paused: false }; R.driven.push(d); return d; },
     driveOf: e => R.driven.find(d => d.e === e) || null,
     get scramble() { return R?.scramble || null; },
+    get gates() { return R?.gates || []; },
     signalSource(pos, range, name) { return game.systems?.signal?.addSource?.(pos, range, { name }) || null; },
   };
 
@@ -284,8 +295,11 @@ export function createMissionDirector(game) {
       index: o.index ?? R.gates.length, ordered: !!o.ordered, ring: o.ring !== false };
     if (g.ring) { try { g.actor = game.world?.actors?.spawn?.('gate', { pos: g.pos, yaw: g.yaw, radius: g.radius, label: g.label }) || null; } catch { g.actor = null; } }
     if (g.actor) R.actors.push(g.actor);
-    if (g.ordered) g.actor?.setState?.(R.gates.some(x => x.ordered && !x.passed) ? 'open' : 'next');
-    M.marker(id, 'gate', g.pos, g.label, { radius: g.radius });
+    // a course shows only its next ring as a marker (the HUD and the autopilot steer to the nearest gate
+    // marker); the later rings are visible in the world
+    const first = !(g.ordered && R.gates.some(x => x.ordered && !x.passed));
+    if (g.ordered) g.actor?.setState?.(first ? 'next' : 'open');
+    if (first) M.marker(id, 'gate', g.pos, g.label, { radius: g.radius });
     R.gates.push(g);
     return g;
   }
@@ -301,7 +315,7 @@ export function createMissionDirector(game) {
         g.passed = true;
         M.unmark(g.id);
         g.actor?.setState?.('passed');
-        if (g.ordered) { const n = nextOrdered(); if (n) { n.actor?.setState?.('next'); const m = mission.markers.find(k => k.id === n.id); if (m) m.next = true; } }
+        if (g.ordered) { const n = nextOrdered(); if (n) { n.actor?.setState?.('next'); M.marker(n.id, 'gate', n.pos, n.label, { radius: n.radius }); } }
         E.emit('mission:event', { id: 'gate', gate: g.id, index: g.index });
         dispatch('gate', g);
       }
@@ -606,7 +620,7 @@ export function createMissionDirector(game) {
     mission.state = 'prelaunch';
     mission.time = 0; mission.flightTime = 0; mission.losses = 0; mission.adapt = 0; mission.intensity = 0; mission.spawnedTotal = 0;
     mission.airframes = def.airframes ?? Infinity;
-    mission.events = []; mission.active = {}; mission.comms = []; mission.markers = []; mission.timer = null; mission.result = null;
+    mission.events = []; mission.active = {}; mission.comms = []; mission.markers = []; mission.timer = null; mission.result = null; mission.routes = [];
     R = {
       id: (Math.random() * 1e9) | 0, def, rng: mulberry32(seed), plan: { seed, axes: {} }, vars: {},
       phases: buildPhases(def), phaseIndex: -1, phaseStart: 0, phaseEvents: {},

@@ -25,23 +25,38 @@ const CONDITIONS = {
   rain: ['Rain', 'Wet lens, gusty, reduced visibility'], storm: ['Storm', 'Heavy gusts, lightning, poor visibility'],
   dusk: ['Dusk', 'Fading light'], night: ['Night', 'Dark: watch the nav lights'], stormnight: ['Storm, night', 'Darkness, rain, lightning and gusts'],
 };
-const MAP_ROUTES = { m3: ['convoy'], m6: ['gorge', 'river'] };
+const ROUTE_NAMES = { convoy: 'Convoy road', gorge: 'Gorge runner', river: 'River runner', hills: 'Hills runner', lakeside: 'Lakeside runner', carrier: 'Carrier path' };
 const MEDALS = ['bronze', 'silver', 'gold'];
 
-// control reminder rows: [action, keyboard (html), gamepad]
-const KEYS = [
-  ['Arm motors', '<kbd>Enter</kbd>', 'A'],
-  ['Lift off / climb', '<kbd>Space</kbd>', 'RT / A'],
-  ['Steer', '<kbd>Mouse</kbd>', 'Right stick'],
-  ['Forward / brake', '<kbd>W</kbd><kbd>S</kbd>', 'Left stick'],
-  ['Strafe', '<kbd>A</kbd><kbd>D</kbd>', 'Left stick X'],
-  ['Descend', '<kbd>Ctrl</kbd> / <kbd>C</kbd>', 'B / LB'],
-  ['Boost', '<kbd>Shift</kbd>', 'X'],
-  ['Deploy pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad'],
+// control reminder rows: [action, keyboard (html), gamepad]. Angle mode is the default; acro has its own sticks.
+const KEYS_ANGLE = [
+  ['Arm / disarm', '<kbd>E</kbd> <small>or Enter</small>', 'Back / R3'],
+  ['Aim', '<kbd>Mouse</kbd>', 'Right stick'],
+  ['Throttle / brake', '<kbd>W</kbd><kbd>S</kbd>', 'RT / LT'],
+  ['Strafe', '<kbd>A</kbd><kbd>D</kbd>', 'Left stick'],
+  ['Climb / descend', '<kbd>Space</kbd><kbd>C</kbd>', 'A or RB / B or LB'],
+  ['Land', 'hold <kbd>C</kbd>', 'hold B'],
+  ['Boost', '<kbd>Shift</kbd>', 'X / full RT'],
+  ['Angle / acro', '<kbd>M</kbd>', 'L3'],
+  ['Pick a pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad L / U / R'],
+  ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back'],
+  ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y'],
+  ['Pause', '<kbd>Esc</kbd>', 'Start'],
+];
+const KEYS_ACRO = [
+  ['Arm / disarm', '<kbd>E</kbd> <small>or Enter</small>', 'Back / R3'],
+  ['Throttle', '<kbd>W</kbd><kbd>S</kbd> / <kbd>Space</kbd><kbd>C</kbd>', 'RT (or left stick Y)'],
+  ['Roll', '<kbd>A</kbd><kbd>D</kbd>', 'Right stick X'],
+  ['Pitch / yaw', '<kbd>Arrows</kbd> / <kbd>Mouse</kbd>', 'Right stick Y / left X'],
+  ['Boost', '<kbd>Shift</kbd>', 'X / RB'],
+  ['Angle / acro', '<kbd>M</kbd>', 'L3'],
+  ['Pick a pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad L / U / R'],
+  ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back'],
   ['Self-destruct', 'hold <kbd>R</kbd>', 'hold Y'],
   ['Pause', '<kbd>Esc</kbd>', 'Start'],
 ];
 
+const cap = t => { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function fmt(n) { return Math.round(n || 0).toLocaleString('en-US'); }
 function clock(t) { t = Math.max(0, Math.round(t || 0)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); }
@@ -106,14 +121,15 @@ export function createMenus(game) {
   function hints(back) {
     return `<div class="fm-hints"><span><b>&uarr;&darr;&larr;&rarr;</b> move</span><span><b>ENTER</b> / <b>A</b> select</span>${back ? `<span><b>ESC</b> / <b>B</b> ${back}</span>` : ''}</div>`;
   }
-  function controlsTable(kind, rows = KEYS) {
+  function controlsTable(kind, rows = KEYS_ANGLE) {
     let h = `<table class="fm-controls"><caption>${kind === 'pad' ? 'Gamepad' : 'Keyboard + mouse'}</caption>`;
     for (const r of rows) h += `<tr><td>${r[0]}</td><td>${kind === 'pad' ? esc(r[2]) : r[1]}</td></tr>`;
     return h + '</table>';
   }
 
   function controlsCompact(rows) {
-    let h = '<table class="fm-controls fm-ctl"><caption>Controls <span>keyboard + mouse / gamepad</span></caption>';
+    const acro = setting('flightMode', 'angle') === 'acro';
+    let h = `<table class="fm-controls fm-ctl"><caption>Controls <span>${acro ? 'acro' : 'angle'} mode: keyboard + mouse / gamepad</span></caption>`;
     for (const r of rows) h += `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${esc(r[2])}</td></tr>`;
     return h + '</table>';
   }
@@ -149,7 +165,7 @@ export function createMenus(game) {
         cards += `<button class="fm-card fm-nav${lock ? ' fm-locked' : ''}${m.done ? ' fm-done' : ''}" data-act="${lock ? 'locked' : 'brief'}" data-id="${esc(m.id)}" ${lock ? 'aria-disabled="true"' : ''}>
           <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
           <span class="fm-cname">${esc(m.name)}</span>
-          <span class="fm-tag">${esc(lock ? 'Complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' to unlock' : m.tagline || '')}</span>
+          <span class="fm-tag">${esc(lock ? 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.' : m.tagline || '')}</span>
           <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>`}</span>
         </button>`;
       }
@@ -180,14 +196,20 @@ export function createMenus(game) {
         d.airframes != null && d.airframes !== Infinity ? ['Airframes', String(d.airframes)] : null,
         d.par && d.par.time ? ['Par time', clock(d.par.time)] : null,
       ].filter(Boolean);
-      const brief = paras.filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
-      const ctl = KEYS.slice(0, 8);
+      const brief = paras.filter(p => p && !(d.rules && /^Win: /.test(p))).map(p => `<p>${esc(p)}</p>`).join('');
+      const ctl = setting('flightMode', 'angle') === 'acro' ? KEYS_ACRO : KEYS_ANGLE;
+      const geo = mapGeometry(id, d);
+      const rules = d.rules ? `<div class="fm-rules"><div><b>Win</b><span>${esc(cap(d.rules.win))}</span></div><div><b>Lose</b><span>${esc((d.rules.lose || []).map(cap).join('; '))}</span></div>${d.rules.length ? `<div><b>Length</b><span>${esc(cap(d.rules.length))}</span></div>` : ''}</div>` : '';
+      let lg = '';
+      for (const r of geo.routes) lg += `<span style="color:${r.color}"><i class="lg-route"></i><em style="color:var(--col);font-style:normal">${esc(r.label)}</em></span>`;
+      if (geo.points.some(p => p.kind === 'gate')) lg += '<span><i class="lg-gate"></i>Rings</span>';
       return `${header('BRIEFING // MISSION ' + String(d.index || '').padStart(2, '0'), esc(cond[0]).toUpperCase())}
       <div class="fm-panel fm-wide fm-brief"><div class="fm-bgrid">
         <div class="fm-bcol">
           <p class="fm-kicker">Mission ${esc(d.index || '')}</p>
           <h1 class="fm-big">${esc(d.name || id)}</h1>
           <div class="fm-btext">${brief}</div>
+          ${rules}
           <table class="fm-facts">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
           ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
           <h3 class="fm-h3">Objectives</h3>
@@ -195,10 +217,10 @@ export function createMenus(game) {
         </div>
         <div class="fm-bcol fm-mapcol">
           <canvas class="fm-map" width="560" height="560" data-map="${esc(id)}"></canvas>
-          <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span></div>
+          <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
-        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}<span class="fm-hint">You start on the ground: arm, then throttle up</span></div>
+        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'missions', 'data-back')}<span class="fm-hint">You start on the ground: arm, then throttle up</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
       </div>${hints('back')}`;
     },
 
@@ -249,9 +271,12 @@ export function createMenus(game) {
       let kills = '', total = 0;
       const by = st.byType || {};
       for (const k in by) { if (typeof by[k] !== 'number' || !by[k]) continue; total += by[k]; kills += `<span><i>${esc(TYPE_NAMES[k] || k)}</i>${by[k]}</span>`; }
-      const timeStr = clock(r.time) + (par ? ` <small>par ${clock(par)}</small>` : '');
+      const timeStr = clock(r.time) + (par && ok ? ` <small>par ${clock(par)}</small>` : '');
       const under = par && r.time != null && r.time <= par;
-      const medalNext = d.medals ? MEDALS.find(k => d.medals[k] != null && (r.score || 0) < d.medals[k]) : null;
+      let rating = '';
+      for (const p of r.ratingParts || []) rating += `<span><i>${esc(p.label)}</i>${fmt(p.points)}</span>`;
+      const rv = r.rating != null ? r.rating : r.score || 0;
+      const medalNext = d.medals ? MEDALS.find(k => d.medals[k] != null && rv < d.medals[k]) : null;
       return `${header('DEBRIEF // MISSION ' + String(d.index || '').padStart(2, '0'), ok ? 'MISSION COMPLETE' : 'MISSION FAILED')}
       <div class="fm-panel fm-wide fm-debrief">
         <div class="fm-dhead">
@@ -259,12 +284,12 @@ export function createMenus(game) {
           <div>
             <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
             <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? 'Mission complete' : 'Mission failed'}</h1>
-            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - ${fmt(d.medals[medalNext])} for ${medalNext}` : '') : esc(r.reason || 'The mission could not be completed')}</p>
+            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - rating ${fmt(d.medals[medalNext])} for ${medalNext}` : '') : esc(r.reason || 'The mission could not be completed')}</p>
           </div>
         </div>
         <div class="fm-stats">
           <div class="fm-stat fm-hi"><b>${fmt(r.score)}</b><span>Score</span></div>
-          <div class="fm-stat"><b>${timeStr}</b><span>Time${par ? (under ? ' - under par' : ' - over par') : ''}</span></div>
+          <div class="fm-stat"><b>${timeStr}</b><span>Time${par && ok ? (under ? ' - under par' : ' - over par') : ''}</span></div>
           <div class="fm-stat"><b>${fmt(total)}</b><span>Drones downed</span></div>
           <div class="fm-stat"><b>${fmt(st.rams)}</b><span>Rams${st.boostedRams ? ' (' + fmt(st.boostedRams) + ' boosted)' : ''}</span></div>
           <div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Airframes lost</span></div>
@@ -272,6 +297,7 @@ export function createMenus(game) {
         <div class="fm-dcols">
           <div>${objs ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objs}</ul>` : ''}</div>
           <div>${integ ? `<h3 class="fm-h3">Site integrity</h3>${integ}` : ''}
+            ${rating && ok ? `<h3 class="fm-h3">Rating ${fmt(r.rating)}${d.medals ? ' <small>medals ' + MEDALS.map(k => d.medals[k] != null ? fmt(d.medals[k]) : '').filter(Boolean).join(' / ') + '</small>' : ''}</h3><div class="fm-rating">${rating}</div>` : ''}
             ${skills ? `<h3 class="fm-h3">Skill bonuses</h3><div class="fm-kills">${skills}</div>` : ''}
             ${kills ? `<h3 class="fm-h3">Kills</h3><div class="fm-kills">${kills}</div>` : ''}</div>
         </div>
@@ -334,6 +360,8 @@ export function createMenus(game) {
     { key: 'uptilt', label: 'Camera uptilt', min: 0, max: 45, step: 1, def: 25, show: v => Math.round(v) + '°', help: 'Camera angle on the airframe: more uptilt suits fast forward flight.' },
     { key: 'rigidCam', label: 'Camera mount', opts: [[false, 'Soft'], [true, 'Rigid']], help: 'Rigid: the view is locked to the airframe, like a real hard-mounted FPV camera.' },
     { key: 'assist', label: 'Aim assist', min: 0, max: 1, step: 0.1, def: 1, show: v => Math.round(v * 100) + '%', help: 'Nudges you toward the target you are lined up on.' },
+    { key: 'throttleMode', label: 'Gamepad throttle', opts: [['trigger', 'Trigger'], ['stick', 'Stick']], help: 'Acro on a gamepad: throttle on RT, or on the left stick with centre = hover.' },
+    { key: 'hudLayout', label: 'HUD layout', opts: [['full', 'Full'], ['objectives', 'Lean'], ['osd', 'OSD only']], help: 'Full: everything. Lean: objectives only while you hold Tab. OSD only: just the goggle readouts and targets (hold Tab for objectives).' },
     { key: 'hudLadder', label: 'HUD pitch ladder', opts: [[false, 'Off'], [true, 'On']], help: 'Off: a plain goggle horizon line and numbers. On: pitch ladder and speed / altitude tapes.' },
     { key: 'volume', label: 'Volume', min: 0, max: 1, step: 0.05, def: 0.8, show: v => Math.round(v * 100) + '%', help: 'Master volume.' },
     { key: 'quality', label: 'Graphics quality', opts: [['high', 'High'], ['low', 'Low']], help: 'Low trades detail and shadows for frame rate.' },
@@ -378,6 +406,45 @@ export function createMenus(game) {
   }
 
   // ------------------------------------------------------------ briefing map
+  /** Mission geometry for the map: def.mapRoutes / def.mapPoints when present, else built from world.routes
+   *  and world.landmarks the way the missions lay them out. Points are [x, z]. */
+  function mapGeometry(id, d) {
+    const W = game.world || {}, R = W.routes || {}, L = W.landmarks || {};
+    const xz = list => (list || []).map(p => (Array.isArray(p) ? [p[0], p[p.length === 3 ? 2 : 1]] : [p.x, p.z]));
+    const hot = osd ? '#f04c3c' : (hud().enemy || '#ff5a4a'), acc = osd ? '#f4f4f4' : (hud().accent || '#ffd24a');
+    const routes = [], points = [];
+    const add = (name, pts, color) => { if (pts && pts.length > 1) routes.push({ name, label: ROUTE_NAMES[name] || cap(name), pts, color, river: name === 'river' }); };
+    const lm = (k, fx, fz) => (L[k] && L[k].pos ? [L[k].pos.x, L[k].pos.z] : fx != null ? [fx, fz] : null);
+    if (d.mapRoutes && d.mapRoutes.length && typeof d.mapRoutes[0] === 'object' && !Array.isArray(d.mapRoutes[0])) {
+      for (const r of d.mapRoutes) add(r.name || 'route', xz(r.points || r.pts), r.color || hot);
+    } else if (d.mapRoutes) for (const rn of d.mapRoutes) add(rn, xz(R[rn]), rn === 'convoy' ? acc : hot);
+    if (d.mapPoints) for (const p of d.mapPoints) points.push({ x: p.x ?? p[0], z: p.z ?? p[1], label: p.label || '', kind: p.kind || 'point' });
+    if (!d.mapRoutes && !d.mapPoints) {
+      const B = LAYOUT.bridge, V = LAYOUT.sites.village;
+      if (id === 'm1') {
+        const br = [B.x, B.z], weir = lm('weir', B.x + 10, B.z - 320), foot = lm('footbridge', B.x, B.z + 250);
+        const g = [[V.x, V.z], [-470, -10], foot, weir, [(weir[0] + br[0]) / 2, (weir[1] + br[1]) / 2], br];
+        g.forEach((p, i) => points.push({ x: p[0], z: p[1], label: String(i + 1), kind: 'gate' }));
+      } else if (id === 'm3') add('convoy', xz(R.convoy), acc);
+      else if (id === 'm6') {
+        const pass = lm('passGate');
+        let gorge = xz(R.gorge);
+        if (pass && gorge.length) { let bi = 0, bd = 1e18; gorge.forEach((p, i) => { const q = (p[0] - pass[0]) ** 2 + (p[1] - pass[1]) ** 2; if (q < bd) { bd = q; bi = i; } }); gorge = gorge.slice(0, bi + 1); }
+        add('gorge', gorge, hot);
+        add('river', xz(R.river), hot);
+        add('hills', [[-250, 1000], [-700, 640], [-1000, 200], [-1020, -300], [-820, -820]], hot);
+        const lk = xz(R.lakeside); add('lakeside', lk.length ? [...lk, [780, 860]] : [[370, -290], [520, 200], [520, 600], [780, 860]], hot);
+        if (pass) points.push({ x: pass[0], z: pass[1], label: osd ? 'GOAL: PASS GATE' : 'Goal: pass gate', kind: 'goal' });
+      } else if (id === 'm8') {
+        const gorge = xz(R.gorge).filter(p => Math.hypot(p[0], p[1]) < LAYOUT.playRadius - 120).reverse(), river = xz(R.river);
+        const near = (x, z) => river.reduce((b, p, i) => (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(river[b][0] - x, river[b][1] - z) ? i : b), 0);
+        let leg = [];
+        if (river.length) { const a = near(36, -330), b = near(30, 40); leg = a <= b ? river.slice(a, b + 1) : river.slice(b, a + 1).reverse(); }
+        add('carrier', [...gorge, ...leg], hot);
+      }
+    }
+    return { routes, points };
+  }
   let relief = null, reliefOsd = null;
   const EXT = 1080;  // map half-extent in metres (the play area plus the gorge exit)
   function reliefCanvas(isOsd) {
@@ -407,10 +474,15 @@ export function createMenus(game) {
   }
   function drawMap(cv, id) {
     const d = missionById(id) || {};
-    const ctx = cv.getContext('2d'), S = cv.width;
+    // backing store at devicePixelRatio x the CSS size; drawing stays in a 560-unit logical square
+    const cssW = cv.getBoundingClientRect().width || 400, dprM = Math.min(3, window.devicePixelRatio || 1);
+    cv.width = cv.height = Math.max(200, Math.round(cssW * dprM));
+    const ctx = cv.getContext('2d'), S = 560;
+    ctx.setTransform(cv.width / S, 0, 0, cv.width / S, 0, 0);
+    const fpx = Math.max(15, Math.round(13 * S / cssW)); // labels at least 13 CSS px
     const P = (x, z) => [(x + EXT) / (EXT * 2) * S, (z + EXT) / (EXT * 2) * S];
     const ink = osd ? '#f4f4f4' : '#ffffff', hot = osd ? '#f04c3c' : (hud().enemy || '#ff5a4a'), acc = osd ? '#f4f4f4' : (hud().accent || '#ffd24a');
-    const mono = osd ? '700 15px Consolas, "Courier New", monospace' : '600 15px "Segoe UI", system-ui, sans-serif';
+    const mono = osd ? `700 ${fpx}px Consolas, "Courier New", monospace` : `600 ${fpx}px "Segoe UI", system-ui, sans-serif`;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(reliefCanvas(osd), 0, 0, S, S);
     // play area
@@ -440,14 +512,27 @@ export function createMenus(game) {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    // routes for this mission (from the world when it is built)
-    const routes = (d.mapRoutes || MAP_ROUTES[id] || []);
-    for (const rn of routes) {
-      const r = game.world && game.world.routes && game.world.routes[rn];
-      if (!r || !r.length) continue;
-      ctx.strokeStyle = rn === 'convoy' ? acc : hot; ctx.lineWidth = 2.5; ctx.setLineDash([10, 6]);
-      ctx.beginPath(); r.forEach((p, i) => { const [x, y] = P(p.x, p.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke();
+    // mission routes (dashed; routes along the river sit beside it so the water stays visible) and points
+    const geo = mapGeometry(id, d);
+    for (const r of geo.routes) {
+      const pts = r.pts.map(p => P(p[0], p[1]));
+      if (r.river) { // offset sideways by 9 units in screen space
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+          let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+          pts[i] = [pts[i][0] - dy * 9, pts[i][1] + dx * 9];
+        }
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 5; ctx.setLineDash([10, 6]);
+      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
+      ctx.strokeStyle = r.color; ctx.lineWidth = 2.5; ctx.stroke();
       ctx.setLineDash([]);
+      // chevron at the end shows the direction of travel
+      const e = pts[pts.length - 1], f = pts[Math.max(0, pts.length - 4)];
+      const ang = Math.atan2(e[1] - f[1], e[0] - f[0]);
+      ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(ang);
+      ctx.beginPath(); ctx.moveTo(-10, -7); ctx.lineTo(0, 0); ctx.lineTo(-10, 7); ctx.strokeStyle = r.color; ctx.lineWidth = 3; ctx.stroke();
+      ctx.restore();
     }
     // bridge
     const B = LAYOUT.bridge;
@@ -460,12 +545,13 @@ export function createMenus(game) {
     const placed = [];
     const label = (str, x, y, c, al = 'left') => {
       ctx.textAlign = al;
-      const w = ctx.measureText(str).width, h = 16;
+      const w = ctx.measureText(str).width, h = fpx + 2;
       let x0 = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
-      // nudge down / up until it does not overlap a label already placed
+      const hitAt = (xa, ya) => placed.some(r => xa < r[0] + r[2] && xa + w > r[0] && ya - h / 2 < r[1] + r[3] && ya + h / 2 > r[1]);
+      // a left-anchored label may flip to the other side of its symbol first; then nudge down / up
+      if (al === 'left' && hitAt(x0, y) && !hitAt(x - 44 - w, y)) x0 = x - 44 - w;
       for (let k = 0; k < 8; k++) {
-        const hit = placed.some(r => x0 < r[0] + r[2] && x0 + w > r[0] && y - h / 2 < r[1] + r[3] && y + h / 2 > r[1]);
-        if (!hit) break;
+        if (!hitAt(x0, y)) break;
         y += (k % 2 ? -1 : 1) * h * (k + 1);
       }
       x0 = Math.max(2, Math.min(S - w - 2, x0));
@@ -473,6 +559,24 @@ export function createMenus(game) {
       ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText(str, x0, y); ctx.fillStyle = c; ctx.fillText(str, x0, y);
     };
     const defend = d.sites || [];
+    placed.push([S - 36, 8, 30, 50], [8, S - 32, 500 / (EXT * 2) * S + 16, 24]); // north arrow, scale bar
+    // reserve the geometry first, then labels avoid it
+    for (const pt of geo.points) {
+      const [x, y] = P(pt.x, pt.z);
+      if (pt.kind === 'gate') {
+        const gr = Math.max(9, fpx * 0.72); ctx.beginPath(); ctx.arc(x, y, gr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fill(); ctx.strokeStyle = acc; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = acc; ctx.textAlign = 'center'; ctx.font = mono.replace(`${fpx}px`, `${Math.round(fpx * 0.9)}px`); ctx.fillText(pt.label, x, y + 1); ctx.font = mono;
+        placed.push([x - gr, y - gr, gr * 2, gr * 2]);
+      } else {
+        ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.fillStyle = hot; ctx.fill();
+        placed.push([x - 10, y - 10, 20, 20]);
+        if (pt.label) label(pt.label, x + 14, y, hot);
+      }
+    }
+    if (geo.points.length > 1 && geo.points[0].kind === 'gate') {
+      ctx.setLineDash([3, 5]); ctx.strokeStyle = acc; ctx.lineWidth = 1.5; ctx.beginPath();
+      geo.points.forEach((pt, i) => { const [x, y] = P(pt.x, pt.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke(); ctx.setLineDash([]);
+    }
     // pads (labels first: the launch pad label gets the best spot)
     const mp = d.pads || [];
     for (const p of allPads()) {
@@ -480,7 +584,8 @@ export function createMenus(game) {
       const [x, y] = P(p.x, p.z), launch = i === 0, r = launch ? 9 : 7;
       ctx.fillStyle = launch ? ink : 'rgba(0,0,0,.6)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = launch ? '#000' : ink; ctx.textAlign = 'center'; ctx.font = mono.replace('15px', '12px'); ctx.fillText('H', x, y + 1); ctx.font = mono;
+      ctx.fillStyle = launch ? '#000' : ink; ctx.textAlign = 'center'; ctx.font = mono.replace(`${fpx}px`, '12px'); ctx.fillText('H', x, y + 1); ctx.font = mono;
+      placed.push([x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4]);
       if (launch) { ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke(); }
       label((launch ? (osd ? 'LAUNCH ' : 'Launch: ') : '') + p.name, x + 22, y, ink);
     }
@@ -497,7 +602,7 @@ export function createMenus(game) {
     label(osd ? 'KESTREL GAP' : 'Kestrel Gap', P(700, -720)[0] + 22, P(700, -720)[1], 'rgba(255,255,255,.85)');
     label(osd ? 'LAKE MARROW' : 'Lake Marrow', P(LAKE.x, LAKE.z)[0], P(LAKE.x, LAKE.z)[1] + 46, 'rgba(255,255,255,.85)', 'center');
     // north + scale
-    label('N', S - 22, 22, ink, 'center');
+    ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText('N', S - 22, 22); ctx.fillStyle = ink; ctx.fillText('N', S - 22, 22);
     ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(S - 22, 52); ctx.lineTo(S - 22, 34); ctx.moveTo(S - 28, 40); ctx.lineTo(S - 22, 33); ctx.lineTo(S - 16, 40); ctx.stroke();
     const km = 500 / (EXT * 2) * S;
     ctx.beginPath(); ctx.moveTo(16, S - 18); ctx.lineTo(16 + km, S - 18); ctx.moveTo(16, S - 24); ctx.lineTo(16, S - 12); ctx.moveTo(16 + km, S - 24); ctx.lineTo(16 + km, S - 12); ctx.stroke();
@@ -506,9 +611,11 @@ export function createMenus(game) {
   }
 
   // ------------------------------------------------------------ show / hide / focus
+  const lastFocus = {};   // view -> focus selector, so Back returns to the item you came from
   function show(name, data) {
     if (!views[name]) return;
     applyTheme();
+    if (api.current && api.current !== name && document.activeElement && root.contains(document.activeElement)) lastFocus[api.current] = focusKey(document.activeElement);
     const same = api.current === name;
     const prevFocus = same && document.activeElement && root.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     if (same && (data === undefined || (name === 'briefing' && !(data && data.id)) || name === 'settings' || name === 'title' || name === 'missions')) data = api.data;
@@ -516,11 +623,14 @@ export function createMenus(game) {
     root.innerHTML = views[name](data);
     root.dataset.view = name;
     root.classList.add('fm-open');
-    const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map);
-    const restore = prevFocus && root.querySelector(prevFocus);
+    const cv = root.querySelector('canvas[data-map]');
+    if (cv) { drawMap(cv, cv.dataset.map); requestAnimationFrame(() => { if (cv.isConnected) drawMap(cv, cv.dataset.map); }); } // again once the stylesheet has sized it
+    const key = prevFocus || (name !== 'briefing' && name !== 'debrief' ? lastFocus[name] : null);
+    const restore = key && root.querySelector(key);
     focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('.fm-nav'));
     startPadPoll();
   }
+  window.addEventListener('resize', () => { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); });
   function refresh() { if (api.current) show(api.current, api.data); }
   function hide() { api.current = null; api.data = null; root.classList.remove('fm-open'); root.innerHTML = ''; }
   function focusKey(el) {
@@ -557,6 +667,10 @@ export function createMenus(game) {
     }
     if (best) focusEl(best);
   }
+  /** Scroll both briefing columns (each clamped), so everything is reachable without a mouse. */
+  function scrollBrief(dy) {
+    for (const c of root.querySelectorAll('.fm-bcol')) c.scrollBy({ top: dy, behavior: Math.abs(dy) > 100 ? 'smooth' : 'auto' });
+  }
   function back() {
     if (api.current === 'pause') { emit('ui:resume'); return; }
     const b = root.querySelector('[data-back]'); if (b) b.click();
@@ -577,7 +691,7 @@ export function createMenus(game) {
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
       case 'brief': show('briefing', { id: el.dataset.id }); break;
-      case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = 'Locked: finish the mission before it first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
+      case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
       case 'resume': emit('ui:resume'); break;
       case 'retry': emit('ui:retry'); break;
@@ -615,7 +729,8 @@ export function createMenus(game) {
     const k = e.key, f = document.activeElement;
     const inRoot = f && root.contains(f);
     let handled = true;
-    if (k === 'ArrowUp') move(0, -1);
+    if ((k === 'ArrowUp' || k === 'ArrowDown' || k === 'PageUp' || k === 'PageDown') && api.current === 'briefing') scrollBrief((k === 'ArrowUp' || k === 'PageUp' ? -1 : 1) * (k.startsWith('Page') ? 260 : 70));
+    else if (k === 'ArrowUp') move(0, -1);
     else if (k === 'ArrowDown') move(0, 1);
     else if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const d = k === 'ArrowLeft' ? -1 : 1;
@@ -651,6 +766,8 @@ export function createMenus(game) {
     const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
     let dir = now2[2] ? 1 : now2[3] ? 2 : now2[4] ? 3 : now2[5] ? 4 : 0;
     if (!dir) dir = ay < -0.6 ? 1 : ay > 0.6 ? 2 : ax < -0.6 ? 3 : ax > 0.6 ? 4 : 0;
+    const ry = gp.axes[3] || 0;
+    if (api.current === 'briefing' && Math.abs(ry) > 0.25) scrollBrief(ry * 900 * dt);
     if (dir && dir !== holdDir) { holdDir = dir; holdT = 0.42; step(dir); }
     else if (dir) { holdT -= dt; if (holdT <= 0) { holdT = 0.12; step(dir); } }
     else holdDir = 0;
@@ -660,7 +777,8 @@ export function createMenus(game) {
   }
   function step(dir) {
     const f = document.activeElement, set = f && root.contains(f) && f.classList.contains('fm-set');
-    if (dir === 1) move(0, -1); else if (dir === 2) move(0, 1);
+    if ((dir === 1 || dir === 2) && api.current === 'briefing') scrollBrief(dir === 1 ? -70 : 70);
+    else if (dir === 1) move(0, -1); else if (dir === 2) move(0, 1);
     else if (set) changeSetting(f.dataset.key, dir === 3 ? -1 : 1);
     else move(dir === 3 ? -1 : 1, 0);
   }

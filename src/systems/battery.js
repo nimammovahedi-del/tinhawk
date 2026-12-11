@@ -22,7 +22,7 @@ const T = registerTuning('battery', {
   defaultThrottle: 0.5,    // used when the player exposes no flight thrust
   cellR: 0.0036,           // ohm-equivalent per cell: 110 A sags about 0.4 V on a fresh pack
   sagAge: 0.8,             // internal resistance grows as the pack empties
-  powerRef: 0.85,          // (V / 4.2)^2 that counts as full rated thrust (a fresh pack under load)
+  powerRef: 0.95,          // (V / 4.2)^2 that counts as full rated thrust: a hard punch on a fresh pack sags a little
   powerFloor: 0.6,
   killRecharge: 0.05,      // fraction gained per player kill
   pitTime: 7,              // s from empty to full on a pad

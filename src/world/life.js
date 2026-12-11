@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32 } from '../core/math.js';
 import { heightAt, LAKE, GORGE } from './terrain.js';
+import { createPuffs, createBeamMaterial } from './puffs.js';
+import { createPower } from './power.js';
 import { FIELD, fieldX, fieldZ, fieldU, fieldV, lineAt } from './plan.js';
 
 const HALF_PI = Math.PI / 2;
@@ -50,7 +52,8 @@ export function createLife(game, theme, plan, mat) {
   const C = h => new THREE.Color(h), mixHex = (a, b, t) => '#' + C(a).lerp(C(b), t).getHexString();
   const darkMetal = mixHex(theme.metal, '#101214', 0.45), glass = '#1b2228';
   const lightsMat = new THREE.MeshBasicMaterial({ color: '#444', toneMapped: false, vertexColors: true }); owned.push(lightsMat);
-  const beamMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#bff6ff' : '#fff0d0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide, fog: true });
+  const power = createPower(game);
+  const beamMat = createBeamMaterial(theme.neon ? '#bff6ff' : '#fff0d0', 120, 0.07);
   owned.push(beamMat);
 
   // ---------- vehicles: cars, vans and lorries on the main roads, tractors in the fields ----------
@@ -106,8 +109,7 @@ export function createLife(game, theme, plan, mat) {
 
   // ---------- chimney smoke ----------
   const chim = plan.chimneys.slice(0, 60), PUFF = 6;
-  const smokeMat = new THREE.MeshStandardMaterial({ color: theme.neon ? '#5a4a7a' : '#8a8a86', roughness: 1, transparent: true, opacity: 0.42, depthWrite: false, flatShading: !!theme.flat }); owned.push(smokeMat);
-  const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), smokeMat, Math.max(1, chim.length * PUFF)); smoke.frustumCulled = false; smoke.name = 'chimney-smoke'; smoke.userData.noShadow = true; group.add(smoke);
+  const smoke = createPuffs(Math.max(1, chim.length * PUFF), { color: theme.neon ? '#6a5a8a' : '#9a9894', opacity: 0.3, name: 'chimney-smoke' }); group.add(smoke.mesh);
 
   // ---------- windsocks and flags ----------
   const poleB = [];
@@ -128,7 +130,7 @@ export function createLife(game, theme, plan, mat) {
   plan.flags.forEach((f, i) => flags.setColorAt(i, flagPal[f.tint % flagPal.length])); group.add(flags);
 
   // ---------- searchlights at the plant (night) ----------
-  const beamGeo = (() => { const g = new THREE.ConeGeometry(9, 160, 16, 1, true); g.translate(0, -80, 0); g.rotateX(-HALF_PI); return g; })();   // apex at origin, opening along +z
+  const beamGeo = (() => { const g = new THREE.ConeGeometry(8, 120, 20, 6, true); g.translate(0, -60, 0); g.rotateX(-HALF_PI); return g; })();   // apex at origin, opening along +z
   const beams = plan.searchlights.map((s, i) => { const m = new THREE.Mesh(beamGeo, beamMat); m.position.set(s.x, s.y + s.h + 1.2, s.z); m.userData.noShadow = true; m.renderOrder = 3; m.visible = false; group.add(m); return { m, ph: i * 1.7, s }; });
 
   // ---------- update ----------
@@ -185,12 +187,13 @@ export function createLife(game, theme, plan, mat) {
       for (const c of chim) {
         _v.set(c[0], c[1], c[2]); W.windAt(_v, _w);
         for (let k = 0; k < PUFF; k++, si++) {
-          const life = (tt * 0.16 + k / PUFF + (c[0] * 0.013 % 1)) % 1, r = (0.5 + life * 2.6) * Math.min(1, life * 5) * (1 - life * 0.6);
-          _m.compose(_p.set(c[0] + _w.x * life * 6, c[1] + life * 9, c[2] + _w.z * life * 6), _q.identity(), _s.setScalar(r)); smoke.setMatrixAt(si, _m);
+          const life = (tt * 0.16 + k / PUFF + Math.abs(c[0] * 0.013 % 1)) % 1;
+          smoke.set(si, c[0] + _w.x * life * 7, c[1] + 0.4 + life * 10, c[2] + _w.z * life * 7, 0.9 + life * 3.4, Math.min(1, life * 6) * (1 - life));
         }
       }
-      smoke.instanceMatrix.needsUpdate = true;
-      smokeMat.opacity = 0.42 * (1 - (W.weather?.rain || 0) * 0.5);
+      smoke.commit(si);
+      smoke.light(mood, 0.35, 0.75);
+      smoke.uniforms.uOpacity.value = 0.3 * (1 - (W.weather?.rain || 0) * 0.5);
       // windsocks fill and swing with the local wind; flags stream from their poles
       plan.windsocks.forEach((w, i) => {
         _v.set(w.x, w.y + w.h, w.z); W.windAt(_v, _w);
@@ -206,8 +209,9 @@ export function createLife(game, theme, plan, mat) {
       flags.instanceMatrix.needsUpdate = true;
     }
     // searchlights sweep at night
-    const on = night > 0.5;
-    beamMat.opacity = on ? 0.05 + (W?.weather?.rain || 0) * 0.05 : 0;
+    power.update(dt);
+    const on = night > 0.5 && power.state.searchLevel > 0.01;
+    beamMat.uniforms.uOpacity.value = (0.07 + (W?.weather?.rain || 0) * 0.06) * power.state.searchLevel;
     for (const b of beams) {
       b.m.visible = on;
       if (!on) continue;
@@ -216,6 +220,6 @@ export function createLife(game, theme, plan, mat) {
     }
   }
 
-  function dispose() { group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); owned.forEach(m => m.dispose()); group.removeFromParent(); }
+  function dispose() { power.dispose(); smoke.dispose(); group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); owned.forEach(m => m.dispose()); group.removeFromParent(); }
   return { group, update, dispose, movers };
 }

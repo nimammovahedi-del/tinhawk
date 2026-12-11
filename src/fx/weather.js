@@ -25,7 +25,7 @@ const MAX_DROPS = 6000, MAX_MIST = 70, BOLT_SEG = 220;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _c = new THREE.Color(), _w = new THREE.Vector3();
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 
-export function createWeather(game, fx, { smoke, glow, decals }) {
+export function createWeather(game, fx, { smoke, fine, glow, decals }) {
   const group = new THREE.Group(); group.name = 'weather';
   fx.group.add(group);
   const low = () => game.settings?.quality === 'low';
@@ -79,21 +79,18 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
   const pts = [];                       // scratch polyline points (allocated once)
   for (let i = 0; i < 260; i++) pts.push(new THREE.Vector3());
   let vCount = 0;
+  const QP = new Float32Array(12), QI = [0, 1, 2, 0, 2, 3], QA = [-1, 1, 1, -1, 1, -1];
   function ribbon(a, b, w, camPos, alpha) {
     if (vCount + 12 > BOLT_SEG * 2 * 6) return;
     _v.subVectors(b, a); _v2.subVectors(camPos, a); _v3.crossVectors(_v, _v2).normalize().multiplyScalar(w);
-    // core quad (two triangles), aA = -1..1 across the width for a soft core
-    const quad = (k) => {
-      const s = k;
-      const P = [a.x - _v3.x * s, a.y - _v3.y * s, a.z - _v3.z * s, a.x + _v3.x * s, a.y + _v3.y * s, a.z + _v3.z * s, b.x + _v3.x * s, b.y + _v3.y * s, b.z + _v3.z * s, b.x - _v3.x * s, b.y - _v3.y * s, b.z - _v3.z * s];
-      const idx = [0, 1, 2, 0, 2, 3], acr = [-1, 1, 1, -1, 1, -1];
-      for (let j = 0; j < 6; j++) {
-        const o = idx[j] * 3, v = vCount++;
-        boltPos[v * 3] = P[o]; boltPos[v * 3 + 1] = P[o + 1]; boltPos[v * 3 + 2] = P[o + 2];
-        boltA[v] = acr[j]; boltI[v] = alpha;
-      }
-    };
-    quad(1);
+    // one quad (two triangles), aA = -1..1 across the width for a soft core
+    QP[0] = a.x - _v3.x; QP[1] = a.y - _v3.y; QP[2] = a.z - _v3.z; QP[3] = a.x + _v3.x; QP[4] = a.y + _v3.y; QP[5] = a.z + _v3.z;
+    QP[6] = b.x + _v3.x; QP[7] = b.y + _v3.y; QP[8] = b.z + _v3.z; QP[9] = b.x - _v3.x; QP[10] = b.y - _v3.y; QP[11] = b.z - _v3.z;
+    for (let j = 0; j < 6; j++) {
+      const o = QI[j] * 3, v = vCount++;
+      boltPos[v * 3] = QP[o]; boltPos[v * 3 + 1] = QP[o + 1]; boltPos[v * 3 + 2] = QP[o + 2];
+      boltA[v] = QA[j]; boltI[v] = alpha;
+    }
   }
   function jag(a, b, n, rough, out, start) {
     // random walk from a to b with n segments (no recursion, no allocation)
@@ -180,6 +177,8 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
   let leafAcc = 0, dustAcc = 0, splashAcc = 0, lastStrikeCheck = 0;
   const weather = {
     strike, group,
+    /** Shader warm-up (fx): draw a degenerate bolt for a couple of frames so its program compiles at load. */
+    warm(on) { if (boltT >= 0) return; bolt.visible = on; boltGeo.setDrawRange(0, on ? 6 : 0); boltMat.uniforms.uI.value = 0; },
     get rainCount() { return rain.count; },
     reset() { boltT = -1; bolt.visible = false; gustKick = 0; nextStrike = 6 + Math.random() * 8; rainInit = false; for (let i = 0; i < MAX_MIST; i++) M.on[i] = 0; },
     update(dtReal, dt) {
@@ -193,7 +192,7 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
 
       // ---- rain
       rain.count = 0;
-      const want = Math.min(MAX_DROPS, Math.round(T.rainDrops * (low() ? 0.4 : 1) * clamp(W.rain, 0, 1)));
+      const want = Math.min(low() ? 800 : MAX_DROPS, Math.round(T.rainDrops * clamp(W.rain, 0, 1)));
       if (want > 0) {
         const B = T.rainBox, fall = T.rainFall, wnd = fx.wind, cv = fx.camVel;
         if (!rainInit) { rainInit = true; }
@@ -219,8 +218,8 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
             const sx = cp.x + rnd(22), sz = cp.z + rnd(22), sy = surf(sx, sz);
             const wet = w.waterDepth ? w.waterDepth(sx, sz) > 0 : false;
             if (wet && Math.random() < 0.35) decals.add(DECAL.RIPPLE, sx, wl, sz, 0.5 + Math.random() * 0.6, 0.7, 3);
-            const j = smoke.spawn(sx, sy + 0.05, sz, rnd(0.6), 1.2 + Math.random() * 1.6, rnd(0.6), 0.25, 0.05, 0.03, SHAPE.STREAK);
-            smoke.color(j, rainCol, rainCol, 0.7, 0); smoke.motion(j, 0.5, 9.8, 0); smoke.stretch[j] = 0.03; smoke.fadeIn[j] = 0;
+            const j = fine.spawn(sx, sy + 0.05, sz, rnd(0.6), 1.2 + Math.random() * 1.6, rnd(0.6), 0.25, 0.05, 0.03, SHAPE.STREAK);
+            fine.color(j, rainCol, rainCol, 0.7, 0); fine.motion(j, 0.5, 9.8, 0); fine.stretch[j] = 0.03; fine.fadeIn[j] = 0;
           }
         }
       }
@@ -238,7 +237,7 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
       if (boltT >= 0) {
         boltT += dtReal;
         let I = 0;
-        for (const p of boltPulse) { const d = boltT - p; if (d >= 0 && d < 0.09) I = Math.max(I, 1 - d / 0.09); }
+        for (let pi = 0; pi < 4; pi++) { const d = boltT - boltPulse[pi]; if (d >= 0 && d < 0.09) I = Math.max(I, 1 - d / 0.09); }
         if (boltT > boltPulse[2] && boltT < boltPulse[2] + 0.02) w.sky?.flash?.(0.55);
         boltMat.uniforms.uI.value = I;
         if (boltT > boltDur && boltT > boltPulse[3] + 0.1) { boltT = -1; bolt.visible = false; }
@@ -269,27 +268,29 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
       if (gust > 0.05 && ws > 2) {
         _w.multiplyScalar(1 / ws);
         const g = surf(cp.x, cp.z), agl = cp.y - g;
-        leafAcc += dt * gust * T.leaves * (low() ? 14 : 34) * clamp(1.4 - agl / 80, 0.2, 1);
+        leafAcc += dt * gust * T.leaves * (low() ? 20 : 55) * clamp(1.4 - agl / 80, 0.2, 1);
         while (leafAcc >= 1) {
           leafAcc -= 1;
           // upwind of the camera so they blow through the frame
-          const x = cp.x - _w.x * (8 + Math.random() * 22) + rnd(18), z = cp.z - _w.z * (8 + Math.random() * 22) + rnd(18);
-          const y = Math.max(surf(x, z) + 0.5, cp.y + rnd(8));
-          const j = smoke.spawn(x, y, z, fx.wind.x, rnd(1.5), fx.wind.z, 3 + Math.random() * 3, 0.09 + Math.random() * 0.08, 0.09, SHAPE.LEAF);
+          // upwind and close, so they whip across the lens big enough to read in one frame
+          const x = cp.x - _w.x * (3 + Math.random() * 14) + rnd(9), z = cp.z - _w.z * (3 + Math.random() * 14) + rnd(9);
+          const y = Math.max(surf(x, z) + 0.5, cp.y + rnd(5));
+          const sz = 0.18 + Math.random() * 0.16;
+          const j = fine.spawn(x, y, z, fx.wind.x * 1.3, rnd(2), fx.wind.z * 1.3, 2 + Math.random() * 2, sz, sz, SHAPE.LEAF);
           const lc = leafCols[(Math.random() * leafCols.length) | 0];
-          smoke.color(j, lc, lc, 1, 0.9); smoke.motion(j, 1.6, 0.8, 1); smoke.vrot[j] = rnd(9); smoke.asp[j] = 1; smoke.fadeIn[j] = 0.1;
+          fine.color(j, lc, lc, 1, 0.9); fine.motion(j, 1.6, 0.8, 1); fine.vrot[j] = rnd(9); fine.asp[j] = 1; fine.fadeIn[j] = 0.1;
         }
         if (agl < 30) {
           dustCol.set(game.theme?.road || '#a09580');
-          dustAcc += dt * gust * (low() ? 3 : 7) * (1 - agl / 30);
+          dustAcc += dt * gust * (low() ? 5 : 12) * (1 - agl / 30);
           while (dustAcc >= 1) {
             dustAcc -= 1;
-            const x = cp.x - _w.x * (10 + Math.random() * 30) + rnd(25), z = cp.z - _w.z * (10 + Math.random() * 30) + rnd(25);
+            const x = cp.x - _w.x * (4 + Math.random() * 26) + rnd(18), z = cp.z - _w.z * (4 + Math.random() * 26) + rnd(18);
             const wet = w.waterDepth ? w.waterDepth(x, z) > 0 : false;
             if (wet && W.rain < 0.2) continue;
-            const sz = 3 + Math.random() * 3, y = surf(x, z) + sz * 0.45;
-            const j = smoke.spawn(x, y, z, fx.wind.x, 0.6, fx.wind.z, 3 + Math.random() * 2, 1, sz, SHAPE.SMOKE);
-            smoke.color(j, wet ? mistCol : dustCol, wet ? mistCol : dustCol, 0.14, 0); smoke.motion(j, 1.2, -0.25, 1);
+            const sz = 4 + Math.random() * 5, y = surf(x, z) + sz * 0.4;
+            const j = smoke.spawn(x, y, z, fx.wind.x * 1.2, 0.6, fx.wind.z * 1.2, 3 + Math.random() * 2, 1.5, sz, SHAPE.SMOKE);
+            smoke.color(j, wet ? mistCol : dustCol, wet ? mistCol : dustCol, 0.24, 0); smoke.motion(j, 1.2, -0.25, 1);
           }
         }
       }

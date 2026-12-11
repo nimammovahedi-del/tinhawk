@@ -14,7 +14,7 @@ import { createSprites, SHAPE } from './particles.js';
 import { createDecals, DECAL } from './decals.js';
 import { createWeather } from './weather.js';
 import { createPlayerFx } from './playerfx.js';
-import { createWreckMesh, setEnemyTime, lightLevel, enemyGlowColor } from '../enemies/models.js';
+import { createWreckMesh, createEnemyMesh, createBombMesh, setEnemyTime, lightLevel, enemyGlowColor, MODEL_TYPES } from '../enemies/models.js';
 
 const T = registerTuning('fx', {
   hitstopScale: 0.06,     // time scale during hit-stop
@@ -24,7 +24,7 @@ const T = registerTuning('fx', {
   ramShake: 0.45,
   explosionScale: 1,
   smokeRate: 1,
-  fireBright: 1.5,        // HDR multiplier on fire so it punches through the analog grade
+  fireBright: 1.15,       // HDR multiplier on fire so it punches through the analog grade
   haloScale: 1,
   wreckChance: 1,
 }, {
@@ -45,12 +45,15 @@ export function createFx(game) {
   const low = () => game.settings?.quality === 'low';
 
   // ---------------------------------------------------------------- render objects
-  const smoke = createSprites(1400, { near: [0.8, 4] });                  // smoke, dust, steam, mist puffs, leaves
+  const smoke = createSprites(2000, { near: [0.8, 4] });                  // smoke, dust, steam, explosion columns
+  const fine = createSprites(400, { near: [0.3, 1.2] });                   // small stuff: rain splashes, leaves, wash grit, droplets
   const glow = createSprites(1800, { add: true, near: [0.4, 2] });         // fire, sparks, flashes, rings, streaks
-  const halo = createSprites(900, { add: true, minPx: 2.4, near: [1.5, 4], order: 6 });
-  smoke.mesh.renderOrder = 4;
-  const decals = createDecals(72);
-  group.add(decals.mesh, smoke.mesh, glow.mesh, halo.mesh);
+  const halo = createSprites(900, { add: true, minPx: 2.4, maxPx: 40, near: [1.5, 4], order: 6 });
+  // contacts: a dark silhouette per enemy with a 3 px floor, so a distant enemy is a visible speck by day
+  const contact = createSprites(320, { minPx: 6, near: [2, 6], order: 3 });
+  smoke.mesh.renderOrder = 4; fine.mesh.renderOrder = 4;
+  const decals = createDecals(144, 48);                                     // 48 persistent scorches + 96 ripples / foam
+  group.add(decals.mesh, contact.mesh, smoke.mesh, fine.mesh, glow.mesh, halo.mesh);
 
   const chunkGeo = new THREE.DodecahedronGeometry(1, 0);
   const debrisMat = new THREE.MeshStandardMaterial({ color: '#26282c', roughness: 0.85, metalness: 0.3, flatShading: true });
@@ -67,13 +70,14 @@ export function createFx(game) {
   const fireHot = new THREE.Color(), fireMid = new THREE.Color(), fireDeep = new THREE.Color(), smokeCol = new THREE.Color(), smokeDark = new THREE.Color();
   const dustCol = new THREE.Color(), sparkCol = new THREE.Color(), sparkEnd = new THREE.Color(), white = new THREE.Color(1, 1, 1), steamCol = new THREE.Color('#c8ccce');
   const flashCol = new THREE.Color(), waterCol = new THREE.Color('#cdd4d4');
-  const jamCol = new THREE.Color('#8fd8ff');
+  const jamCol = new THREE.Color('#8fd8ff'), contactCol = new THREE.Color('#16181c'), deflectCol = new THREE.Color('#dff4ff');
   function applyTheme() {
     const th = game.theme || {};
     const f = th.fire || ['#fff0b0', '#ffb44a', '#f0683a', '#6a5e5a'];
     // fire keeps some heat even in a desaturated theme: blend the palette towards real flame colours
-    fireHot.set(f[0]).lerp(_c.set('#ffc66a'), 0.75); fireMid.set(f[1]).lerp(_c.set('#ff7a1c'), 0.75); fireDeep.set(f[2]).lerp(_c.set('#9a2a0a'), 0.7);
-    smokeCol.set(f[3]).lerp(_c.set('#57534f'), 0.3); smokeDark.copy(smokeCol).multiplyScalar(0.42);
+    fireHot.set(f[0]).lerp(_c.set('#ffc66a'), 0.75); fireMid.set(f[1]).lerp(_c.set('#ff6410'), 0.8); fireDeep.set(f[2]).lerp(_c.set('#9a2a0a'), 0.7);
+    smokeCol.set(f[3]).lerp(_c.set('#4a4642'), 0.5); smokeDark.copy(smokeCol).multiplyScalar(0.34);
+    contactCol.set(th.enemy || '#2b2f3a').multiplyScalar(0.3);
     dustCol.set(th.road || '#a89a80').lerp(_c.set(th.rock || '#8a7f70'), 0.4);
     sparkCol.set('#fff4d6'); sparkEnd.copy(fireMid);
     flashCol.set('#fff6e2');
@@ -86,7 +90,7 @@ export function createFx(game) {
   // ---------------------------------------------------------------- state
   const fx = { group, trauma: 0, fovPunch: 0, hitstop: 0, timeScale: 1, applyTheme,
     feed: { whiteout: 0, glitch: 0, tear: 0, zap: 0, bonus: 0 },     // kicks read and decayed by post.js
-    wind: new THREE.Vector3(), camVel: new THREE.Vector3(), clock: 0, smoke, glow, halo, decals };
+    wind: new THREE.Vector3(), camVel: new THREE.Vector3(), clock: 0, smoke, fine, glow, halo, contact, decals };
   const world = () => game.world;
   const surfaceY = (x, z) => world()?.surfaceAt ? world().surfaceAt(x, z) : (world()?.heightAt ? world().heightAt(x, z) : 0);
   const isWater = (x, z) => { const w = world(); return !!(w?.waterDepth && w.waterDepth(x, z) > 0.25); };
@@ -143,9 +147,16 @@ export function createFx(game) {
     const n = Math.round(clamp(18 + size * 10, 18, 90) * (low() ? 0.5 : 1));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283, out = size * (0.8 + Math.random() * 1.6), up = size * (3 + Math.random() * 5) * (i < n * 0.35 ? 1.8 : 1);
-      const j = smoke.spawn(x + Math.cos(a) * size * 0.3, y + 0.2, z + Math.sin(a) * size * 0.3, Math.cos(a) * out + (vel ? vel.x * 0.15 : 0), up, Math.sin(a) * out + (vel ? vel.z * 0.15 : 0),
-        0.8 + Math.random() * 0.9, 0.08 + size * 0.03, 0.05, SHAPE.STREAK);
-      smoke.color(j, waterCol, waterCol, 0.85, 0.2); smoke.motion(j, 0.3, 9.8, 0); smoke.stretch[j] = 0.05; smoke.floor[j] = y - 0.5; smoke.fadeIn[j] = 0;
+      const j = fine.spawn(x + Math.cos(a) * size * 0.3, y + 0.2, z + Math.sin(a) * size * 0.3, Math.cos(a) * out + (vel ? vel.x * 0.15 : 0), up, Math.sin(a) * out + (vel ? vel.z * 0.15 : 0),
+        0.8 + Math.random() * 0.9, 0.15 + size * 0.05, 0.08, SHAPE.STREAK);
+      fine.color(j, waterCol, waterCol, 0.9, 0.25); fine.motion(j, 0.3, 9.8, 0); fine.stretch[j] = 0.05; fine.floor[j] = y - 0.5; fine.fadeIn[j] = 0;
+    }
+    // the column: white puffs thrown straight up that slow, hang and fall back
+    const nCol = Math.round((6 + Math.min(4, size)) * (low() ? 0.6 : 1));
+    for (let i = 0; i < nCol; i++) {
+      const j = smoke.spawn(x + rnd(size * 0.25), y + 0.3, z + rnd(size * 0.25), rnd(1) + (vel ? vel.x * 0.05 : 0), (8 + Math.random() * 6) * Math.min(1.6, 0.6 + size * 0.2), rnd(1) + (vel ? vel.z * 0.05 : 0),
+        1.4 + Math.random() * 0.8, size * 0.5, size * (1.3 + Math.random() * 0.6), SHAPE.SMOKE);
+      smoke.color(j, white, waterCol, 0.75, 0.1); smoke.motion(j, 0.5, 9.8, 0.4); smoke.floor[j] = y; smoke.fadeIn[j] = 0.02;
     }
     for (let i = 0; i < 6 + size * 2; i++) sm(x + rnd(size), y + Math.random() * size, z + rnd(size), rnd(size), 1 + Math.random() * size, rnd(size), 1.6 + Math.random() * 1.4, size * 0.6, size * 2.2, waterCol, steamCol, 0.45, 1.5, -0.2, 0.8);
     decals.add(DECAL.RIPPLE, x, y, z, size * 3, 2.6, 4);
@@ -161,13 +172,19 @@ export function createFx(game) {
     // 1. flash
     flash(pos, k * 7, 0.11, 1);
     gl(pos.x, pos.y, pos.z, bx, by, bz, 0.6, k * 3, k * 6, hdr(fireMid, B * 0.9), fireDeep, 0.7, 2, 0, SHAPE.GLOW);
-    // 2. fireball: expanding, rising, cooling
+    // 2. fireball: a short white-hot core, then a body of orange fire that expands, rises and cools to red
     const nFire = Math.round(clamp(10 + k * 4, 10, 44) * q);
     for (let i = 0; i < nFire; i++) {
       _v.set(rnd(1), rnd(1) * 0.8 + 0.2, rnd(1)).normalize().multiplyScalar((1.5 + k * 2.6) * (0.3 + Math.random() * 0.8));
+      const life = 0.65 + Math.random() * 0.75 + k * 0.06;
       const j = gl(pos.x + _v.x * 0.2, pos.y + _v.y * 0.2, pos.z + _v.z * 0.2, bx + _v.x, by + _v.y + k * 0.4, bz + _v.z,
-        0.65 + Math.random() * 0.75 + k * 0.06, k * (1.2 + Math.random() * 0.6), k * (3.0 + Math.random() * 1.4), hdr(fireHot, B * 1.2), fireDeep, 1, 2.6, -2.5);
-      glow.r1[j] *= B; glow.g1[j] *= B; glow.b1[j] *= B; glow.a1[j] = 0.7;
+        life, k * (1.2 + Math.random() * 0.6), k * (3.0 + Math.random() * 1.4), hdr(fireMid, B * 1.15), fireDeep, 1, 2.6, -2.5);
+      glow.r1[j] *= B; glow.g1[j] *= B; glow.b1[j] *= B; glow.a1[j] = 0.75;
+      if (i % 3 === 0) {   // hot core: only the first fifth of the fireball's life
+        const h = gl(pos.x + _v.x * 0.1, pos.y + _v.y * 0.1, pos.z + _v.z * 0.1, bx + _v.x * 0.6, by + _v.y * 0.6, bz + _v.z * 0.6,
+          life * 0.22, k * (1.0 + Math.random() * 0.5), k * 2.0, hdr(fireHot, B * 1.3), fireMid, 1, 3, 0);
+        glow.a1[h] = 0.6;
+      }
     }
     // 3. smoke: dark core rolling up out of the fireball, then a grey column that drifts with the wind
     const nSmoke = Math.round(clamp(6 + k * 2.2, 6, 30) * q);
@@ -187,7 +204,7 @@ export function createFx(game) {
       }
     }
     // 6. shock ring
-    ring(pos, k * 8, 0.32, hdr(flashCol, 1.2), 0.45);
+    ring(pos, k * 7, 0.2, hdr(fireHot, 0.7), 0.22);
     // 7. ground: dust skirt, scorch or splash
     const gy = surfaceY(pos.x, pos.z), above = pos.y - gy;
     if (above < k * 3 || opts.ground) {
@@ -199,7 +216,7 @@ export function createFx(game) {
     }
     // white-out when it goes off right in front of the lens
     const d = camDist(pos), r = k * 7;
-    if (d < r) fx.feed.whiteout = Math.max(fx.feed.whiteout, (1 - d / r) * 0.85);
+    if (d < r) fx.feed.whiteout = Math.max(fx.feed.whiteout, (1 - d / r) * 0.55);
     if (d < r * 1.6) fx.feed.glitch = Math.max(fx.feed.glitch, (1 - d / (r * 1.6)) * 0.6);
   }
 
@@ -258,6 +275,7 @@ export function createFx(game) {
     if (wrecks.length >= MAX_WRECKS) { w = wrecks.shift(); releaseWreck(w); }
     const pool = wreckPool.get(type) || [];
     const mesh = pool.pop() || createWreckMesh(type);
+    mesh.position.set(0, 0, 0);
     mesh.castShadow = true;
     group.add(mesh); mesh.visible = true;
     mesh.position.copy(enemy.pos); mesh.quaternion.copy(enemy.quat || mesh.quaternion);
@@ -302,7 +320,7 @@ export function createFx(game) {
           explosion(_v, Math.max(1.2, w.r * (w.big ? 0.9 : 0.6)), { vel: w.vel, ground: true, crater: w.big, debris: true });
           if (camDist(p) < 260) fx.trauma = Math.min(1, fx.trauma + clamp(w.r * 10 / (camDist(p) + 30), 0, 0.4));
           w.state = 'ground'; w.t = 0; w.acc = 0;
-          setEmitter('wreck' + (wreckId++ % 40), p, w.r * 0.3, { rate: 1.4 + w.r * 0.1, fire: w.big ? 30 : 8, size: Math.min(6, 0.6 + w.r * 0.5), life: w.big ? 90 : 22 });
+          setEmitter('wreck' + (wreckId++ % 40), p, w.r * 0.3, { rate: 3 + w.r * 0.3, fire: w.big ? 30 : 8, size: Math.min(9, 1.5 + w.r * 0.6), life: w.big ? 90 : 22, ember: w.big ? 60 : 16 });
         }
       } else {
         // resting: smoulders, then settles into the ground
@@ -316,7 +334,7 @@ export function createFx(game) {
   // ---------------------------------------------------------------- persistent emitters (burning structures and wrecks)
   const emitters = new Map();   // key -> { x, y, z, fire, rate, acc, size, life }
   function setEmitter(key, pos, height, opts) {
-    emitters.set(key, { x: pos.x, y: pos.y + height, z: pos.z, fire: opts.fire || 0, rate: opts.rate, acc: Math.random(), size: opts.size, life: opts.life ?? Infinity });
+    emitters.set(key, { x: pos.x, y: pos.y + height, z: pos.z, fire: opts.fire || 0, rate: opts.rate, acc: Math.random(), size: opts.size, life: opts.life ?? Infinity, ember: opts.ember || 0, eAcc: 0 });
   }
   function updateEmitters(dt) {
     const rateK = T.smokeRate * (low() ? 0.5 : 1);
@@ -325,6 +343,15 @@ export function createFx(game) {
       em.acc += dt * em.rate * rateK * (em.fire > 0 ? 1.6 : 1);
       if (em.fire > 0) em.fire -= dt;
       const fade = Math.min(1, em.life / 8);
+      // embers: a low red glow lying in the wreck while it smoulders
+      if (em.ember > 0) {
+        em.ember -= dt; em.eAcc += dt * 5;
+        while (em.eAcc >= 1) {
+          em.eAcc -= 1;
+          const j = gl(em.x + rnd(em.size * 0.4), em.y - em.size * 0.2, em.z + rnd(em.size * 0.4), 0, 0.2, 0, 0.5 + Math.random() * 0.4, em.size * 0.9, em.size * 1.1, hdr(fireDeep, 1.6 * Math.min(1, em.ember / 6)), fireDeep, 0.5, 1, 0, SHAPE.GLOW);
+          glow.fadeIn[j] = 0.3;
+        }
+      }
       while (em.acc >= 1) {
         em.acc -= 1;
         const j = sm(em.x + rnd(em.size * 0.6), em.y, em.z + rnd(em.size * 0.6), rnd(1), 3 + Math.random() * 3, rnd(1), 5 + Math.random() * 4, em.size * 0.6, em.size * (2.6 + Math.random() * 1.5),
@@ -344,9 +371,13 @@ export function createFx(game) {
     trailAcc += dt;
     if (trailAcc < 0.04 || !game.enemies?.list) return;
     const step = trailAcc; trailAcc = 0;
-    const list = game.enemies.list;
+    const list = game.enemies.list, cp = game.camera?.position;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
+      // far enemies: half the puffs beyond 150 m, none beyond 350 m (the columns over burning targets matter more)
+      const dc = cp ? cp.distanceToSquared(e.pos) : 0;
+      if (dc > 350 * 350) continue;
+      if (dc > 150 * 150 && ((e._fxSkip = !e._fxSkip))) continue;
       if (e.jamPower > 0.25 || (e.def?.jam && e.jamPower == null)) {
         e._fxPulse = (e._fxPulse || 0) - step;
         if (e._fxPulse <= 0) { e._fxPulse = 1.1 + Math.random() * 0.4; ring(e.pos, 14 + 22 * (e.jamPower ?? 0.6), 0.9, hdr(jamCol, 0.9 * (e.jamPower ?? 0.6)), 0.5); }
@@ -369,8 +400,9 @@ export function createFx(game) {
     halo.count = 0;
     const list = game.enemies?.list, cam = game.camera;
     if (!list || !cam || T.haloScale <= 0) { halo.finish(fx.clock); return; }
-    const t = fx.clock, gc = enemyGlowColor(), cp = cam.position, sizeK = T.haloScale * (0.55 + 1.5 * night), aK = 0.32 + 0.68 * night;
+    const t = fx.clock, gc = enemyGlowColor(), cp = cam.position, sizeK = T.haloScale * (0.55 + 1.5 * night), aK = 0.6 + 0.4 * night;
     const put = (e, lights) => {
+      const sc = e.mesh?.scale?.x || 1;
       for (let j = 0; j < lights.length; j++) {
         const L = lights[j]; if (L.size <= 0) continue;
         let lv = lightLevel(L.kind, L.phase, t), sz = 1;
@@ -378,11 +410,11 @@ export function createFx(game) {
         if (L.kind === 4 && e.jamPower != null) { lv *= 0.25 + 1.2 * e.jamPower; sz = 0.8 + e.jamPower * 1.6; }
         if (e.hp < e.maxHp && e.hp / e.maxHp <= 0.5 && Math.sin(t * 31 + j * 7) > 0.55) lv *= 0.15;   // damaged: lights stutter
         if (lv < 0.08) continue;
-        _v.set(L.x, L.y, L.z); if (e.quat) _v.applyQuaternion(e.quat); _v.add(e.pos);
+        _v.set(L.x * sc, L.y * sc, L.z * sc); if (e.quat) _v.applyQuaternion(e.quat); _v.add(e.pos);
         _v2.subVectors(cp, _v); const d = _v2.length(); _v.addScaledVector(_v2, Math.min(0.9, L.size * 0.6) / Math.max(d, 0.01));
         const r = L.kind === 0 ? gc.r : L.r, g = L.kind === 0 ? gc.g : L.g, b = L.kind === 0 ? gc.b : L.b;
-        const strobe = L.kind === 2 ? 1.6 : 1, a = Math.min(1.6, lv * aK * strobe) * (d > 900 ? Math.max(0, 1 - (d - 900) / 700) : 1);
-        halo.put(_v.x, _v.y, _v.z, L.size * sizeK * sz * (L.kind === 2 ? 1.5 : 1), r * 1.6, g * 1.6, b * 1.6, a, SHAPE.GLOW);
+        const strobe = L.kind === 2 ? 1.2 : 1, a = Math.min(1.6, lv * aK * strobe) * (d > 900 ? Math.max(0, 1 - (d - 900) / 700) : 1);
+        halo.put(_v.x, _v.y, _v.z, L.size * sc * sizeK * sz * (L.kind === 2 ? 1.3 : 1), r * 1.6, g * 1.6, b * 1.6, a, SHAPE.GLOW);
       }
     };
     for (let i = 0; i < list.length; i++) { const e = list[i], ls = e.mesh?.userData?.lights; if (ls && e.mesh.visible !== false) put(e, ls); }
@@ -390,13 +422,27 @@ export function createFx(game) {
     if (bombs) for (let i = 0; i < bombs.length; i++) { const b = bombs[i], ls = b.mesh?.userData?.lights; if (ls && b.alive !== false) put(b, ls); }
     halo.finish(t);
   }
+  const CONTACT_ASP = { scout: 1.7, kamikaze: 2.3, bomber: 1.6, splitter: 1.9, swarmlet: 1.5, carrier: 2.6, carrierPod: 1.7, jammer: 1.4, hunter: 1.9, courier: 2.5, heavy: 1.6 };
+  function writeContacts(night) {
+    contact.count = 0;
+    const list = game.enemies?.list;
+    if (list) {
+      const a = 0.85 * (1 - 0.65 * night);
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i]; if (!e.pos || e.mesh?.visible === false) continue;
+        const r = (e.mesh?.userData?.radius || e.radius || 1.5) * (e.mesh?.scale?.x || 1);
+        contact.put(e.pos.x, e.pos.y, e.pos.z, r * 0.7, contactCol.r, contactCol.g, contactCol.b, a, SHAPE.CONTACT, CONTACT_ASP[e.type] || 1.6, 0);
+      }
+    }
+    contact.finish(fx.clock);
+  }
 
   // ---------------------------------------------------------------- the ram: the game's reward moment
   function ramBurst(pos, killed, boosted, enemy) {
     const pv = game.player?.vel, sp = pv ? pv.length() : 20;
     _v2.copy(pv || _v.set(0, 0, -1)).normalize();
     flash(pos, killed ? 9 + (boosted ? 4 : 0) : 4, killed ? 0.13 : 0.08, killed ? 1.4 : 0.7);
-    ring(pos, killed ? 14 : 6, 0.26, hdr(flashCol, 1.6), 0.7);
+    ring(pos, killed ? 12 : 6, 0.18, hdr(fireHot, 0.8), 0.3);
     // white-hot shower thrown forward along the pilot's line, plus a wider burst
     sparkBurst(pos, killed ? 70 : 24, 10 + sp * 0.35, pv, { bias: 0.7, life: 0.9, dir: _v2, dirK: 0.6, size: 0.09 });
     sparkBurst(pos, killed ? 30 : 10, 26, null, { life: 0.35 });
@@ -405,7 +451,7 @@ export function createFx(game) {
       for (let i = 0; i < (boosted ? 16 : 10); i++) addDebris(pos.x, pos.y, pos.z, (pv?.x || 0) * 0.8 + rnd(12), (pv?.y || 0) * 0.8 + rnd(10) + 3, (pv?.z || 0) * 0.8 + rnd(12), 0.1 + Math.random() * 0.25, Math.random() < 0.4);
       fx.feed.glitch = Math.max(fx.feed.glitch, boosted ? 0.55 : 0.35);
       fx.feed.tear = Math.max(fx.feed.tear, 0.5);
-      fx.feed.whiteout = Math.max(fx.feed.whiteout, boosted ? 0.45 : 0.28);
+      fx.feed.whiteout = Math.max(fx.feed.whiteout, boosted ? 0.3 : 0.18);
     }
   }
 
@@ -429,6 +475,19 @@ export function createFx(game) {
     flash(_v, 5, 0.08, 0.8); ring(_v, 7, 0.2, hdr(sparkCol, 1.5), 0.8);
     fx.trauma = Math.min(1, fx.trauma + 0.55); fx.feed.glitch = Math.max(fx.feed.glitch, 0.7); fx.feed.tear = Math.max(fx.feed.tear, 0.6);
     fx.fovPunch -= 3;
+    // armour: a hard blue-white flash off the plates so the bounce reads as "that one needs more speed"
+    const e = p?.enemy;
+    if (e && (e.type === 'heavy' || e.def?.armorSpeed)) {
+      flash(_v, 12, 0.14, 2.2); ring(_v, 10, 0.16, hdr(deflectCol, 2), 0.55);
+      sparkBurst(_v, 40, 30, null, { dir: _v2, dirK: 0.4, life: 0.45, size: 0.12 });
+    }
+  });
+  on('enemy:damaged', p => {
+    const e = p?.enemy; if (!e?.pos) return;
+    _v.copy(e.pos); if (game.player?.pos) _v.lerp(game.player.pos, 0.25);
+    sparkBurst(_v, 18, 14, e.vel, { bias: 0.6, life: 0.5 });
+    flash(_v, 3, 0.07, 0.6);
+    for (let i = 0; i < 3; i++) sm(_v.x + rnd(0.5), _v.y + rnd(0.5), _v.z + rnd(0.5), rnd(1) + (e.vel ? e.vel.x * 0.3 : 0), 0.8, rnd(1) + (e.vel ? e.vel.z * 0.3 : 0), 1.6 + Math.random(), (e.radius || 1.5) * 0.3, (e.radius || 1.5) * 1.2, smokeDark, smokeCol, 0.7, 1, -0.4, 1);
   });
   on('enemy:killed', p => {
     const e = p?.enemy; if (!e) return;
@@ -507,8 +566,8 @@ export function createFx(game) {
   on('theme:changed', applyTheme);
 
   // ---------------------------------------------------------------- sub-systems
-  const weather = createWeather(game, fx, { smoke, glow, decals, splashSmall: (x, z) => decals.add(DECAL.RIPPLE, x, world()?.waterLevel ?? 0, z, 0.6, 0.8, 3) });
-  const playerFx = createPlayerFx(game, fx, { smoke, glow, decals, dust, splash, sparkBurst });
+  const weather = createWeather(game, fx, { smoke, fine, glow, decals, splashSmall: (x, z) => decals.add(DECAL.RIPPLE, x, world()?.waterLevel ?? 0, z, 0.6, 0.8, 3) });
+  const playerFx = createPlayerFx(game, fx, { smoke, fine, glow, decals, dust, splash, sparkBurst });
   fx.weather = weather; fx.playerFx = playerFx;
   fx.explosion = explosion; fx.sparkBurst = sparkBurst; fx.dust = dust; fx.splash = splash; fx.flash = flash; fx.ring = ring;
   fx.spawnWreck = spawnWreck; fx.ramBurst = ramBurst; fx.setEmitter = setEmitter; fx.addDebris = addDebris;
@@ -516,7 +575,7 @@ export function createFx(game) {
   fx.reset = () => {
     emitters.clear(); fx.trauma = 0; fx.fovPunch = 0; fx.hitstop = 0; fx.timeScale = 1;
     for (const k in fx.feed) fx.feed[k] = 0;
-    smoke.clear(); glow.clear(); decals.clear();
+    smoke.clear(); fine.clear(); glow.clear(); decals.clear();
     DB.life.fill(0); debrisMesh.count = 0;
     while (wrecks.length) releaseWreck(wrecks.pop());
     boomI = 0; boomLight.intensity = 0;
@@ -524,14 +583,44 @@ export function createFx(game) {
   };
 
   // rotor wash: smoke and dust right under the drone is pushed down and out
-  const washHook = (i, dt) => {
+  const makeWash = P => (i, dt) => {
     const pl = game.player; if (!pl?.alive) return;
-    const dx = smoke.x[i] - pl.pos.x, dz = smoke.z[i] - pl.pos.z, dy = smoke.y[i] - pl.pos.y;
+    const dx = P.x[i] - pl.pos.x, dz = P.z[i] - pl.pos.z, dy = P.y[i] - pl.pos.y;
     if (dy > 2 || dy < -14) return;
     const h2 = dx * dx + dz * dz; if (h2 > 64) return;
     const th = pl.flight?.thrust ?? 0.5, k = th * 30 * dt * (1 - Math.sqrt(h2) / 8), inv = 1 / Math.sqrt(h2 + 0.5);
-    smoke.vx[i] += dx * inv * k; smoke.vz[i] += dz * inv * k; smoke.vy[i] -= k * 0.8 * (dy > -6 ? 1 : 0.3);
+    P.vx[i] += dx * inv * k; P.vz[i] += dz * inv * k; P.vy[i] -= k * 0.8 * (dy > -6 ? 1 : 0.3);
   };
+  const washHook = makeWash(smoke), fineWash = makeWash(fine);
+
+  // ---------------------------------------------------------------- shader warm-up
+  // Everything created late (wrecks, every enemy and bomb model, the bolt, decals, debris, each sprite pool)
+  // is drawn once, far under the terrain, for the first two frames, so its programs (and the shadow depth
+  // programs) compile at load instead of hitching the first kill or the first lightning strike.
+  let warm = null, warmFrames = 0;
+  function warmUp() {
+    warm = new THREE.Group(); warm.name = 'fx-warmup'; warm.position.set(0, -600, 0);
+    for (const t of MODEL_TYPES) {
+      const w = createWreckMesh(t); w.castShadow = true; warm.add(w);
+      if (!wreckPool.has(t)) wreckPool.set(t, []);
+      warm.add(createEnemyMesh(t));
+    }
+    warm.add(createBombMesh());
+    warm.traverse(o => { o.frustumCulled = false; });
+    game.scene.add(warm);
+    decals.add(DECAL.SCORCH, 0, -600, 0, 1, 0.2, 1); decals.add(DECAL.RIPPLE, 0, -600, 0, 1, 0.2, 1);
+    addDebris(0, -600, 0, 0, 0, 0, 0.1, false);
+    for (const P of [smoke, fine, glow]) { const j = P.spawn(0, -600, 0, 0, 0, 0, 0.2, 1, 1, SHAPE.SMOKE); P.color(j, white, white, 0.01, 0); }
+    weather.warm?.(true);
+  }
+  function warmDone() {
+    // keep the wreck hulls: they become the first entries of the wreck pool
+    for (let i = warm.children.length - 1; i >= 0; i--) {
+      const o = warm.children[i];
+      if (o.name.startsWith('wreck:')) { o.frustumCulled = true; o.removeFromParent(); wreckPool.get(o.name.slice(6)).push(o); }
+    }
+    warm.removeFromParent(); warm = null; weather.warm?.(false);
+  }
 
   /** dtReal: wall-clock frame time (for hit-stop and shake); dt: simulation time (for particles). */
   fx.update = (dtReal, dt) => {
@@ -541,6 +630,7 @@ export function createFx(game) {
     fx.fovPunch *= Math.exp(-T.punchDecay * dtReal); if (Math.abs(fx.fovPunch) < 0.01) fx.fovPunch = 0;
     fx.clock += dt;
     setEnemyTime(fx.clock);
+    if (warmFrames < 3 && game.scene) { if (warmFrames === 0) warmUp(); else if (warmFrames === 2) warmDone(); warmFrames++; }
 
     const cam = game.camera, w = world();
     if (cam && w?.windAt) w.windAt(cam.position, fx.wind); else if (w?.wind) fx.wind.copy(w.wind); else fx.wind.set(0, 0, 0);
@@ -557,10 +647,12 @@ export function createFx(game) {
 
     if (game.renderer) game.renderer.getDrawingBufferSize(_res); else _res.set(1280, 720);
     const fog = game.scene?.fog || null;
-    for (const P of [smoke, glow, halo]) P.sync(fog, _res.x, _res.y);
+    smoke.sync(fog, _res.x, _res.y); fine.sync(fog, _res.x, _res.y); glow.sync(fog, _res.x, _res.y); halo.sync(fog, _res.x, _res.y); contact.sync(fog, _res.x, _res.y);
     smoke.update(dt, fx.wind, fx.camVel, fx.clock, washHook);
+    fine.update(dt, fx.wind, fx.camVel, fx.clock, fineWash);
     glow.update(dt, fx.wind, fx.camVel, fx.clock, null);
     writeHalos(night);
+    writeContacts(night);
     decals.update(dt, fog);
 
     if (boomI > 0) { boomI = Math.max(0, boomI - boomMax * dt * 5); boomLight.intensity = boomI; } else boomLight.intensity = 0;

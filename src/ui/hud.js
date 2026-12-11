@@ -325,8 +325,12 @@ export function createHud(game) {
     nLbl = 0;
     const s = skillPops[(skillHead - 1 + SKILLS) % SKILLS];
     if (s.age <= 1.2) lblAdd(cx - 120 * u, cy - 64 * u - fs * 0.7, 240 * u, fs * 1.4);
-    if (deflect.age <= 1.5) lblAdd(cx - 150 * u, cy + 40 * u, 300 * u, 46 * u);
+    if (deflect.age <= 1.5) lblAdd(cx - 150 * u, cy - 132 * u, 300 * u, 48 * u);
     if (nWarns) lblAdd(cx - 160 * u, cy + 98 * u, 320 * u, 44 * u); // last frame's warning line
+    const t = game.mission && game.mission.timer;
+    if (t && t.seconds != null) lblAdd(cx - 140 * u, 28 * u + 58 * u, 280 * u, 26 * u);   // mission timer
+    const ps = game.player && game.player.state;
+    if (ps === 'ready' || ps === 'landed' || ps === 'flipped') lblAdd(cx - 170 * u, cy - 92 * u, 340 * u, 270 * u); // ground panel
   }
   function measure(str, px) {
     if (H.osd) return str.length * px * 0.56;
@@ -699,7 +703,7 @@ export function createHud(game) {
   function drawDeflect() {
     if (deflect.age > 1.5) return;
     ga(1 - smooth(1.1, 1.5, deflect.age));
-    const big = Math.round(fs * (H.osd ? 1.3 : 1.5)), sm = Math.round(fs * 0.78), y0 = cy + 52 * u;
+    const big = Math.round(fs * (H.osd ? 1.3 : 1.5)), sm = Math.round(fs * 0.78), y0 = cy - 118 * u; // above the crosshair, clear of the target's RAM tag
     tx('TOO SLOW', cx, y0, H.hot, 'center', big);
     tx(deflectStr(), cx, y0 + big * 0.6 + sm * 0.6 + 6 * u, H.col, 'center', sm);
     ga(1);
@@ -1711,7 +1715,8 @@ export function createHud(game) {
       const slow = ramSlow(e, closing, own), armor = !!(e.def && e.def.armorSpeed);
       ot(cs(7, Math.max(0, kmh(closing)), 'CLS ', 'KM/H'), lx, ty + sm * 2.3, slow ? OSD_HOT : H.col, 'left', sm);
       const cy2 = y + s + 13 * u + (pips ? 9 * u : 0);
-      if (!slow) oinv('RAM', x, cy2, Math.round(fs * 0.9), H.col, '#000');
+      if (deflect.age <= 1.5) { /* the deflect cue says it */ }
+      else if (!slow) oinv('RAM', x, cy2, Math.round(fs * 0.9), H.col, '#000');
       else { ga(blinkOn(3) ? 1 : 0.4); ot(cs(armor ? 8 : 9, kmh(ramNeed), armor ? 'NEED ' : 'TOO SLOW <', 'KM/H'), x, cy2, OSD_HOT, 'center', sm); ga(1); }
     }
     if (pips) {

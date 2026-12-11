@@ -71,3 +71,50 @@ test('obstacles: launch rails are clear for 80 m', () => {
     assert.equal(h, null, `pad ${p.id} rail blocked by ${h?.obstacle.kind}`);
   }
 });
+
+test('obstacles: Kestrel Gap centreline is clear 8 to 20 m above the floor, through the pass gate', async () => {
+  const { GORGE, heightAt } = await import('../../src/world/terrain.js');
+  const { lineAt } = await import('../../src/world/plan.js');
+  const end = Math.min(980, GORGE[GORGE.length - 1][2]);
+  assert.ok(plan.passGate.s > 600 && plan.passGate.s < end);
+  for (const up of [8, 14, 20]) for (let s = 20; s < end; s += 10) {
+    const [x0, z0] = lineAt(GORGE, s), [x1, z1] = lineAt(GORGE, s + 10);
+    const h = ob.hit(V(x0, heightAt(x0, z0) + up, z0), V(x1, heightAt(x1, z1) + up, z1), 0.9);
+    assert.equal(h, null, `gorge s=${s} at +${up} m blocked by ${h?.obstacle.kind}`);
+  }
+  // no trees on the gorge floor
+  const trees = [...plan.veg.conifers, ...plan.veg.broadleaf, ...plan.veg.willows];
+  for (let s = 0; s < end; s += 25) {
+    const [x, z] = lineAt(GORGE, s);
+    assert.ok(!trees.some(t => Math.hypot(t[0] - x, t[2] - z) < 20), `tree on the gorge floor near s=${s}`);
+  }
+});
+
+test('obstacles: every published route is free of hard obstacles at its flying or driving height', async () => {
+  const { publishRoutes } = await import('../../src/world/actors.js');
+  const w = {}; publishRoutes(w, plan);
+  const driving = new Set(['convoy', 'east', 'post', 'gorgeTrack', 'lakeside']);
+  const bad = [];
+  for (const [name, pts] of Object.entries(w.routes)) {
+    const up = driving.has(name) ? 1.6 : 0, r = driving.has(name) ? 1.3 : 0.9;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(a.distanceTo(b) / 4));
+      for (let k = 0; k < n; k++) {
+        const p0 = a.clone().lerp(b, k / n), p1 = a.clone().lerp(b, (k + 1) / n); p0.y += up; p1.y += up;
+        const h = ob.hit(p0, p1, r);
+        if (h && !h.soft) bad.push(`${name} #${i} ${h.obstacle.kind} at (${h.point.x.toFixed(0)}, ${h.point.z.toFixed(0)})`);
+      }
+    }
+  }
+  assert.deepEqual([...new Set(bad)], []);
+});
+
+test('obstacles: parked vehicles and lamps stay 3 m off every route road centreline', async () => {
+  const { publishRoutes } = await import('../../src/world/actors.js');
+  const w = {}; publishRoutes(w, plan);
+  const segs = [];
+  for (const name of ['convoy', 'east', 'post', 'gorgeTrack', 'lakeside']) { const p = w.routes[name] || []; for (let i = 1; i < p.length; i++) segs.push([p[i - 1], p[i]]); }
+  const dist = (x, z) => { let best = 1e9; for (const [a, b] of segs) { const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)); best = Math.min(best, Math.hypot(a.x + dx * t - x, a.z + dz * t - z)); } return best; };
+  const bad = [...plan.vehicles.map(v => ['vehicle', v]), ...plan.lamps.map(l => ['lamp', l])].filter(([, o]) => dist(o.x, o.z) < 3).map(([k, o]) => `${k} (${o.x.toFixed(0)}, ${o.z.toFixed(0)})`);
+  assert.deepEqual(bad, []);
+});

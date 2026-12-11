@@ -77,9 +77,13 @@ function m1Course(M) {
   const village = M.landmark('village');
   const yawTo = (a, b) => Math.atan2(b.x - a.x, b.z - a.z);
   const g = [];
-  g.push({ label: 'VILLAGE SQUARE', pos: v(village.x, village.y + 20, village.z), radius: 13 });
+  g.push({ label: 'VILLAGE SQUARE', pos: v(village.x, village.y + 32, village.z), radius: 13 });
   g.push({ label: 'WEST FIELDS', pos: above(-470, -10, 18), radius: 13 });
-  g.push({ label: 'FOOTBRIDGE', pos: at(sFoot + 30, 12), yaw: up(sFoot + 30), radius: 10 });
+  // a tall footbridge gets a ring just downstream, sized to the gap under its deck; a low one is
+  // threaded over the top (a ring sitting on the deck line)
+  const gap = fb ? fb.y - WATER_LEVEL : 29;
+  if (gap >= 18) g.push({ label: 'UNDER THE FOOTBRIDGE', pos: at(sFoot + 30, Math.min(12, gap / 2)), yaw: up(sFoot + 30), radius: Math.min(10, gap / 2 - 1.5) });
+  else g.push({ label: 'OVER THE FOOTBRIDGE', pos: at(sFoot, gap + 9), yaw: up(sFoot), radius: 8 });
   g.push({ label: 'OVER THE WEIR', pos: at(sWeir, 11), yaw: up(sWeir), radius: 10 });
   g.push({ label: 'TRENCH', pos: at((sWeir + sBridge) / 2, 8), yaw: down((sWeir + sBridge) / 2), radius: 9 });
   g.push({ label: 'BRIDGE GAP', pos: at(sBridge - 70, 6), yaw: down(sBridge - 70), radius: 8 });
@@ -90,8 +94,8 @@ const M1_GATES = 6;
 const mission1Labels = ['village square', 'west fields', 'footbridge', 'weir', 'trench', 'bridge gap'];
 const M1_SAY = {
   1: 'That is one. Now west, out over the fields: open the throttle and feel how far she carries.',
-  2: 'Good. Turn back east for the river. The footbridge is low over the water: go under it and follow the trench north.',
-  3: 'Under the footbridge. Stay low in the trench, the walls are close. Brindle Bridge has a real gap under the deck.',
+  2: 'Good. Turn back east for the river and take the footbridge ring, then drop into the trench and follow it north.',
+  3: 'Footbridge done. Stay low in the trench, the walls are close. Brindle Bridge has a real gap under the deck.',
   4: 'Over the weir. Turn around and come back down the trench.',
   5: 'Last ring is lined up with the gap under the bridge. Hold your line and keep going straight through.',
 };
@@ -103,7 +107,7 @@ const m1 = {
   rules: { win: 'fly the six-ring course, ram the four scouts, land on PAD A', lose: ['all six airframes lost', 'Brindle Hollow below 20%'], length: 'about 4 minutes' },
   briefing: [
     'Dawn over Brindle Hollow. Your interceptor sits cold on PAD A at the edge of the village.',
-    'Arm the motors, bring the throttle up and lift off. The practice course is six rings in order: over the village square, out to the west fields, under the footbridge, up the river trench and over the weir, then back down the trench to a ring lined up with the gap under Brindle Bridge. Then meet the scout flight probing the valley at first light.',
+    'Arm the motors, bring the throttle up and lift off. The practice course is six rings in order: over the village square, out to the west fields, the footbridge, up the river trench and over the weir, then back down the trench to a ring lined up with the gap under Brindle Bridge. Then meet the scout flight probing the valley at first light.',
     'Rams win fights: speed is your weapon, a slow bump only hurts you. When the sky is clear, bring the drone home and land it on PAD A.',
   ],
   objectives: [
@@ -304,7 +308,9 @@ const m3 = {
   setup(M) {
     M.axis('north', ['N', 'NW', 'NE']);
     M.axis('bridge', ['N', 'NE', 'E', 'S']);
-    const path = M.path(M.route('convoy'));
+    // the road end at the west rim has cars parked on it: the column forms up 60 m further in
+    const road = M.route('convoy'), cut = Math.max(0, road.findIndex((p, i) => i > 0 && polyLen(road.slice(0, i + 1)) > 60));
+    const path = M.path(M.safeRoute(road.slice(cut), { name: 'convoy', radius: 1.3, alt: 'road', height: 2, maxShift: 2.5, skip: ['bridgeDeck', 'bridgePier', 'abutment', 'bridgeRail'] }));
     M.vars.path = path;
     M.vars.bridgeS = path.project(M.landmark('bridge'));
     M.vars.trucks = []; M.vars.movers = [];
@@ -641,7 +647,16 @@ const m6 = {
     const lead = hugRoute([startG, [mouth.x, mouth.z]], 26);
     lead.pop();
     // river: down the trench along the centreline, under the footbridge and Brindle Bridge, to the lake
-    const river = inside(M.route('river'), 90);
+    let river = inside(M.route('river'), 90);
+    // couriers hold 6 to 9 m over the water: if the footbridge deck is lower than that, the run ends at a
+    // goal line 70 m short of it (under Brindle Bridge, never into the footbridge)
+    const fb = M.landmarkData('footbridge');
+    M.vars.riverGoal = 'lake';
+    if (fb && fb.pos.y - WATER_LEVEL < 9 + 2.5 + 1.5) {
+      const rp = M.path(river), sF = rp.project(fb.pos);
+      if (sF > 400) { river = truncate(river, sF - 70); M.vars.riverGoal = 'footbridge'; }
+    }
+    M.plan.riverGoal = M.vars.riverGoal;
     const riverStart = M.choose('riverStart', [0, 4, 8]);
     const hills = hugRoute(M.choose('hillsWay', [
       [[-250, 1000], [-700, 640], [-1000, 200], [-1020, -300], [-820, -820]],
@@ -649,7 +664,9 @@ const m6 = {
     ]), 30);
     const lk = M.route('lakeside');
     const lakeside = lk && lk.length > 2 ? [...lk.map(p => v(p.x, p.y + 8, p.z)), ...hugRoute([[lk.at(-1).x, lk.at(-1).z], [780, 860]], 20).slice(1)] : hugRoute([[370, -290], [520, 200], [520, 600], [780, 860]], 20);
-    M.vars.routes = { gorge: [...lead, ...gorgeIn], river: river.slice(Math.min(riverStart, Math.max(0, river.length - 10))), hills, lakeside };
+    const raw = { gorge: [...lead, ...gorgeIn], river: river.slice(Math.min(riverStart, Math.max(0, river.length - 10))), hills, lakeside };
+    // couriers fly 6 to 9 m over the surface and do not avoid scenery: route them clear of trunks, masts and buildings
+    M.vars.routes = Object.fromEntries(Object.entries(raw).map(([k, r]) => [k, M.safeRoute(r, { name: `courier-${k}`, radius: 2.5, alt: 'surface', height: 7.5, maxShift: 30 })]));
     M.plan.routeLengths = Object.fromEntries(Object.entries(M.vars.routes).map(([k, r]) => [k, Math.round(polyLen(r))]));
     M.vars.gorgeLead = polyLen(lead);
     M.vars.order = order;
@@ -675,7 +692,7 @@ const m6 = {
         M.marker('goal', 'waypoint', which === 'gorge' && M.landmarkData('passGate') ? M.landmarkData('passGate').pos : goal, which === 'gorge' ? 'PASS GATE' : 'GOAL LINE', { radius: 25 });
         placeGoal(M, which, route);
         M.timer('COMMITS', 10, { warn: 10 });
-        M.say(ROUTE_CALL[which](n), 'warn');
+        M.say(ROUTE_CALL[which](n, M), 'warn');
       } },
     { id: `run${n}`, name: `Runner ${n}`, intensity: 0.2,
       enter(M) { M.unmark('start'); launchCourier(M, M.vars.order[n - 1], n); },
@@ -689,7 +706,7 @@ const m6 = {
 };
 const ROUTE_CALL = {
   gorge: n => `Runner ${n} is lining up for Kestrel Gap. It commits in ten. The pass gate is lit, 700 m into the gorge.`,
-  river: n => `Runner ${n} is going down the river trench, under both bridges to the lake. Ten seconds.`,
+  river: (n, M) => (M.vars.riverGoal === 'lake' ? `Runner ${n} is going down the river trench, under both bridges to the lake. Ten seconds.` : `Runner ${n} is going down the river trench, under Brindle Bridge. Goal line is short of the footbridge. Ten seconds.`),
   hills: n => `Runner ${n} is going over the western hills, low. Ten seconds. That is a long way from the post.`,
   lakeside: n => `Runner ${n} is on the lakeside road, heading for the south-east rim. Ten seconds.`,
 };
@@ -763,7 +780,7 @@ function lakeRoute(M, i) {
   return [above(sx, sz, 45), v(420 + j(), WATER_LEVEL + 22, 840 + j()), v(215 + j(), WATER_LEVEL + 18, 795 + j()), v(70 + j(), WATER_LEVEL + 22, 730 + j()), above(40, 560, 35)];
 }
 function lakeWave(M, i, n) {
-  const route = lakeRoute(M, i);
+  const route = M.safeRoute(lakeRoute(M, i), { name: `heavy-${i}`, radius: 3.6, alt: 'given', maxShift: 30 });
   M.spawn({ type: 'heavy', count: n, route, target: 'relay', tag: 'heavy', delay: 3, interval: 7, skill: 0.5 + 0.1 * i });
   M.marker('lake', 'waypoint', route[2], 'INTERCEPT OVER THE LAKE', { radius: 120 });
   M.plan[`route${i}`] = route.map(p => [Math.round(p.x), Math.round(p.z)]);
@@ -882,7 +899,7 @@ const m8 = {
     const leg = (r0 <= r1 ? river.slice(r0, r1 + 1) : river.slice(r1, r0 + 1).reverse()).map(p => v(p.x, 95, p.z));
     const S = LAYOUT.sites[end];
     const fin = hugRoute([[leg[leg.length - 1].x, leg[leg.length - 1].z], [S.x + (end === 'plant' ? -60 : 70), S.z + (end === 'plant' ? 40 : -50)]], 100, 60);
-    M.vars.carrierRoute = [...gorge, ...leg, ...fin];
+    M.vars.carrierRoute = M.safeRoute([...gorge, ...leg, ...fin], { name: 'carrier', radius: 10, alt: 'given', maxShift: 40 });
     M.vars.bridgeS = M.path(M.vars.carrierRoute).project(M.landmark('bridge'));
   },
   prelaunch(M) { M.say('Needle, Hearth. This is the big one.', 'warn'); },
@@ -913,6 +930,8 @@ const m8 = {
   },
   update(M, dt) {
     const c = M.vars.carrier;
+    // a carrier that left the fight without being killed (escaped or despawned) ends the mission: the core phase never waits forever
+    if (c && !c.alive && M.isOpen('carrier')) { M.failObjective('carrier'); M.fail('carrier', 'The carrier has pulled out of the valley. It got away.'); return; }
     if (!c || !c.alive) return;
     const d = M.driveOf(c);
     if (d && !M.vars.overBridge && d.s >= M.vars.bridgeS) { M.vars.overBridge = true; if (M.isOpen('pods')) M.failObjective('pods'); M.say('Carrier is over the bridge.', 'warn'); }

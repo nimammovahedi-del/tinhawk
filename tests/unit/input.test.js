@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInputCore, radialDeadzone, INPUT, PAD, setInputSuppressed, isInputSuppressed } from '../../src/core/input.js';
+import { createInputCore, radialDeadzone, INPUT, PAD, GAME_KEYS, setInputSuppressed, isInputSuppressed } from '../../src/core/input.js';
 
 const dt = 1 / 60;
 const padState = (axes = [0, 0, 0, 0], pressed = {}) => {
@@ -96,11 +96,13 @@ test('gamepad standard mapping', () => {
   c.setGamepad(padState([0, 0, 0.5, 0]));
   k = c.update(dt);
   assert.ok(k.yawRate > 0 && k.yawRate < 0.42, 'expo softens the centre of the steering stick');
-  // triggers: RT throttles, full RT boosts, LT brakes
+  // triggers: RT throttles (flooring it is not boost), LT brakes; boost is X or RB
   c.setGamepad(padState([0, 0, 0, 0], { RT: 0.5 }));
   k = c.update(dt); assert.ok(k.forward > 0.4 && k.forward < 0.5); assert.equal(k.boost, false);
   c.setGamepad(padState([0, 0, 0, 0], { RT: 1 }));
-  k = c.update(dt); assert.equal(k.forward, 1); assert.equal(k.boost, true);
+  k = c.update(dt); assert.equal(k.forward, 1); assert.equal(k.boost, false, 'full RT is not boost');
+  c.setGamepad(padState([0, 0, 0, 0], { RB: 1 }));
+  k = c.update(dt); assert.equal(k.boost, true, 'RB boosts'); assert.equal(k.vertical, 0, 'RB no longer climbs');
   c.setGamepad(padState([0, 0, 0, 0], { LT: 1 }));
   assert.equal(c.update(dt).forward, -1);
   c.setGamepad(padState([0, 0, 0, 0], { X: 1, LB: 1 }));
@@ -167,7 +169,7 @@ test('options: sensitivity and invert from settings; rate layout in acro or with
   // rate layout: A/D roll instead of strafe, throttle untouched on keyboard (-1 = keyboard throttle)
   c.keyDown('KeyD');
   const r = c.update(dt);
-  assert.equal(r.rollRate, 1); assert.equal(r.strafe, 0); assert.equal(r.throttle, -1);
+  assert.ok(r.rollRate > 0 && r.rollRate <= 0.5, `ramped roll ${r.rollRate}`); assert.equal(r.strafe, 0); assert.equal(r.throttle, -1);
 });
 
 test('gamepad acro: RT is throttle 0..1 by default; stick-centre mode puts hover at the centre with a dead band', () => {
@@ -186,4 +188,41 @@ test('gamepad acro: RT is throttle 0..1 by default; stick-centre mode puts hover
   const soft = createInputCore({ flightMode: 'acro', expo: 0.6 }), lin = createInputCore({ flightMode: 'acro', expo: 0 });
   soft.setGamepad(padState([0, 0, 0.5, 0])); lin.setGamepad(padState([0, 0, 0.5, 0]));
   assert.ok(soft.update(dt).rollRate < lin.update(dt).rollRate);
+});
+
+test('no Ctrl bindings (Ctrl+W closes the tab); C and Q descend; Enter arms', () => {
+  for (const code of ['ControlLeft', 'ControlRight', 'MetaLeft', 'AltLeft']) assert.ok(!GAME_KEYS.has(code), code);
+  const c = createInputCore();
+  c.keyDown('ControlLeft'); assert.equal(c.update(dt).vertical, 0);
+  c.keyUp('ControlLeft'); c.keyDown('KeyQ'); assert.equal(c.update(dt).vertical, -1);
+  c.keyUp('KeyQ'); c.keyDown('Enter'); const k = c.update(dt); assert.equal(k.arm, true); assert.equal(k.confirm, true);
+});
+
+test('rate layout: digital keys ramp like a stick (half first, full after 0.4 s); a 100 ms tap is gentle', () => {
+  const c = createInputCore({ flightMode: 'acro' });
+  c.keyDown('KeyD');
+  const seq = []; for (let i = 0; i < 40; i++) seq.push(c.update(dt).rollRate);
+  assert.ok(seq[0] > 0 && seq[0] < 0.15, 'starts small');
+  assert.ok(Math.abs(seq[12] - INPUT.keyHalf) < 1e-9, 'half deflection after ~0.1 s');
+  assert.ok(seq[20] <= INPUT.keyHalf + 1e-9, 'stays at half until 0.4 s');
+  assert.ok(Math.abs(seq[39] - 1) < 1e-9, 'full deflection when held');
+  c.keyUp('KeyD'); assert.equal(c.update(dt).rollRate, 0, 'release centres');
+  // a 100 ms tap moves the nose a little, not 67 degrees
+  const tap = createInputCore({ flightMode: 'acro' });
+  let ang = 0; tap.keyDown('ArrowRight');
+  for (let i = 0; i < 6; i++) ang += Math.abs(tap.update(dt).yawRate) * 7 * dt;     // 7 rad/s full yaw
+  assert.ok(ang * 57.3 < 20, `tap turns ${(ang * 57.3).toFixed(1)} deg`);
+  // the angle layout keeps instant keys (they steer an aim, not a rate)
+  const a = createInputCore(); a.keyDown('KeyD'); assert.equal(a.update(dt).strafe, 1);
+});
+
+test('mouse sensitivity scales with the field of view; a vanished gamepad reports lockLost once', () => {
+  const c = createInputCore();
+  c.setFov(INPUT.refFovDeg); c.mouseMove(100, 0); const base = c.update(dt).lookYaw;
+  c.setFov(115); c.mouseMove(100, 0); const wide = c.update(dt).lookYaw;
+  const want = Math.tan(115 * Math.PI / 360) / Math.tan(INPUT.refFovDeg * Math.PI / 360);
+  assert.ok(Math.abs(wide / base - want) < 1e-9, `${wide / base} vs ${want}`);
+  c.setGamepad(padState([0, -1, 0, 0])); assert.equal(c.update(dt).device, 'gamepad');
+  c.setGamepad(null); assert.equal(c.update(dt).lockLost, true);
+  assert.equal(c.update(dt).lockLost, false);
 });

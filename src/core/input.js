@@ -38,7 +38,10 @@ export const INPUT = registerTuning('input', {
   triggerDeadzone: 0.06,
   stickExpo: 0.3,             // 0 = linear, 1 = cubic (game.settings.expo overrides)
   throttleDeadband: 0.05,     // stick-centre throttle: dead band around hover
-  boostTriggerThreshold: 0.92, // RT beyond this = boost (angle layout)
+  keyRampRate: 6,             // rate layout: a digital key moves the stick this much per second
+  keyHalf: 0.5,               // ... toward this deflection first
+  keyFullAfter: 0.4,          // s held before it goes to full deflection
+  refFovDeg: 82,              // mouse sensitivity is as set at this field of view, scaled by tan(fov / 2)
   selfDestructHold: 0.8,      // s
 }, {
   mouseSensitivity: { min: 0.0003, max: 0.008, step: 0.0001 },
@@ -46,7 +49,8 @@ export const INPUT = registerTuning('input', {
   triggerDeadzone: { min: 0, max: 0.4, step: 0.01 },
   stickExpo: { min: 0, max: 1, step: 0.05 },
   throttleDeadband: { min: 0, max: 0.2, step: 0.005 },
-  boostTriggerThreshold: { min: 0.5, max: 1, step: 0.01 },
+  keyRampRate: { min: 1, max: 60, step: 0.5 }, keyHalf: { min: 0.1, max: 1, step: 0.05 }, keyFullAfter: { min: 0, max: 2, step: 0.05 },
+  refFovDeg: { min: 40, max: 130, step: 1 },
   selfDestructHold: { min: 0.2, max: 3, step: 0.05 },
 });
 
@@ -58,12 +62,12 @@ export const PAD = {
 
 const KEY = {
   forward: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'],
-  up: ['Space'], down: ['ControlLeft', 'ControlRight', 'KeyC'],
+  up: ['Space'], down: ['KeyC', 'KeyQ'],          // never Ctrl: Ctrl+W closes the tab
   yawL: ['ArrowLeft'], yawR: ['ArrowRight'], pitchU: ['ArrowUp'], pitchD: ['ArrowDown'],
   boost: ['ShiftLeft', 'ShiftRight'],
   pad1: ['Digit1', 'Numpad1'], pad2: ['Digit2', 'Numpad2'], pad3: ['Digit3', 'Numpad3'],
   selfDestruct: ['KeyR'],
-  arm: ['KeyE'], modeToggle: ['KeyM'],
+  arm: ['KeyE', 'Enter', 'NumpadEnter'], modeToggle: ['KeyM'],
   pause: ['Escape', 'KeyP'], debug: ['F1', 'Backquote'], confirm: ['Enter', 'NumpadEnter', 'Space'],
 };
 /** Key codes the game uses (the DOM layer calls preventDefault on these). */
@@ -112,7 +116,18 @@ export function createInputCore(opts = {}) {
   let holdTime = 0, holdFired = false;
   let lockLost = false;
   const controls = emptyControls();
-  const o = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: null, expo: null, throttleMode: 'trigger' };
+  const o = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: null, expo: null, throttleMode: 'trigger', fov: 0 };
+  // rate layout: digital keys ramp like a stick (roll, pitch, yaw)
+  const ramp = { roll: 0, pitch: 0, yaw: 0, tRoll: 0, tPitch: 0, tYaw: 0 };
+  function rampKey(axis, tKey, dir, dt) {
+    if (!dir) { ramp[tKey] = 0; ramp[axis] = 0; return 0; }
+    if (Math.sign(ramp[axis]) !== dir && ramp[axis] !== 0) { ramp[axis] = 0; ramp[tKey] = 0; }
+    ramp[tKey] += dt;
+    const target = dir * (ramp[tKey] >= INPUT.keyFullAfter ? 1 : INPUT.keyHalf);
+    const step = INPUT.keyRampRate * dt;
+    ramp[axis] += clamp(target - ramp[axis], -step, step);
+    return ramp[axis];
+  }
 
   const any = (codes) => codes.some(c => held.has(c));
   const anyEdge = (codes) => codes.some(c => pressed.has(c));
@@ -130,6 +145,8 @@ export function createInputCore(opts = {}) {
       if (typeof s.expo === 'number') o.expo = clamp(s.expo, 0, 1);
       if (s.throttleMode !== undefined) o.throttleMode = s.throttleMode === 'stick' ? 'stick' : 'trigger';
     },
+    /** Current camera field of view (degrees): mouse sensitivity scales with tan(fov / 2). */
+    setFov(fov) { if (typeof fov === 'number' && fov > 1) o.fov = fov; },
     /** 'angle' (aim layout) or 'rate' (acro / rigid angle stick layout). */
     get layout() { return o.flightMode === 'acro' || o.rigidCam ? 'rate' : 'angle'; },
     keyDown(code, repeat = false) {
@@ -141,7 +158,11 @@ export function createInputCore(opts = {}) {
     mouseMove(dx, dy) { mdx += dx; mdy += dy; device = 'keyboard'; },
     mouseButton() { device = 'keyboard'; },
     /** snapshot: { axes: [lx, ly, rx, ry], buttons: [value 0..1 per index] } or null when disconnected */
-    setGamepad(snapshot) { pad = snapshot; },
+    setGamepad(snapshot) {
+      // the active gamepad went away mid-flight: report it like a lost pointer lock (main pauses)
+      if (pad && !snapshot && device === 'gamepad') { lockLost = true; device = 'keyboard'; }
+      pad = snapshot;
+    },
     pointerLockLost() { lockLost = true; },
     /** Release everything (window blur, focus loss). */
     releaseAll() {
@@ -159,10 +180,11 @@ export function createInputCore(opts = {}) {
       // ---- keyboard
       let forward = (any(KEY.forward) ? 1 : 0) - (any(KEY.back) ? 1 : 0);
       let side = (any(KEY.right) ? 1 : 0) - (any(KEY.left) ? 1 : 0);
-      let strafe = rate ? 0 : side, rollRate = rate ? side : 0;
+      let strafe = rate ? 0 : side, rollRate = rate ? rampKey('roll', 'tRoll', side, dt) : 0;
       let vertical = (any(KEY.up) ? 1 : 0) - (any(KEY.down) ? 1 : 0);
       let yawRate = (any(KEY.yawR) ? 1 : 0) - (any(KEY.yawL) ? 1 : 0);
       let pitchRate = (any(KEY.pitchU) ? 1 : 0) - (any(KEY.pitchD) ? 1 : 0);
+      if (rate) { yawRate = rampKey('yaw', 'tYaw', yawRate, dt); pitchRate = rampKey('pitch', 'tPitch', pitchRate, dt); }
       let throttle = -1;
       let boost = any(KEY.boost);
       let padSelect = anyEdge(KEY.pad1) ? 1 : anyEdge(KEY.pad2) ? 2 : anyEdge(KEY.pad3) ? 3 : 0;
@@ -171,7 +193,8 @@ export function createInputCore(opts = {}) {
       let sdHeld = any(KEY.selfDestruct);
 
       // ---- mouse (already gated on pointer lock by the DOM layer)
-      const sens = T.mouseSensitivity * o.sensitivity;
+      const fovK = o.fov > 1 ? Math.tan(o.fov * Math.PI / 360) / Math.tan(T.refFovDeg * Math.PI / 360) : 1;
+      const sens = T.mouseSensitivity * o.sensitivity * fovK;
       c.lookYaw = mdx * sens;
       c.lookPitch = mdy * sens * (invert ? 1 : -1);
       mdx = mdy = 0;
@@ -199,11 +222,11 @@ export function createInputCore(opts = {}) {
         } else {
           forward = pick(forward, clamp(-ly + rt - lt, -1, 1));
           strafe = pick(strafe, lx);
-          const pv = (on(PAD.A) || on(PAD.RB) ? 1 : 0) - (on(PAD.B) || on(PAD.LB) ? 1 : 0);
+          const pv = (on(PAD.A) ? 1 : 0) - (on(PAD.B) || on(PAD.LB) ? 1 : 0);
           vertical = pick(vertical, pv);
           yawRate = pick(yawRate, rx);
           pitchRate = pick(pitchRate, invert ? ry : -ry);        // stick up = nose up unless inverted
-          boost = boost || on(PAD.X) || b(PAD.RT) >= T.boostTriggerThreshold;
+          boost = boost || on(PAD.X) || on(PAD.RB);                // never the throttle trigger
         }
         if (!padSelect) padSelect = edge(PAD.LEFT) ? 1 : edge(PAD.UP) ? 2 : edge(PAD.RIGHT) ? 3 : 0;
         pause = pause || edge(PAD.START);
@@ -212,8 +235,8 @@ export function createInputCore(opts = {}) {
         armHeld = armHeld || on(PAD.BACK) || on(PAD.RS);
         modeToggle = modeToggle || edge(PAD.LS);
         sdHeld = sdHeld || on(PAD.Y);
-        padPrev = bt.map(v => v > 0.5);
-      } else padPrev = [];
+        padPrev.length = bt.length; for (let k = 0; k < bt.length; k++) padPrev[k] = bt[k] > 0.5;
+      } else padPrev.length = 0;
 
       // ---- self destruct: hold, fires once per hold
       if (sdHeld) {
@@ -285,6 +308,7 @@ export function createInput(domElement, opts = {}) {
     controls: core.controls,
     hasPointerLock: false,
     setOptions(s) { core.setOptions(s); },
+    setFov(fov) { core.setFov(fov); },
     get options() { return core.options; },
     isHeld: code => core.isHeld(code),
     update(dt) {
@@ -311,12 +335,19 @@ export function createInput(domElement, opts = {}) {
     },
   };
 
+  const snap = { axes: [], buttons: [] };
   function readGamepad() {
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
     let pads;
     try { pads = navigator.getGamepads(); } catch { return null; }
-    for (const p of pads || []) {
-      if (p && p.connected) return { axes: p.axes, buttons: p.buttons.map(b => (typeof b === 'object' ? b.value || (b.pressed ? 1 : 0) : b)) };
+    if (!pads) return null;
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (!p || !p.connected) continue;
+      const bt = snap.buttons; bt.length = p.buttons.length;
+      for (let k = 0; k < p.buttons.length; k++) { const b = p.buttons[k]; bt[k] = typeof b === 'object' ? b.value || (b.pressed ? 1 : 0) : b; }
+      snap.axes = p.axes;
+      return snap;
     }
     return null;
   }

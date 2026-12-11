@@ -214,3 +214,43 @@ test('obstacles: a hard hit at speed destroys, a soft one slows and scratches', 
   tick(t, { forward: 1 }, dt);
   assert.ok(t.player.alive, 'alive'); assert.ok(t.player.hull < 100, 'scratched ' + t.player.hull); assert.ok(t.flight.vel.length() < 28, 'slowed ' + t.flight.vel.length());
 });
+
+// ---------------------------------------------------------------- judge round 1
+test('takeoff: holding only W climbs out to about pad height + 10 m instead of skimming the ground', () => {
+  const s = setup();
+  s.player.beginRun();
+  const pad = s.game.world.pads[0];
+  tick(s, { arm: true }, dt);
+  let minAgl = Infinity;
+  tick(s, () => { if (s.player.state === 'flying') minAgl = Math.min(minAgl, s.flight.aglHint); return { forward: 1 }; }, 5);
+  const above = s.flight.pos.y - (pad.pos.y + PLAYER.padTop);
+  assert.ok(above > 7, `climbed to ${above.toFixed(1)} m over the pad`);
+  assert.ok(s.player.alive);
+});
+
+test('acro: Space / confirm never arms (arming is its own switch); E and Enter (arm) do', () => {
+  const s = setup({ mode: 'acro' });
+  s.player.beginRun();
+  tick(s, { confirm: true, vertical: 1 }, dt);
+  assert.ok(!s.flight.armed, 'Space did not arm');
+  tick(s, { arm: true }, dt);
+  assert.ok(s.flight.armed, 'E armed');
+});
+
+test('aim assist only reaches the flight model in angle mode', () => {
+  const s = setup({ mode: 'acro' });
+  s.game.combat = { getAimAssist: out => out.set(30, 0, 0) };
+  const g = fieldSpot();
+  hoverAt(s, g.clone().setY(g.y + 40), 'acro');
+  tick(s, { throttle: 0.33 }, 1);
+  assert.ok(Math.abs(s.flight.vel.x) < 0.5, `acro unaffected (${s.flight.vel.x.toFixed(2)})`);
+});
+
+test('C with light W near the ground lands within seconds and does not grind along taking damage', () => {
+  const s = setup();
+  const g = fieldSpot();
+  hoverAt(s, g.clone().setY(g.y + 8));
+  let n = 0; while (s.player.state === 'flying' && n++ < 90 * 15) tick(s, { forward: 0.3, vertical: -1 }, dt);
+  assert.equal(s.player.state, 'landed', s.player.state);
+  assert.ok(s.events('player:damaged').length <= 1, `${s.events('player:damaged').length} damage events`);
+});

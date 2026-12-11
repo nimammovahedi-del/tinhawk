@@ -42,6 +42,7 @@ export const PHYS = registerTuning('physics', {
   thrustToWeight: 5.0,    // max static thrust / weight
   boostThrust: 1.3,       // thrust multiplier while boosting (6.5 : 1)
   throttleExpo: 1.45,     // thrust = throttle ^ expo (hover throttle about 33 %)
+  descentPropScale: 3,    // axial flow from a powered descent (inverted dive) fades thrust this much more slowly
   propSpeed: 50,          // m/s of axial inflow at which the props stop producing thrust
   boostPropSpeed: 125,    // the same while boosting (higher rpm)
   dragEdge: 0.0024,       // 1/m, quadratic drag edge-on (unpowered vertical dive tops out near 62 m/s)
@@ -59,7 +60,7 @@ export const PHYS = registerTuning('physics', {
   maxSpeed: 95,           // safety cap (impulses); the physics tops out below it
 }, {
   gravity: { min: 1, max: 20, step: 0.01 }, thrustToWeight: { min: 1.2, max: 12, step: 0.05 }, boostThrust: { min: 1, max: 3, step: 0.05 },
-  throttleExpo: { min: 1, max: 3, step: 0.05 }, propSpeed: { min: 20, max: 200, step: 1 }, boostPropSpeed: { min: 20, max: 250, step: 1 },
+  throttleExpo: { min: 1, max: 3, step: 0.05 }, propSpeed: { min: 20, max: 200, step: 1 }, descentPropScale: { min: 1, max: 6, step: 0.1 }, boostPropSpeed: { min: 20, max: 250, step: 1 },
   dragEdge: { min: 0, max: 0.02, step: 0.00005 }, dragFlat: { min: 0, max: 0.06, step: 0.0005 }, rotorDrag: { min: 0, max: 0.1, step: 0.001 },
   groundEffect: { min: 0, max: 1, step: 0.01 }, groundEffectHeight: { min: 0.1, max: 5, step: 0.05 }, idleThrust: { min: 0, max: 0.3, step: 0.005 },
   spinUpTime: { min: 0.05, max: 3, step: 0.05 }, motorResponse: { min: 2, max: 80, step: 1 },
@@ -73,9 +74,10 @@ export const FLIGHT = registerTuning('flight', {
   boostSpeed: 60,         // full throttle + boost
   reverseSpeed: 8,
   strafeSpeed: 18,
-  climbSpeed: 14,         // Space / C vertical rate
+  climbSpeed: 20,         // Space vertical rate
+  descendSpeed: 8,        // C: assisted descent rate cap (faster sinks fall into the prop wash)
   // controller gains (1/s) and limits (m/s^2)
-  accelGain: 2.4,         // speeding up along the path
+  accelGain: 3.2,         // speeding up along the path
   brakeGain: 4,           // S: braking along the path
   gripGain: 3.2,          // bending the path toward the nose
   turnBleed: 4.5,         // m/s^2 a hard carve bleeds (rotor drag at full thrust): sustained turns lose speed
@@ -87,8 +89,8 @@ export const FLIGHT = registerTuning('flight', {
   altHoldMax: 4,          // m/s max correction
   altHoldBandDeg: 4,      // nose within this pitch while throttling = level flight, altitude held
   windHold: 0.4,          // 0 = drift with the air mass, 1 = the controller cancels all drift
-  maxTiltDeg: 60,         // frame tilt limit for speeding up / braking (angle mode)
-  boostTiltDeg: 72,       // the same while boosting
+  maxTiltDeg: 70,         // frame tilt limit for speeding up / braking (angle mode)
+  boostTiltDeg: 76,       // the same while boosting
   turnTiltDeg: 80,        // tilt limit when banking into a turn
   rigidTiltDeg: 55,       // rigid angle mode: pitch / roll target limit
   tiltResponse: 7,        // 1/s self-level / tilt response (time constant about 0.14 s)
@@ -96,6 +98,16 @@ export const FLIGHT = registerTuning('flight', {
   landSink: 1.2,          // m/s descent allowed at touchdown (C held near the ground): a butter landing
   landDecel: 1.6,         // m/s^2: the allowed sink grows as sqrt(2 a h) above the ground (it can always stop in time)
   takeoffClimb: 5,        // m/s minimum climb while lifting off with throttle up
+  launchHold: 10,         // m above the pad the altitude hold climbs to after leaving it
+  launchClimb: 8,         // m/s max altitude-hold climb during the launch
+  pathOffMinDeg: 40,      // the nose may lead the flight path by this much at speed (no over-steer decoupling)
+  pathOffSpeedLo: 8, pathOffSpeedHi: 25,   // m/s: the limit blends from 180 deg (slow) to pathOffMinDeg (fast)
+  landBleed: 2.5,         // 1/s: horizontal speed bleed while C is held near the ground
+  slideSpeed: 6,          // m/s: a ground contact slower than this (and level) slides to rest
+  slideTiltDeg: 20,
+  slideFriction: 5,       // 1/s friction while sliding to rest
+  powerSpeedShare: 0.6,   // share of cruise / boost speed and acceleration that scales with battery power
+  diveBoost: 0.5,         // boosting in a steep aimed dive raises the speed setpoint by this fraction
   // aiming
   steerResponse: 30,      // 1/s, how quickly the nose follows the aim at full authority
   stickYawRate: 2.6,      // rad/s at full right stick
@@ -130,7 +142,11 @@ export const FLIGHT = registerTuning('flight', {
   throttleResponse: 8,
 }, {
   cruiseSpeed: { min: 10, max: 80, step: 1 }, boostSpeed: { min: 20, max: 120, step: 1 }, reverseSpeed: { min: 0, max: 30, step: 0.5 },
-  strafeSpeed: { min: 0, max: 50, step: 0.5 }, climbSpeed: { min: 0, max: 40, step: 0.5 },
+  strafeSpeed: { min: 0, max: 50, step: 0.5 }, climbSpeed: { min: 0, max: 40, step: 0.5 }, descendSpeed: { min: 1, max: 30, step: 0.5 },
+  launchHold: { min: 0, max: 40, step: 0.5 }, launchClimb: { min: 0, max: 20, step: 0.5 }, pathOffMinDeg: { min: 10, max: 180, step: 1 },
+  pathOffSpeedLo: { min: 0, max: 40, step: 0.5 }, pathOffSpeedHi: { min: 1, max: 60, step: 0.5 }, landBleed: { min: 0, max: 10, step: 0.1 },
+  slideSpeed: { min: 0, max: 20, step: 0.5 }, slideTiltDeg: { min: 0, max: 60, step: 1 }, slideFriction: { min: 0, max: 20, step: 0.5 },
+  powerSpeedShare: { min: 0, max: 1, step: 0.05 }, diveBoost: { min: 0, max: 2, step: 0.05 },
   accelGain: { min: 0.2, max: 10, step: 0.1 }, brakeGain: { min: 0.2, max: 15, step: 0.1 }, gripGain: { min: 0.2, max: 12, step: 0.1 },
   turnBrake: { min: 0, max: 40, step: 0.5 }, coastGain: { min: 0, max: 5, step: 0.05 }, coastDecel: { min: 0, max: 40, step: 0.5 },
   vertGain: { min: 0.2, max: 10, step: 0.1 }, altHoldGain: { min: 0, max: 5, step: 0.05 }, altHoldMax: { min: 0, max: 15, step: 0.5 },
@@ -199,7 +215,7 @@ export function createFlight({ heightAt } = {}) {
   const groundAt = heightAt || (() => 0);
   const hit = { speed: 0, normal: new THREE.Vector3(0, 1, 0) }; // reused groundHit object
   let refillWait = 0, holdY = 0, spool = 0, onPlatform = false, tiltSlow = 0, washT = 0;
-  let rigPitch = 0, rigRoll = 0, kbThrottle = -1;
+  let rigPitch = 0, rigRoll = 0, kbThrottle = -1, holdClimb = 0;
 
   /** Floor height at x, z: the surface, raised by any platform (launch pads) covering the point. */
   function floorAt(x, z) {
@@ -236,6 +252,7 @@ export function createFlight({ heightAt } = {}) {
     propWash: 0,                            // 0..1
     mode: 'angle', rigid: false, armed: false, grounded: false, spool: 0,
     ratesScale: 1,                          // game.settings.rates
+    acroMouseRoll: false,                   // game.settings.acroMouseRoll: mouse X rolls instead of yaws in acro
     camTiltDeg: null,                       // game.settings.uptilt (null = ACRO.camTiltDeg)
     boosting: false, boostCharge: 1, boostLocked: false,
     groundHit: null, authority: 1, power: 1,
@@ -284,6 +301,9 @@ export function createFlight({ heightAt } = {}) {
       updateView(0);
     },
 
+    /** Angle mode: hold this altitude (hands off / level throttle), climbing at up to `climb` m/s to it. */
+    holdAltitude(y, climb = 0) { holdY = y; holdClimb = climb; },
+
     applyImpulse(dv) { f.vel.add(dv); f.speed = f.vel.length(); if (dv.y > 0.5 || dv.lengthSq() > 4) f.grounded = false; },
 
     step(dt, c = {}, env = {}) {
@@ -317,7 +337,9 @@ export function createFlight({ heightAt } = {}) {
       // ---- available thrust ----------------------------------------------------------------------
       _vrel.subVectors(f.vel, _wind);
       const inflow = Math.max(0, _vrel.dot(f.up));
-      const ps = f.boosting ? P.boostPropSpeed : P.propSpeed;
+      // flow from a powered descent (thrust pointing down, moving down) costs less than a climb's
+      const vrl = _vrel.length(), down = vrl > 1 && inflow > 0 ? clamp01(-_vrel.y / vrl) : 0;
+      const ps = (f.boosting ? P.boostPropSpeed : P.propSpeed) * lerp(1, P.descentPropScale, down);
       const fade = clamp01(1 - inflow / Math.max(1, ps));
       const tMaxStatic = P.thrustToWeight * g * (f.boosting ? P.boostThrust : 1);
       // spinning up: the props only reach idle; full thrust once spooled
@@ -374,7 +396,6 @@ export function createFlight({ heightAt } = {}) {
       _vedge.copy(_vrel).addScaledVector(f.up, -_vrel.dot(f.up));
       f.aero.addScaledVector(_vedge, -P.rotorDrag * f.thrustAccel / g);
       _a.copy(f.up).multiplyScalar(f.thrustAccel * ge).add(f.aero);
-      if (env.assist) _a.add(env.assist);
       f.accel.copy(_a);
       f.gLoad += (_a.length() / g - f.gLoad) * kRate(dt, 14);
       _a.y -= g;
@@ -402,12 +423,15 @@ export function createFlight({ heightAt } = {}) {
         const into = -f.vel.dot(_n);
         if (into > 0) f.vel.addScaledVector(_n, into * (into > T.bounceMinSpeed ? 1 + T.bounce : 1));
         _tan.copy(f.vel).addScaledVector(_n, -f.vel.dot(_n));
-        f.vel.addScaledVector(_tan, -kRate(dt, T.groundFriction));
+        // slow and level: a landing that slides to rest (no bounce, firm friction)
+        const sliding = _tan.length() < T.slideSpeed && f.up.y > Math.cos(T.slideTiltDeg * DEG) && f.thrustAccel < g * 1.1;
+        if (sliding && into > 0 && f.vel.dot(_n) > 0) f.vel.addScaledVector(_n, -f.vel.dot(_n));
+        f.vel.addScaledVector(_tan, -kRate(dt, sliding ? T.slideFriction : T.groundFriction));
         hit.speed = Math.max(0, into);
         hit.normal.copy(_n);
         f.groundHit = hit;
         // settle: slow, on a gentle slope, not enough thrust to climb away
-        if (f.vel.length() < T.restSpeed && _n.y > 0.75 && (f.thrustAccel - g < 0.3 || !f.armed)) {
+        if (f.vel.length() < (sliding ? T.restSpeed * 1.5 : T.restSpeed) && _n.y > 0.75 && (f.thrustAccel - g < 0.3 || !f.armed)) {
           f.grounded = true; f.vel.set(0, 0, 0); holdY = f.pos.y;
         }
       }
@@ -442,6 +466,18 @@ export function createFlight({ heightAt } = {}) {
     const ks = kRate(dt, T.steerResponse * authK), ry = T.maxYawRate * dt, rp = T.maxPitchRate * dt;
     f.yaw += clamp((f.aimYaw - f.yaw) * ks, -ry, ry);
     f.pitch += clamp((f.aimPitch - f.pitch) * ks, -rp, rp);
+    // the nose may not run away from the flight path: at speed it leads the path by at most
+    // pathOffMinDeg, so a harder aim saturates the turn at full g instead of decoupling from it
+    const hsp = Math.hypot(f.vel.x, f.vel.z);
+    if (hsp > 1) {
+      const lim = lerp(Math.PI, T.pathOffMinDeg * DEG, smoothstep(T.pathOffSpeedLo, T.pathOffSpeedHi, hsp));
+      if (lim < Math.PI - 1e-3) {
+        const pathYaw = Math.atan2(-f.vel.x, -f.vel.z);
+        let off = f.yaw - pathYaw; off -= TAU * Math.round(off / TAU);
+        if (off > lim) f.yaw -= off - lim; else if (off < -lim) f.yaw += -lim - off;
+        // (the aim keeps the pilot's wanted heading, up to maxAimLead ahead of the nose)
+      }
+    }
     if (f.yaw > Math.PI) { f.yaw -= TAU; f.aimYaw -= TAU; } else if (f.yaw < -Math.PI) { f.yaw += TAU; f.aimYaw += TAU; }
     let dy = f.yaw - prevYaw; if (dy > Math.PI) dy -= TAU; else if (dy < -Math.PI) dy += TAU;
     f.yawRate += (dy / dt - f.yawRate) * kRate(dt, 20);
@@ -457,15 +493,25 @@ export function createFlight({ heightAt } = {}) {
     const strafe = clamp(num(c.strafe), -1, 1), vert = clamp(num(c.vertical), -1, 1);
     f.collective = Math.max(fwd, vert, 0);
     _vdes.set(0, 0, 0);
-    if (fwd > 0) _vdes.copy(f.forward).multiplyScalar(fwd * (f.boosting ? T.boostSpeed : T.cruiseSpeed));
+    // a sagging pack is felt: lower speeds and a softer punch
+    const pk = Math.max(0.3, 1 - T.powerSpeedShare * (1 - f.power));
+    let vTop = (f.boosting ? T.boostSpeed : T.cruiseSpeed) * pk;
+    if (f.boosting && f.pitch < 0) vTop *= 1 + T.diveBoost * smoothstep(0.35, 1.1, -f.pitch);    // boost into a dive
+    if (fwd > 0) _vdes.copy(f.forward).multiplyScalar(fwd * vTop);
     else if (fwd < 0) _vdes.copy(_hdir).multiplyScalar(fwd * T.reverseSpeed);
     _vdes.addScaledVector(_rightH, strafe * T.strafeSpeed);
-    _vdes.y += vert * T.climbSpeed;
+    _vdes.y += vert > 0 ? vert * T.climbSpeed : vert * T.descendSpeed;
+    // C held close to the ground: bleed the horizontal speed too, so a descent becomes a landing
+    if (vert < 0 && agl < 1.5 && !f.grounded) { const k = smoothstep(0.4, 1.5, agl); _vdes.x *= k; _vdes.z *= k; }
     if (env.wind) _vdes.addScaledVector(env.wind, 1 - T.windHold);
     // altitude hold: level throttling or hands off holds the height it was left at
     const aimed = fwd > 0 && Math.abs(f.pitch) > T.altHoldBandDeg * DEG;
-    if (vert !== 0 || aimed || f.grounded) holdY = f.pos.y;
-    else _vdes.y += clamp((holdY - f.pos.y) * T.altHoldGain, -T.altHoldMax, T.altHoldMax);
+    if (vert !== 0 || aimed || f.grounded) { holdY = f.pos.y; holdClimb = 0; }
+    else {
+      const up = Math.max(T.altHoldMax, holdClimb);
+      _vdes.y += clamp((holdY - f.pos.y) * T.altHoldGain * (holdClimb > 0 ? 2 : 1), -T.altHoldMax, up);
+      if (holdClimb > 0 && f.pos.y > holdY - 1) holdClimb = 0;
+    }
     // landing assist: a commanded descent slows down near the surface (an aimed dive does not)
     if (_vdes.y < 0 && !aimed) _vdes.y = Math.max(_vdes.y, -(T.landSink + Math.sqrt(2 * T.landDecel * Math.max(0, agl - T.clearance + Math.min(0, f.vel.y) * 0.4))));
     // takeoff assist: throttling up on the ground climbs off it before going anywhere
@@ -489,9 +535,11 @@ export function createFlight({ heightAt } = {}) {
       else _uref.copy(f.forward);
       const eA = _err.dot(_uref);
       _perp.copy(_err).addScaledVector(_uref, -eA);
-      const aA = eA * (fwd < 0 && eA < 0 ? T.brakeGain : T.accelGain);
+      const aA = eA * (fwd < 0 && eA < 0 ? T.brakeGain : T.accelGain * pk);
       _acmd.copy(_perp).multiplyScalar(T.gripGain * gripScale).addScaledVector(_uref, aA);
     }
+    // aim assist bends the commanded acceleration (it goes through the same tilt and thrust limits)
+    if (env.assist) _acmd.add(env.assist);
     // thrust vector = wanted acceleration minus gravity minus the drag the frame is feeling
     _F.copy(_acmd); _F.y += g; _F.sub(f.aero);
     if (fwd >= 0.5 && vert >= 0 && speed > 3) {
@@ -505,21 +553,28 @@ export function createFlight({ heightAt } = {}) {
       if (Fa < floorA) _F.addScaledVector(_uref, floorA - Fa);
     }
     // ---- limits: no pushing down, tilt limits (speed vs turn), thrust limit (vertical first)
+    // (boosting into a steep aimed dive is the exception: the frame rolls past the vertical and drives down)
+    let h = 0;
+    const powerDive = f.boosting && fwd > 0 && f.pitch < -0.6 && speed > 8;
+    if (powerDive) { _F.y = Math.max(_F.y, -0.6 * tAvail); const fl = _F.length(); if (fl > tAvail) _F.multiplyScalar(tAvail / fl); }
+    else {
     if (_F.y < 0) _F.y = 0;
     const hs = Math.hypot(f.vel.x, f.vel.z);
     if (hs > 3) _hd.set(f.vel.x / hs, 0, f.vel.z / hs); else _hd.copy(_hdir);
     let fa = _F.x * _hd.x + _F.z * _hd.z;                         // horizontal along the path
     let fpx = _F.x - fa * _hd.x, fpz = _F.z - fa * _hd.z;          // horizontal across it (turning)
     const yRef = Math.max(_F.y, g * 0.5);
-    const capA = yRef * Math.tan((f.boosting ? T.boostTiltDeg : T.maxTiltDeg) * DEG);
+    const capA = yRef * Math.tan((f.boosting ? T.boostTiltDeg : T.maxTiltDeg) * DEG) * pk;   // a weak pack punches softer
     if (Math.abs(fa) > capA) fa = Math.sign(fa) * capA;
     const capP = yRef * Math.tan(T.turnTiltDeg * DEG), fp = Math.hypot(fpx, fpz);
     if (fp > capP) { fpx *= capP / fp; fpz *= capP / fp; }
     _F.x = fa * _hd.x + fpx; _F.z = fa * _hd.z + fpz;
-    let h = Math.hypot(_F.x, _F.z);
+    h = Math.hypot(_F.x, _F.z);
     const tanTurn = Math.tan(T.turnTiltDeg * DEG);
     if (h > _F.y * tanTurn) _F.y = h / tanTurn;
-    if (tAvail > 0 && fwd > 0 && speed > 8) {
+    }
+    if (powerDive) { /* already limited */ }
+    else if (tAvail > 0 && fwd > 0 && speed > 8) {
       // flying a path: bending it gets the thrust first, what is left goes along it (a pull-out at the
       // thrust limit turns the path without braking it). A hard carve starves the along-path thrust:
       // sustained turns bleed speed.
@@ -547,7 +602,7 @@ export function createFlight({ heightAt } = {}) {
       if (speed > 5) { _udes.addScaledVector(f.vel, -f.vel.y / (speed * speed)); if (_udes.lengthSq() < 0.05) _udes.copy(_hdir).negate(); }
       _udes.normalize();
       const cmin = Math.cos(T.turnTiltDeg * DEG);
-      if (_udes.y < cmin) { _udes.y = cmin; _udes.normalize(); }
+      if (_udes.y < cmin && !powerDive) { _udes.y = cmin; _udes.normalize(); }
     }
     if (!f.grounded) tiltToward(_udes, dt, authK);
     buildBodyFromUp(f.yaw);
@@ -608,10 +663,11 @@ export function createFlight({ heightAt } = {}) {
       const k = kRate(dt, A.rateResponse * authK);
       f.rates.x += (wx - f.rates.x) * k; f.rates.y += (wy - f.rates.y) * k; f.rates.z += (wz - f.rates.z) * k;
       const mg = A.mouseGain * Math.max(0.3, authK);
-      const lp = style === 2 ? num(c.lookPitch) * mg : 0, ly = -num(c.lookYaw) * mg;
+      const mouseRoll = style === 2 && f.acroMouseRoll;
+      const lp = style === 2 ? num(c.lookPitch) * mg : 0, ly = mouseRoll ? 0 : -num(c.lookYaw) * mg, lr = mouseRoll ? -num(c.lookYaw) * mg : 0;
       if (style === 2) {
         // body-frame rotation: rates plus the mouse moving the frame directly
-        _ax.set(f.rates.x * dt + lp, f.rates.y * dt + ly, f.rates.z * dt);
+        _ax.set(f.rates.x * dt + lp, f.rates.y * dt + ly, f.rates.z * dt + lr);
         const ang = _ax.length();
         if (ang > 1e-9) { _q2.setFromAxisAngle(_ax.divideScalar(ang), ang); f.bodyQuat.multiply(_q2).normalize(); }
       } else {

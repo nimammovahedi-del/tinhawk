@@ -12,6 +12,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightAt, WATER_LEVEL, GORGE, LAKE, POST } from './terrain.js';
 import { LAYOUT } from './layout.js';
 import { lineAt } from './plan.js';
+import { createBeamMaterial, createPuffs } from './puffs.js';
+import { createPower } from './power.js';
 
 const HALF_PI = Math.PI / 2;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _a = new THREE.Vector3();
@@ -68,6 +70,7 @@ export function publishRoutes(world, plan) {
 export function createActors(game, theme, mat, plan) {
   const world = game.world || (game.world = {});
   publishRoutes(world, plan);
+  const power = createPower(game);
   const scene = !!(game.scene || game.renderer);
   const group = scene ? new THREE.Group() : null; if (group) group.name = 'actors';
   const list = [];
@@ -77,17 +80,23 @@ export function createActors(game, theme, mat, plan) {
   // ---------- meshes ----------
   const C = h => new THREE.Color(h), mixHex = (a, b, t) => '#' + C(a).lerp(C(b), t).getHexString();
   const owned = [], geos = {};
+  let gateNextMat, gateHaloMat, gateIdleMat;
   let vcMat, burntMat, glowMat, gateMat, gateFrameMat, beamMat, redMat, smokeMat, smoke;
   if (scene) {
     vcMat = mat('#ffffff', { vc: true }); burntMat = mat('#2a2622', { vc: true });
     glowMat = new THREE.MeshBasicMaterial({ color: '#fff0d0', toneMapped: false });
     gateMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#3af0ff' : '#ffb030', toneMapped: false, fog: false });
     gateFrameMat = new THREE.MeshBasicMaterial({ color: '#222', toneMapped: false });
+    // 'next' ring: bright, thick, pulsing, with an additive halo so it reads from 300 m by day
+    gateNextMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#7af8ff' : '#ffd060', toneMapped: false, fog: false });
+    gateHaloMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#3af0ff' : '#ffb030', toneMapped: false, fog: false, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    gateIdleMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#1a6a78' : '#8a6420', toneMapped: false });
+    owned.push(gateNextMat, gateHaloMat, gateIdleMat);
     redMat = new THREE.MeshBasicMaterial({ color: '#ff2a1a', toneMapped: false });
-    beamMat = new THREE.MeshBasicMaterial({ color: '#fff0d0', transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-    smokeMat = new THREE.MeshStandardMaterial({ color: '#2a2826', roughness: 1, transparent: true, opacity: 0.5, depthWrite: false, flatShading: true });
-    owned.push(glowMat, gateMat, gateFrameMat, redMat, beamMat, smokeMat, burntMat);
-    smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), smokeMat, 16 * 6); smoke.count = 0; smoke.frustumCulled = false; smoke.userData.noShadow = true; smoke.name = 'actor-smoke'; group.add(smoke);
+    beamMat = createBeamMaterial('#fff0d0', 120, 0.07);
+    smokeMat = null;
+    owned.push(glowMat, gateMat, gateFrameMat, redMat, beamMat, burntMat);
+    smoke = createPuffs(16 * 6, { color: '#33302c', opacity: 0.42, name: 'actor-smoke' }); group.add(smoke.mesh);
     const paint = parts => {
       const out = [];
       for (const [g0, hex, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0] of parts) {
@@ -111,7 +120,7 @@ export function createActors(game, theme, mat, plan) {
     geos.beacon = paint([[cyl(0.14, 0.2, 8, 6), theme.accent, 0, 4, 0], [box(1.4, 0.6, 1.4), theme.concrete, 0, 0.3, 0], [cyl(0.35, 0.35, 0.2, 8), dark, 0, 8.1, 0]]);
     geos.searchlight = paint([[box(2.2, 1.2, 2.2), theme.concrete, 0, 0.6, 0], [cyl(0.25, 0.35, 3, 8), dark, 0, 2.7, 0]]);
     geos.head = paint([[cyl(0.75, 0.6, 1.3, 12).rotateX(HALF_PI), dark, 0, 0, 0]]);
-    geos.cone = (() => { const g = new THREE.ConeGeometry(10, 180, 16, 1, true); g.translate(0, -90, 0); g.rotateX(-HALF_PI); return g; })();
+    geos.cone = (() => { const g = new THREE.ConeGeometry(8, 120, 20, 6, true); g.translate(0, -60, 0); g.rotateX(-HALF_PI); return g; })();
     for (const k in geos) owned.push(geos[k]);
   }
 
@@ -126,9 +135,17 @@ export function createActors(game, theme, mat, plan) {
     } else if (k === 'gate') {
       const r = a.radius, ring = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(0.25, r * 0.03), 6, 48), gateMat);
       const frame = new THREE.Mesh(new THREE.TorusGeometry(r + 0.6, 0.12, 4, 48), gateFrameMat);
-      g.add(ring, frame); owned.push(ring.geometry, frame.geometry);
-      for (let i = 0; i < 8; i++) { const t = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 3), gateMat); const an = i / 8 * Math.PI * 2; t.position.set(Math.cos(an) * (r + 1.4), Math.sin(an) * (r + 1.4), 0); t.rotation.z = an + HALF_PI; g.add(t); owned.push(t.geometry); }
-      a._ring = ring;
+      ring.material = gateIdleMat;
+      const next = new THREE.Group();
+      const thick = new THREE.Mesh(new THREE.TorusGeometry(r, Math.max(0.6, r * 0.075), 8, 56), gateNextMat);
+      const halo = new THREE.Mesh(new THREE.RingGeometry(r * 0.82, r * 1.55, 56, 1), gateHaloMat); halo.renderOrder = 4;
+      next.add(thick, halo); owned.push(thick.geometry, halo.geometry);
+      const chev = new THREE.ConeGeometry(1.1, 2.8, 3); owned.push(chev);
+      for (let i = 0; i < 8; i++) { const t = new THREE.Mesh(chev, gateNextMat); const an = i / 8 * Math.PI * 2; t.position.set(Math.cos(an) * (r + 2.6), Math.sin(an) * (r + 2.6), 0); t.rotation.z = an + HALF_PI; next.add(t); }
+      for (const o of [ring, frame, thick, halo]) o.userData.noShadow = true;
+      next.traverse(o => { o.userData.noShadow = true; });
+      next.visible = false; g.add(ring, frame, next); owned.push(ring.geometry, frame.geometry);
+      a._ring = ring; a._next = next;
     } else if (k === 'beacon') {
       const m = new THREE.Mesh(geos.beacon, vcMat); m.castShadow = true; g.add(m);
       const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), redMat); l.position.y = 8.5; g.add(l); owned.push(l.geometry);
@@ -156,7 +173,7 @@ export function createActors(game, theme, mat, plan) {
       path: null, _s: 0, _cum: null, _loop: false, _hint: 0, _hold: false, _burn: 0,
     };
     if (a.mobile && (opts.pos?.y == null || opts.ground !== false)) a.pos.y = roadY(a.pos.x, a.pos.z);
-    if (kind === 'gate') { a.normal = new THREE.Vector3(Math.sin(a.yaw), 0, Math.cos(a.yaw)); a.state = 'open'; a.setState = s => { a.state = s; if (a._ring) a._ring.material = s === 'passed' ? gateFrameMat : gateMat; }; }
+    if (kind === 'gate') { a.normal = new THREE.Vector3(Math.sin(a.yaw), 0, Math.cos(a.yaw)); a.state = 'open'; a.setState = s => { a.state = s; if (a._ring) { a._ring.material = s === 'passed' ? gateFrameMat : gateIdleMat; a._ring.visible = s !== 'next'; } if (a._next) a._next.visible = s === 'next'; }; }
     a.setPath = (points, speed, o = {}) => {
       const pts = points.map(q => (q.isVector3 ? q.clone() : new THREE.Vector3(q[0], q[2] ?? 0, q[1])));
       const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
@@ -243,33 +260,39 @@ export function createActors(game, theme, mat, plan) {
         if ((dead || a.hp / a.maxHp < 0.55) && si < 16 * 6) {
           const big = dead ? 1.4 : 0.8;
           for (let k = 0; k < 6; k++, si++) {
-            const life = (tt * 0.25 + k / 6 + (a.id.length * 0.13) % 1) % 1, r = (0.6 + life * 3) * big * Math.min(1, life * 6) * (1 - life * 0.5);
-            _m.compose(_p.set(a.pos.x + life * 4, a.pos.y + 2.8 + life * 16 * big, a.pos.z + life * 1.5), _q.identity(), _s.setScalar(r)); smoke.setMatrixAt(si, _m);
+            const life = (tt * 0.25 + k / 6 + (a.id.length * 0.13) % 1) % 1;
+            smoke.set(si, a.pos.x + life * 4, a.pos.y + 2.8 + life * 16 * big, a.pos.z + life * 1.5, (1.0 + life * 4) * big, Math.min(1, life * 6) * (1 - life));
           }
         }
       } else if (a.kind === 'gate') {
         m.rotation.set(0, a.yaw, 0);
-        const pulse = 0.75 + 0.25 * Math.sin(tt * 4);
-        a._ring.scale.setScalar(1 + 0.015 * Math.sin(tt * 4));
-        if (a.state !== 'passed') gateMat.color.setRGB(theme.neon ? 0.23 * pulse : 1.0 * pulse * (1 + night * 0.4), theme.neon ? 0.94 * pulse : 0.69 * pulse, theme.neon ? 1 * pulse : 0.19 * pulse);
+        if (a._next) { const nx = a.state === 'next'; a._next.visible = nx; a._ring.visible = !nx; a._ring.material = a.state === 'passed' ? gateFrameMat : gateIdleMat; }   // missions may set state directly
+        if (a.state === 'next' && a._next) {
+          const p = 0.5 + 0.5 * Math.sin(tt * 5.5);
+          a._next.scale.setScalar(1 + 0.05 * p);
+          gateNextMat.color.setRGB(theme.neon ? 0.45 + 0.55 * p : 1.4 + 0.6 * p, theme.neon ? 0.97 : 0.8 + 0.35 * p, theme.neon ? 1 : 0.25 + 0.2 * p);
+          gateHaloMat.opacity = (0.18 + 0.32 * p) * (1 - night * 0.35);
+        }
       } else if (a.kind === 'beacon') {
         m.rotation.y = a.yaw;
         m.children[1].visible = !dead && (tt % 1.4) < 0.55;
       } else if (a.kind === 'searchlight') {
         m.rotation.y = 0;
-        const on = !dead && (night > 0.35 || a.label === 'on');
+        const on = !dead && (night > 0.35 || a.label === 'on') && power.state.searchLevel > 0.01;
         a._cone.visible = on;
         a._head.rotation.set(-0.35 - 0.15 * Math.sin(tt * 0.3 + a._ph), a._aim + Math.sin(tt * 0.25 + a._ph) * a._sweep, 0, 'YXZ');
       }
     }
-    if (smoke) { smoke.count = si; smoke.instanceMatrix.needsUpdate = true; }
-    beamMat && (beamMat.opacity = 0.05 + (world.weather?.rain || 0) * 0.05);
+    if (smoke) { smoke.commit(si); smoke.light(mood, 0.25, 0.6); }
+    power.update(dt);
+    if (beamMat) beamMat.uniforms.uOpacity.value = (0.07 + (world.weather?.rain || 0) * 0.06) * power.state.searchLevel;
   }
 
   function dispose() {
+    power.dispose();
     clear();
     owned.forEach(o => o.dispose());
-    smoke?.geometry.dispose();
+    smoke?.dispose();
     group?.removeFromParent();
   }
   return { list, group, spawn, remove, clear, update, dispose };

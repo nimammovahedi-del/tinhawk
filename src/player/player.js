@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
 import { smoothstep, lerp, clamp01, DEG } from '../core/math.js';
+import { FLIGHT } from './flight.js';
 
 const T = registerTuning('player', {
   maxHull: 100,
@@ -86,7 +87,7 @@ export function createPlayer(game, flight) {
   game.events.on('game:start', () => { player.airframes = Infinity; player.out = false; });
 
   // ------------------------------------------------------------------ settings
-  let sMode, sRigid, sRates, sUptilt, sSig;
+  let sMode, sRigid, sRates, sUptilt, sSig, sFov;
   function syncSettings() {
     const s = game.settings;
     if (!s) return;
@@ -97,9 +98,13 @@ export function createPlayer(game, flight) {
     }
     if (s.rigidCam !== sRigid) { sRigid = s.rigidCam; flight.setRigid?.(!!s.rigidCam); }
     if (s.rates !== sRates) { sRates = s.rates; flight.ratesScale = typeof s.rates === 'number' ? s.rates : 1; }
+    flight.acroMouseRoll = !!s.acroMouseRoll;
     if (s.uptilt !== sUptilt) { sUptilt = s.uptilt; flight.camTiltDeg = typeof s.uptilt === 'number' ? s.uptilt : null; }
     const sig = `${s.flightMode}|${s.rigidCam}|${s.sensitivity}|${s.invertY}|${s.expo}|${s.throttleMode}`;
     if (sig !== sSig) { sSig = sig; game.input?.setOptions?.(s); }
+    // mouse sensitivity follows the field of view (it widens with speed)
+    const fov = game.camera?.fov;
+    if (typeof fov === 'number' && fov !== sFov) { sFov = fov; game.input?.setFov?.(fov); }
   }
   player.setMode = mode => {
     const m = mode === 'acro' ? 'acro' : 'angle';
@@ -230,7 +235,11 @@ export function createPlayer(game, flight) {
     }
     onRail = false;
     player.touch = null; player.pitting = false;
-    if (fromPad) { player.state = 'launching'; player.launchT = T.launchTime; } else player.state = 'flying';
+    if (fromPad) {
+      player.state = 'launching'; player.launchT = T.launchTime;
+      // a newcomer holding W climbs out: the altitude hold aims for pad height + launchHold
+      flight.holdAltitude?.(fromPad.pos.y + T.padTop + FLIGHT.launchHold, FLIGHT.launchClimb);
+    } else player.state = 'flying';
     player.onPad = null;
     emit('player:takeoff', { pad: fromPad });
     emit('player:launch', { pad: fromPad, index: idx });
@@ -306,7 +315,7 @@ export function createPlayer(game, flight) {
 
   function stepFlight(dt, c, assist) {
     const combat = game.combat;
-    if (assist && combat?.getAimAssist) {
+    if (assist && combat?.getAimAssist && flight.mode === 'angle' && !flight.rigid) {
       combat.getAimAssist(_assist);
       const a = game.settings?.assist; if (typeof a === 'number') _assist.multiplyScalar(a);
     } else _assist.set(0, 0, 0);
@@ -328,7 +337,10 @@ export function createPlayer(game, flight) {
     player.prevPos.copy(flight.pos);
     syncSettings();
     if (c.modeToggle) { c.modeToggle = false; if (player.alive) player.setMode(flight.mode === 'angle' ? 'acro' : 'angle'); }
-    const armReq = !!(c.arm || c.confirm);
+    // angle mode: Space / Enter / A also arm (one press to fly). Acro and rigid: arming is its own
+    // switch (E, Enter, BACK), never the throttle key, as on a real quad
+    const angleLayout = flight.mode === 'angle' && !flight.rigid;
+    const armReq = !!(c.arm || (angleLayout && c.confirm));
     if (softCd > 0) softCd -= dt;
 
     switch (player.state) {

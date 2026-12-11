@@ -40,15 +40,23 @@ export function createAutopilot(game) {
     for (const pad of pads) { const d = Math.hypot(pad.pos.x - p.x, pad.pos.z - p.z); if (d < bd) { bd = d; best = pad; } }
     return best;
   }
+  /**
+   * The mission marker to fly to: the one flagged next, else gates (nearest, favouring ones ahead of the
+   * flight path), then waypoints and objectives, then a landing; an escort (friendly) is overwatched last.
+   */
   function markerGoal() {
     const ms = game.mission?.markers;
     if (!ms || !ms.length) return null;
-    const p = game.player.pos; let best = null, bd = Infinity;
+    const p = game.player.pos, v = game.player.flight.vel, sp = v.length();
+    let best = null, bd = Infinity;
     for (const m of ms) {
       if (!m || !m.pos) continue;
-      const pri = m.kind === 'gate' ? 0 : m.kind === 'waypoint' ? 50 : m.kind === 'objective' ? 150 : m.kind === 'land' ? 100 : 400;
-      if (m.kind === 'friendly') continue;
-      const d = m.pos.distanceTo(p) + pri;
+      if (m.next === true) return m;
+      const pri = m.kind === 'gate' ? 0 : m.kind === 'waypoint' ? 60 : m.kind === 'threat' ? 80 : m.kind === 'objective' ? 150 : m.kind === 'land' ? 300 : m.kind === 'friendly' ? 600 : 400;
+      _d.subVectors(m.pos, p);
+      const dist = _d.length();
+      const behind = sp > 5 && dist > 1 ? 1 - _d.dot(v) / (dist * sp) : 0;       // 0 ahead .. 2 behind
+      const d = dist * (1 + 0.35 * behind) + pri;
       if (d < bd) { bd = d; best = m; }
     }
     return best;
@@ -92,14 +100,20 @@ export function createAutopilot(game) {
   function fly(c, dt) {
     const p = game.player, f = p.flight, pos = p.pos, w = game.world;
     const lowBattery = p.battery < 0.22 || p.hull < 30;
-    let landing = false, aimDist = 999, attacking = false, cruise = 1;
+    let landing = false, aimDist = 999, attacking = false, cruise = 1, gate = false;
 
     if (lowBattery && w.pads?.length) {
       ap.pad = ap.mode === 'land' && ap.pad && w.pads.includes(ap.pad) ? ap.pad : nearestPad();
       ap.mode = 'land'; landing = true; ap.target = null;
     } else {
       ap.target = pick();
-      if (ap.target) ap.mode = 'attack'; else { ap.goal = markerGoal(); ap.mode = ap.goal ? 'marker' : 'loiter'; }
+      if (ap.target) ap.mode = 'attack';
+      else {
+        ap.goal = markerGoal();
+        ap.mode = ap.goal ? 'marker' : 'loiter';
+        // the mission asks for a landing: put it down on that pad
+        if (ap.goal?.kind === 'land') { padGoal.pos.copy(ap.goal.pos); ap.pad = padGoal; ap.mode = 'land'; landing = true; }
+      }
     }
 
     let wantPitchMin = -1.2;
@@ -115,9 +129,21 @@ export function createAutopilot(game) {
     } else if (ap.mode === 'marker') {
       const m = ap.goal;
       _lead.copy(m.pos);
-      if (m.kind !== 'gate') _lead.y = Math.max(_lead.y, surf(m.pos.x, m.pos.z) + 25);
       aimDist = m.pos.distanceTo(pos);
-      if (aimDist < 60) cruise = 0.7;
+      if (m.kind === 'gate') {
+        gate = true;
+        // through the middle at a speed that can still turn onto it (radius ~ v^2 / 4 g)
+        if (aimDist < 220) cruise = 0.72;
+      } else if (m.kind === 'friendly' || m.kind === 'objective') {
+        // overwatch: circle above it
+        const a = game.time.now * 0.35;
+        _lead.x += Math.cos(a) * 70; _lead.z += Math.sin(a) * 70;
+        _lead.y = Math.max(_lead.y, surf(_lead.x, _lead.z)) + 40;
+        cruise = 0.8;
+      } else {
+        _lead.y = Math.max(_lead.y, surf(m.pos.x, m.pos.z) + 25);
+        if (aimDist < 60) cruise = 0.7;
+      }
     } else {
       const a = (game.time.now * 0.12) % (Math.PI * 2);
       _lead.set(Math.cos(a) * 320, 150, Math.sin(a) * 320 + 80);
@@ -128,7 +154,7 @@ export function createAutopilot(game) {
 
     // ---- look ahead for terrain (and the river banks): climb early enough
     const sp = Math.max(f.speed, 10);
-    const margin = attacking && aimDist < 80 ? 5 : 12;
+    const margin = (attacking && aimDist < 80) || (gate && aimDist < 120) ? 4 : 12;
     for (const t of LOOK_T) {
       const fx = pos.x + (f.vel.x * 0.6 + f.forward.x * sp * 0.4) * t, fz = pos.z + (f.vel.z * 0.6 + f.forward.z * sp * 0.4) * t;
       const need = surf(fx, fz) + margin + sp * 0.08;
@@ -166,22 +192,37 @@ export function createAutopilot(game) {
     steer(c, dt, wantYaw, wantPitch);
     const err = Math.hypot(wrapAngle(wantYaw - (f.aimYaw ?? f.yaw)), wantPitch - (f.aimPitch ?? f.pitch));
     c.forward = (err > 1.6 ? 0.4 : 1) * cruise;
-    // close in but off the nose: brake to tighten the turn (radius ~ v^2 / a), then punch through
-    if (attacking && aimDist < 140) {
-      const offPath = f.speed > 5 ? Math.acos(clamp(_d.copy(_lead).sub(pos).normalize().dot(f.vel) / f.speed, -1, 1)) : 0;
-      if (offPath > 0.9 && f.speed > 22) c.forward = -1;
-      else if (offPath > 0.5 && f.speed > 30) c.forward = 0.3;
+    // close in but off the path: the turn circle (radius ~ v^2 / a) is too wide to reach it, so brake
+    // to tighten the turn, then punch through
+    const hs = Math.hypot(f.vel.x, f.vel.z);
+    const hx = _lead.x - pos.x, hz = _lead.z - pos.z, hd = Math.hypot(hx, hz) || 1e-3, dy = _lead.y - pos.y;
+    if ((attacking || gate) && hs > 5) {
+      // horizontal turn geometry only: height is handled by the climb / descend command below
+      const offPath = Math.acos(clamp((hx * f.vel.x + hz * f.vel.z) / (hd * hs), -1, 1));
+      const radius = hs * hs / 40;
+      if (hd < radius * 2.5 + 20) {
+        if (offPath > 0.9 && hs > 16) c.forward = -1;
+        else if (offPath > 0.45 && hs > 24) c.forward = 0.25;
+      }
+    }
+    // close to a target or gate well above or below: climb / descend to its height as well as aiming
+    if ((attacking || gate) && hd < 220 && Math.abs(dy) > 3 && Math.abs(dy) > hd * 0.25) {
+      c.vertical = clamp(dy * 0.15, -1, 1);
+      if (dy < 0 && wantPitchMin > -0.2) c.vertical = Math.max(c.vertical, 0);   // never descend into terrain
     }
     // boost when lined up on a target, or for armour, or to catch a runner
     const armour = ap.target?.def?.armorSpeed;
     c.boost = attacking && err < 0.3 && aimDist < 400 && (f.boostCharge > 0.25 || f.boosting) && (aimDist > 25 || !!armour);
+    // long legs between markers: boost when lined up and there is time to slow down before the next one
+    if (ap.mode === 'marker' && aimDist > 260 && err < 0.25 && (f.boostCharge > 0.45 || f.boosting)) c.boost = true;
     return c;
   }
 
   function steer(c, dt, wantYaw, wantPitch) {
     const f = game.player.flight;
     const ey = wrapAngle(wantYaw - (f.aimYaw ?? f.yaw)), ep = wantPitch - (f.aimPitch ?? f.pitch);
-    const rate = 3.4 * ap.skill;
+    // the aim leads the path no faster than the path can follow it (about 1.2 rad/s at speed)
+    const sp = f.speed ?? 0, rate = (sp > 20 ? 1.2 : sp > 8 ? 1.2 + (20 - sp) / 12 * 2 : 3.2) * ap.skill;
     c.lookYaw = -clamp(ey * 6 * dt, -rate * dt, rate * dt);
     c.lookPitch = clamp(ep * 6 * dt, -rate * dt, rate * dt);
   }
@@ -190,6 +231,7 @@ export function createAutopilot(game) {
   // the pad centre and let the landing assist put it down. Velocity is steered in the drone's own frame
   // (forward / strafe), with the error fed back so wind does not push it off the pad.
   const _vd = new THREE.Vector3();
+  const padGoal = { pos: new THREE.Vector3() };
   let corrX = 0, corrZ = 0;
   function land(c, dt) {
     const p = game.player, f = p.flight, pos = p.pos, pad = ap.pad;

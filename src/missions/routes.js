@@ -122,3 +122,65 @@ export function makePath(points) {
     },
   };
 }
+
+// ------------------------------------------------------------------ obstacle clearance
+const _p0 = new THREE.Vector3(), _p1 = new THREE.Vector3();
+/** Height a route point is flown / driven at for an obstacle check. spec.alt: 'given' (point y), 'surface' (+height over ground or water), 'road' (+height over the road). */
+function routeY(world, p, spec) {
+  if (spec.alt === 'surface') return Math.max(heightAt(p.x, p.z), WATER_LEVEL) + (spec.height ?? 7.5);
+  if (spec.alt === 'road') return (world?.plan?.roadY || roadY)(p.x, p.z) + (spec.height ?? 2);
+  return p.y;
+}
+/** Hard obstacles a route runs into: [{ kind, x, z, i }] (soft canopies and spec.skip kinds ignored). */
+export function routeHits(world, pts, spec = {}) {
+  const ob = world?.obstacles, out = [];
+  if (!ob?.hit || !pts || pts.length < 2) return out;
+  const r = spec.radius ?? 2, skip = spec.skip || [];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 4));
+    for (let k = 0; k < n; k++) {
+      _p0.copy(a).lerp(b, k / n); _p1.copy(a).lerp(b, (k + 1) / n);
+      _p0.y = routeY(world, _p0, spec); _p1.y = routeY(world, _p1, spec);
+      const h = ob.hit(_p0, _p1, r);
+      if (h && !h.soft && !skip.includes(h.obstacle.kind)) { out.push({ kind: h.obstacle.kind, x: h.obstacle.x, z: h.obstacle.z, r: h.obstacle.r, i }); break; }
+    }
+  }
+  return out;
+}
+/**
+ * Copy of a route nudged sideways around hard obstacles (trees, masts, buildings, lamps, parked vehicles),
+ * for routes handed to enemies or actors, which do not avoid world.obstacles themselves. Points are
+ * resampled to ~10 m so a nudge stays local; no point moves more than spec.maxShift metres.
+ */
+export function clearRoute(world, pts, spec = {}) {
+  if (!world?.obstacles?.hit || !pts || pts.length < 2) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.ceil(a.distanceTo(b) / 10));
+    for (let k = 0; k < n; k++) out.push(a.clone().lerp(b, k / n));
+  }
+  out.push(pts[pts.length - 1].clone());
+  const home = out.map(p => p.clone()), r = spec.radius ?? 2, maxShift = spec.maxShift ?? 30;
+  for (let it = 0; it < 30; it++) {
+    const hits = routeHits(world, out, spec);
+    if (!hits.length) break;
+    for (const h of hits) {
+      // push the hit segment sideways: away from the obstacle, perpendicular to the segment
+      const a = out[h.i - 1], b = out[h.i];
+      const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+      const u = Math.min(1, Math.max(0, ((h.x - a.x) * ex + (h.z - a.z) * ez) / l2));
+      let dx = a.x + ex * u - h.x, dz = a.z + ez * u - h.z, d = Math.hypot(dx, dz);
+      if (d < 0.05) { dx = -ez; dz = ex; d = Math.hypot(dx, dz) || 1; }
+      const need = h.r + r + 1.5 + it * 0.4 - d;
+      if (need <= 0) continue;
+      for (const j of [h.i - 1, h.i]) {
+        const p = out[j];
+        if (j === 0 || j === out.length - 1) continue;
+        p.x += dx / d * need; p.z += dz / d * need;
+        const sx = p.x - home[j].x, sz = p.z - home[j].z, sh = Math.hypot(sx, sz);
+        if (sh > maxShift) { p.x = home[j].x + sx / sh * maxShift; p.z = home[j].z + sz / sh * maxShift; }
+      }
+    }
+  }
+  return out;
+}

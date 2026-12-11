@@ -347,3 +347,92 @@ test('reset restores state; quat, yaw and forward agree; pitch is clamped in ang
   for (const k of ['mode', 'armed', 'grounded', 'thrust', 'gLoad', 'airspeed', 'aglHint']) assert.ok(k in f, k);
   assert.equal(typeof f.arm, 'function'); assert.equal(typeof f.disarm, 'function'); assert.equal(typeof f.setMode, 'function');
 });
+
+// ---------------------------------------------------------------- judge round 1
+test('over-steer: the path turn rate never drops as the aim rate rises; the nose stays near the path; the view banks the right way', () => {
+  let last = 0;
+  for (const r of [40, 60, 80, 100, 140, 200]) {
+    const f = make(); run(f, { forward: 1 }, 5);
+    let prev = Math.atan2(-f.vel.x, -f.vel.z), turned = 0, maxOff = 0, wrong = 0;
+    for (let i = 0; i < 240; i++) {
+      f.step(1 / 60, { forward: 1, lookYaw: r * DEGR / 60 }, {});
+      const h = Math.atan2(-f.vel.x, -f.vel.z); let d = h - prev; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); prev = h;
+      if (i >= 60) turned += d;
+      let off = f.yaw - h; off -= 2 * Math.PI * Math.round(off / (2 * Math.PI)); maxOff = Math.max(maxOff, Math.abs(off));
+      if (i > 15 && f.roll > 0) wrong++;
+    }
+    const rate = -turned / 3 / DEGR;
+    assert.ok(rate >= last - 1.5, `aim ${r}: path ${rate.toFixed(1)} deg/s after ${last.toFixed(1)}`);
+    assert.ok(maxOff < (FLIGHT.pathOffMinDeg + 2) * DEGR, `nose off the path ${(maxOff / DEGR).toFixed(0)} deg`);
+    assert.equal(wrong, 0, 'right turn: the view banks right throughout');
+    last = Math.max(last, rate);
+  }
+  assert.ok(last > 55, `saturates at a real turn (${last.toFixed(0)} deg/s)`);
+});
+
+test('aim assist goes through thrust: none in acro or rigid, bounded by thrust-to-weight in angle', () => {
+  const side = new THREE.Vector3(200, 0, 0);
+  for (const opts of [{ mode: 'acro' }, { rigid: true }]) {
+    const f = make(deep, 300, opts);
+    run(f, opts.mode ? { throttle: hoverThrottle() } : {}, 1, 1 / 60, { assist: side });
+    assert.ok(Math.abs(f.vel.x) < 0.5, `no free push (${f.vel.x.toFixed(2)})`);
+  }
+  const a = make(); run(a, {}, 1, 1 / 60, { assist: side });
+  assert.ok(a.vel.x > 3, 'angle: it bends the path');
+  assert.ok(a.maxG <= PHYS.thrustToWeight + 0.05, `within thrust (${a.maxG.toFixed(2)} g)`);
+  assert.ok(a.tilt > 20 * DEGR, 'by tilting the frame');
+  assert.ok(Math.abs(a.pos.y - 200) < 3, 'still holding height');
+});
+
+test('angle: 0-100 km/h in 1.3-1.6 s; Space climbs ~20 m/s; C sinks at most 8 m/s', () => {
+  const f = make(); let t = 0;
+  for (let i = 0; i < 300 && !t; i++) { f.step(1 / 60, { forward: 1 }, {}); if (f.speed >= 27.8) t = (i + 1) / 60; }
+  assert.ok(t >= 1.3 && t <= 1.6, `0-100 in ${t.toFixed(2)} s`);
+  const c = run(make(), { vertical: 1 }, 3);
+  assert.ok(Math.abs(c.vel.y - FLIGHT.climbSpeed) < 1 && FLIGHT.climbSpeed >= 18, `climb ${c.vel.y.toFixed(1)}`);
+  const d = make(deep, 400); let minVy = 0; run(d, (t2, fl) => { minVy = Math.min(minVy, fl.vel.y); return { vertical: -1 }; }, 4);
+  assert.ok(minVy > -FLIGHT.descendSpeed - 0.5, `descent ${minVy.toFixed(1)}`);
+});
+
+test('a sagging pack is felt in angle mode: lower cruise and softer punch', () => {
+  const full = run(make(), { forward: 1 }, 8), low = run(make(), { forward: 1 }, 8, 1 / 60, { power: 0.65 });
+  assert.ok(low.speed < full.speed * 0.85, `cruise ${low.speed.toFixed(1)} vs ${full.speed.toFixed(1)}`);
+  const tTo = env => { const f = make(); for (let i = 0; i < 600; i++) { f.step(1 / 60, { forward: 1 }, env); if (f.speed >= 25) return i; } return 600; };
+  assert.ok(tTo({ power: 0.65 }) > tTo({}) * 1.15, 'slower punch');
+});
+
+test('dives: an inverted power dive beats an unpowered edge-on one; boost raises the angle-mode dive speed', () => {
+  const dive = (thr, boost) => {
+    const f = make(deep, 4000, { mode: 'acro' });
+    for (let i = 0; i < 60 * 25; i++) {
+      f.up.set(0, thr ? -1 : 0, thr ? 0 : 1); f.bodyQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), f.up);
+      f.step(1 / 60, { throttle: thr, boost }, {}); f.boostCharge = 1;
+    }
+    return f.speed;
+  };
+  const edge = dive(0, false), inv = dive(1, false), invB = dive(1, true);
+  assert.ok(inv > edge && invB > inv, `edge ${edge.toFixed(1)} < inverted ${inv.toFixed(1)} < boosted ${invB.toFixed(1)}`);
+  const ang = boost => { const f = make(deep, 4000, { pitch: -1.3 }); run(f, (t, fl) => { fl.boostCharge = 1; return { forward: 1, boost }; }, 12); return f.speed; };
+  assert.ok(ang(true) > ang(false) + 3, `angle dive boost ${ang(true).toFixed(1)} vs ${ang(false).toFixed(1)}`);
+});
+
+test('C held near the ground with a little W lands: the horizontal speed bleeds and the contact slides to rest', () => {
+  const f = make(flat, 10);
+  run(f, { forward: 1 }, 3);
+  let n = 0, hits = 0;
+  while (!f.grounded && n++ < 60 * 12) { f.step(1 / 60, { forward: 0.3, vertical: -1 }, {}); if (f.groundHit) hits++; }
+  assert.ok(f.grounded, `landed (${hits} contact steps, speed ${f.speed.toFixed(1)})`);
+  assert.ok(n < 60 * 10, `within ${(n / 60).toFixed(1)} s`);
+  // a level 5 m/s touchdown slides to rest instead of bouncing along
+  const g = make(flat, FLIGHT.clearance + 0.05, { vel: new THREE.Vector3(0, -1, -5) });
+  run(g, { vertical: -1 }, 3);
+  assert.ok(g.grounded, 'slid to rest');
+});
+
+test('acro mouse roll: with acroMouseRoll, mouse X rolls the frame instead of yawing it', () => {
+  const y = make(deep, 300, { mode: 'acro' }), r = make(deep, 300, { mode: 'acro' });
+  r.acroMouseRoll = true;
+  y.step(1 / 60, { throttle: hoverThrottle(), lookYaw: 0.3 }, {}); r.step(1 / 60, { throttle: hoverThrottle(), lookYaw: 0.3 }, {});
+  assert.ok(y.tilt < 0.02 && Math.abs(y.yaw) > 0.25, 'yaws');
+  assert.ok(r.tilt > 0.25 && r.roll < 0, 'rolls right');
+});

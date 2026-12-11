@@ -56,6 +56,7 @@ export function createObstacles(game, plan) {
           footprint('building', d.x, d.z, d.rotY, d.w, d.d, y - 1, y + d.h + (d.roofH || 1.2)); break;
         case 'hangar': footprint('building', d.x, d.z, d.rotY + Math.PI / 2, d.len, d.w, y - 1, y + d.h); break;
         case 'boathouse': footprint('building', d.x, d.z, d.rotY, d.w, d.d, WATER_LEVEL - 2, d.floorY + d.h + 2.4); break;
+        case 'wall': footprint('wall', d.x, d.z, d.rotY, d.len, 0.8, y - 1, y + d.h + 0.3); break;
         case 'netting': footprint('netting', d.x, d.z, d.rotY, d.w + 1.4, d.d + 1.4, y - 1, y + d.h + 0.6, true); break;
         case 'tent': footprint('tent', d.x, d.z, d.rotY, d.w, d.d, y - 1, y + d.h); break;
         case 'container': footprint('container', d.x, d.z, d.rotY, 12, 2.5, y - 1, y + 2.6 * (1 + (d.lift || 0))); break;
@@ -71,9 +72,10 @@ export function createObstacles(game, plan) {
         }
         case 'footbridge': {    // deck and both main cables
           const [ax, az] = d.a, [bx, bz] = d.b;
-          run('footbridge', ax, az, bx, bz, d.w / 2 + 0.4, t => { const y0 = d.deckY - Math.sin(t * Math.PI) * 0.8; return [y0 - 0.6, y0 + 1.3]; });
-          run('cable', ax, az, bx, bz, 0.6, t => { const c = d.deckY + 5.4 - Math.sin(t * Math.PI) * 4.6; return [Math.min(c, d.deckY + 1.3) - 0.3, c + 0.5]; }, false, null, 1.5);
-          for (const [x, z] of [d.a, d.b]) add('mast', x, z, 1.2, heightAt(x, z) - 1, d.deckY + 6);
+          const ya = d.ya ?? d.deckY, yb = d.yb ?? d.deckY, base = t => ya + (yb - ya) * t;
+          run('footbridge', ax, az, bx, bz, d.w / 2 + 0.4, t => { const y0 = base(t) - Math.sin(t * Math.PI) * 0.8; return [y0 - 0.6, y0 + 1.3]; });
+          run('cable', ax, az, bx, bz, 0.6, t => { const c = base(t) + 5.4 - Math.sin(t * Math.PI) * 4.6, dk = base(t) - Math.sin(t * Math.PI) * 0.8; return [Math.min(c, dk + 1.3) - 0.3, c + 0.5]; }, false, null, 1.5);
+          for (const [x, z, yy] of [[d.a[0], d.a[1], ya], [d.b[0], d.b[1], yb]]) add('mast', x, z, 1.2, heightAt(x, z) - 1, yy + 6);
           break;
         }
         case 'gateSpan': {      // the pass-gate cable with its hanging lamps and pennants
@@ -87,8 +89,8 @@ export function createObstacles(game, plan) {
     // ---- the weir sill and its wing walls
     const w = plan.water?.weir;
     if (w) {
-      run('weir', w.x - w.dz * w.half, w.z + w.dx * w.half, w.x + w.dz * w.half, w.z - w.dx * w.half, 1.5, WATER_LEVEL - 4, WATER_LEVEL + 0.5);
-      for (const sd of [-1, 1]) add('weir', w.x + sd * w.dz * (w.half - 6), w.z - sd * w.dx * (w.half - 6), 3.5, WATER_LEVEL - 4, WATER_LEVEL + 4.7);
+      run('weir', w.x - w.dz * w.half, w.z + w.dx * w.half, w.x + w.dz * w.half, w.z - w.dx * w.half, 1.6, WATER_LEVEL - 4, WATER_LEVEL + 2.9);
+      for (const sd of [-1, 1]) { const x = w.x + sd * w.dz * (w.half - 7), z = w.z - sd * w.dx * (w.half - 7); add('weir', x, z, 4, WATER_LEVEL - 4, Math.max(heightAt(x, z), heightAt(x + w.dx * 10, z + w.dz * 10)) + 1.8); }
     }
   }
 
@@ -100,7 +102,10 @@ export function createObstacles(game, plan) {
     for (let k = -1; k <= 1; k++) {
       const t = spans.find(s => s.dims?.span === k) || null, a0 = k * 44 - 22, a1 = k * 44 + 22;
       // two rows across the deck so the run stays a thin slab, not a fat tube
-      for (const c of [-W / 4 - 0.6, W / 4 + 0.6]) { const [x0, z0] = at(a0, c), [x1, z1] = at(a1, c); run('bridgeDeck', x0, z0, x1, z1, W / 4 + 1.0, under, top + 1.45, false, t, 2.6); }
+      const e0 = k === -1 ? a0 + 3.5 : a0, e1 = k === 1 ? a1 - 3.5 : a1;   // the round slab ends stop short of the ramps
+      for (const c of [-W / 4 - 0.6, W / 4 + 0.6]) { const [x0, z0] = at(e0, c), [x1, z1] = at(e1, c); run('bridgeDeck', x0, z0, x1, z1, W / 4 + 1.0, under, top + 0.15, false, t, 2.6); }
+      // parapets along both edges (the roadway between them is open to traffic and low flying)
+      for (const c of [-(W / 2 - 0.2), W / 2 - 0.2]) { const [x0, z0] = at(a0, c), [x1, z1] = at(a1, c); run('bridgeDeck', x0, z0, x1, z1, 0.4, top, top + 1.2, false, t, 0.8); }
       for (const sd of [-1, 1]) { const [x, z] = at(k * 44, sd * (W / 2 + 0.6)); add('lamp', x, z, 0.25, top, top + 7.6, false, t); }
     }
     for (const a of [-22, 22]) {       // piers: a run across the river, bed to bearing

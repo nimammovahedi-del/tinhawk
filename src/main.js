@@ -53,7 +53,7 @@ const game = {
   bot: Q.get('bot') === '1',
   mode: 'endless',          // 'campaign' | 'endless'
   // player options (persisted). Read them live: game.settings.flightMode etc.
-  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full' },
+  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false },
 };
 try { Object.assign(game.settings, JSON.parse(store.get('fpv-interceptor-settings', '{}')) || {}); } catch { /* corrupt settings */ }
 for (const k of Object.keys(game.settings)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v); }

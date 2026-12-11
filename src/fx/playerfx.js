@@ -10,7 +10,7 @@ import { DECAL } from './decals.js';
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _c = new THREE.Color();
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 
-export function createPlayerFx(game, fx, { smoke, glow, decals, dust }) {
+export function createPlayerFx(game, fx, { smoke, fine, glow, decals, dust }) {
   const low = () => game.settings?.quality === 'low';
   const world = () => game.world;
   const surf = (x, z) => world()?.surfaceAt ? world().surfaceAt(x, z) : (world()?.heightAt ? world().heightAt(x, z) : 0);
@@ -39,9 +39,9 @@ export function createPlayerFx(game, fx, { smoke, glow, decals, dust }) {
     // grass clippings / grit
     for (let i = 0; i < n * 0.8; i++) {
       const a = Math.random() * 6.283, sp = (4 + Math.random() * 7) * strength;
-      const j = smoke.spawn(pos.x + rnd(1.5), g + 0.2, pos.z + rnd(1.5), Math.cos(a) * sp, 1.5 + Math.random() * 3, Math.sin(a) * sp, 0.8 + Math.random() * 0.8, 0.05 + Math.random() * 0.05, 0.05, water ? SHAPE.DOT : SHAPE.LEAF);
+      const j = fine.spawn(pos.x + rnd(1.5), g + 0.2, pos.z + rnd(1.5), Math.cos(a) * sp, 1.5 + Math.random() * 3, Math.sin(a) * sp, 0.8 + Math.random() * 0.8, 0.07 + Math.random() * 0.06, 0.07, water ? SHAPE.DOT : SHAPE.LEAF);
       const col = water ? sprayCol : (Math.random() < 0.6 ? grassCol : dustCol);
-      smoke.color(j, col, col, 1, 0.8); smoke.motion(j, 1.2, 7, 0.3); smoke.vrot[j] = rnd(12); smoke.floor[j] = g + 0.02; smoke.fadeIn[j] = 0;
+      fine.color(j, col, col, 1, 0.8); fine.motion(j, 1.2, 7, 0.3); fine.vrot[j] = rnd(12); fine.floor[j] = g + 0.02; fine.fadeIn[j] = 0;
     }
     if (water) { decals.add(DECAL.RIPPLE, pos.x, world()?.waterLevel ?? g, pos.z, 3, 1.6, 4); decals.add(DECAL.FOAM, pos.x, world()?.waterLevel ?? g, pos.z, 4, 3, 1.4); }
   }
@@ -84,15 +84,15 @@ export function createPlayerFx(game, fx, { smoke, glow, decals, dust }) {
           const a = Math.random() * 6.283, r = 0.6 + Math.random() * 1.6, sp = 4 + 7 * k;
           const x = pos.x + Math.cos(a) * r, z = pos.z + Math.sin(a) * r;
           if (water) {
-            const j = smoke.spawn(x, g + 0.15, z, Math.cos(a) * sp + vel.x * 0.3, 0.8 + Math.random() * 1.5, Math.sin(a) * sp + vel.z * 0.3, 0.9 + Math.random() * 0.6, 0.25, 1.4 + Math.random(), SHAPE.SMOKE);
-            smoke.color(j, sprayCol, sprayCol, 0.35, 0); smoke.motion(j, 2.4, -0.2, 0.5);
+            const j = fine.spawn(x, g + 0.15, z, Math.cos(a) * sp + vel.x * 0.3, 0.8 + Math.random() * 1.5, Math.sin(a) * sp + vel.z * 0.3, 0.9 + Math.random() * 0.6, 0.25, 1.4 + Math.random(), SHAPE.SMOKE);
+            fine.color(j, sprayCol, sprayCol, 0.35, 0); fine.motion(j, 2.4, -0.2, 0.5);
             if (Math.random() < 0.3) decals.add(DECAL.RIPPLE, x, world()?.waterLevel ?? g, z, 1 + Math.random(), 1.1, 3);
           } else {
-            const j = smoke.spawn(x, g + 0.2, z, Math.cos(a) * sp + vel.x * 0.3, 0.3 + Math.random() * 0.8, Math.sin(a) * sp + vel.z * 0.3, 1 + Math.random() * 0.8, 0.3, 1.6 + Math.random() * 1.2, SHAPE.SMOKE);
-            smoke.color(j, dustCol, dustCol, 0.3 * k + 0.1, 0); smoke.motion(j, 2.4, -0.1, 0.5);
+            const j = fine.spawn(x, g + 0.2, z, Math.cos(a) * sp + vel.x * 0.3, 0.3 + Math.random() * 0.8, Math.sin(a) * sp + vel.z * 0.3, 1 + Math.random() * 0.8, 0.3, 1.6 + Math.random() * 1.2, SHAPE.SMOKE);
+            fine.color(j, dustCol, dustCol, 0.3 * k + 0.1, 0); fine.motion(j, 2.4, -0.1, 0.5);
             if (Math.random() < 0.35) {
-              const q = smoke.spawn(x, g + 0.1, z, Math.cos(a) * sp * 0.8, 1 + Math.random() * 2.5, Math.sin(a) * sp * 0.8, 0.6 + Math.random() * 0.5, 0.05, 0.05, SHAPE.LEAF);
-              smoke.color(q, grassCol, grassCol, 1, 0.8); smoke.motion(q, 1.5, 6, 0.3); smoke.vrot[q] = rnd(14); smoke.floor[q] = g + 0.02; smoke.fadeIn[q] = 0;
+              const q = fine.spawn(x, g + 0.1, z, Math.cos(a) * sp * 0.8, 1 + Math.random() * 2.5, Math.sin(a) * sp * 0.8, 0.6 + Math.random() * 0.5, 0.07, 0.07, SHAPE.LEAF);
+              fine.color(q, grassCol, grassCol, 1, 0.8); fine.motion(q, 1.5, 6, 0.3); fine.vrot[q] = rnd(14); fine.floor[q] = g + 0.02; fine.fadeIn[q] = 0;
             }
           }
         }
@@ -102,18 +102,32 @@ export function createPlayerFx(game, fx, { smoke, glow, decals, dust }) {
       if (speed > 16 && agl < 7 && vel) {
         const k = clamp((speed - 16) / 30, 0, 1) * (1 - agl / 7);
         trailAcc += dt * k * (low() ? 40 : 90);
+        _f.copy(vel); _f.y = 0; const hs = _f.length(); if (hs > 0.1) _f.multiplyScalar(1 / hs); else _f.set(0, 0, -1);
+        _r.set(-_f.z, 0, _f.x);
+        let alt = 0;
         while (trailAcc >= 1) {
           trailAcc -= 1;
-          const x = pos.x - vel.x * 0.06 + rnd(0.8), z = pos.z - vel.z * 0.06 + rnd(0.8);
+          // every other puff is thrown up 2-6 m AHEAD and off to the side, under the lens, so it whips past
+          // the camera from the pilot's seat; the rest form the trail behind
+          let x, z;
+          if ((alt++ & 1) === 0) { const side = (Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 2.5), ah = 2 + Math.random() * 4 + speed * 0.1;
+            x = pos.x + _f.x * ah + _r.x * side; z = pos.z + _f.z * ah + _r.z * side; }
+          else { x = pos.x - vel.x * 0.06 + rnd(0.8); z = pos.z - vel.z * 0.06 + rnd(0.8); }
           if (water) {
             const wl = world()?.waterLevel ?? g;
-            const j = smoke.spawn(x, wl + 0.1, z, vel.x * 0.45 + rnd(2), 3 + Math.random() * 5 * k, vel.z * 0.45 + rnd(2), 0.7 + Math.random() * 0.6, 0.06, 0.04, SHAPE.STREAK);
-            smoke.color(j, sprayCol, sprayCol, 0.9, 0.2); smoke.motion(j, 0.6, 9.8, 0); smoke.stretch[j] = 0.05; smoke.floor[j] = wl - 0.3; smoke.fadeIn[j] = 0;
-            if (Math.random() < 0.4) { const m = smoke.spawn(x, wl + 0.4, z, vel.x * 0.25, 1, vel.z * 0.25, 1.2, 0.6, 2.4, SHAPE.SMOKE); smoke.color(m, sprayCol, sprayCol, 0.3, 0); smoke.motion(m, 1.5, -0.3, 0.8); }
+            for (let d = 0; d < 2; d++) {
+              const j = fine.spawn(x, wl + 0.1, z, vel.x * 0.45 + rnd(2), 3 + Math.random() * 6 * k, vel.z * 0.45 + rnd(2), 0.7 + Math.random() * 0.6, 0.1 + Math.random() * 0.06, 0.06, SHAPE.STREAK);
+              fine.color(j, sprayCol, sprayCol, 0.95, 0.3); fine.motion(j, 0.6, 9.8, 0); fine.stretch[j] = 0.06; fine.floor[j] = wl - 0.3; fine.fadeIn[j] = 0;
+            }
+            if (Math.random() < 0.5) { const m = smoke.spawn(x, wl + 0.6, z, vel.x * 0.25, 1.5, vel.z * 0.25, 1.2, 0.8, 3, SHAPE.SMOKE); smoke.color(m, sprayCol, sprayCol, 0.4, 0); smoke.motion(m, 1.5, -0.3, 0.8); }
             if (Math.random() < 0.15) decals.add(DECAL.FOAM, x, wl, z, 2 + Math.random() * 2, 2.5, 1.6);
           } else {
-            const j = smoke.spawn(x, g + 0.3, z, vel.x * 0.25 + rnd(1.5), 0.6 + Math.random(), vel.z * 0.25 + rnd(1.5), 1.6 + Math.random() * 1.2, 0.5, 2.2 + Math.random() * 1.5, SHAPE.SMOKE);
-            smoke.color(j, dustCol, dustCol, 0.3 * k + 0.08, 0); smoke.motion(j, 1.6, -0.15, 0.8);
+            const j = smoke.spawn(x, g + 0.4, z, vel.x * 0.25 + rnd(1.5), 0.8 + Math.random() * 1.2, vel.z * 0.25 + rnd(1.5), 1.6 + Math.random() * 1.2, 0.8, 2.6 + Math.random() * 1.5, SHAPE.SMOKE);
+            smoke.color(j, dustCol, dustCol, 0.4 * k + 0.12, 0); smoke.motion(j, 1.6, -0.15, 0.8);
+            if (Math.random() < 0.5) {   // grit kicked up with it
+              const q = fine.spawn(x, g + 0.2, z, vel.x * 0.3 + rnd(2), 2 + Math.random() * 3, vel.z * 0.3 + rnd(2), 0.6 + Math.random() * 0.5, 0.07, 0.06, SHAPE.CHUNK);
+              fine.color(q, dustCol, grassCol, 1, 0.8); fine.motion(q, 0.8, 9, 0); fine.floor[q] = g + 0.02; fine.fadeIn[q] = 0;
+            }
           }
         }
       }
@@ -126,11 +140,12 @@ export function createPlayerFx(game, fx, { smoke, glow, decals, dust }) {
         _u.set(0, 1, 0); _r.crossVectors(_f, _u); if (_r.lengthSq() < 0.01) _r.set(1, 0, 0); _r.normalize(); _u.crossVectors(_r, _f);
         while (streakAcc >= 1) {
           streakAcc -= 1;
-          const a = Math.random() * 6.283, rad = 2.2 + Math.random() * 7, ahead = 18 + Math.random() * 40;
+          const a = Math.random() * 6.283, rad = 1.6 + Math.random() * 6, ahead = 12 + Math.random() * 34;
           _v.copy(pos).addScaledVector(_f, ahead).addScaledVector(_r, Math.cos(a) * rad).addScaledVector(_u, Math.sin(a) * rad * 0.75);
           if (_v.y < surf(_v.x, _v.z) + 0.3) continue;
-          const j = glow.spawn(_v.x, _v.y, _v.z, 0, 0, 0, 0.9, 0.012, 0.012, SHAPE.STREAK);
-          glow.color(j, streakCol, streakCol, 0.32 * sk, 0.32 * sk); glow.motion(j, 0, 0, 0); glow.stretch[j] = 0.05; glow.fadeIn[j] = 0.15;
+          const sz = 0.03 + Math.random() * 0.02;
+          const j = glow.spawn(_v.x, _v.y, _v.z, 0, 0, 0, 0.9, sz, sz, SHAPE.STREAK);
+          glow.color(j, streakCol, streakCol, 0.5 * sk, 0.5 * sk); glow.motion(j, 0, 0, 0); glow.stretch[j] = 0.08; glow.fadeIn[j] = 0.15;
         }
       }
     },

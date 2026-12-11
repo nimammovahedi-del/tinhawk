@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, smoothstep } from '../core/math.js';
 import { heightAt, WATER_LEVEL } from './terrain.js';
+import { createPuffs } from './puffs.js';
+import { createPower } from './power.js';
 
 const HALF_PI = Math.PI / 2, TAU = Math.PI * 2;
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _x = new THREE.Vector3(), _z = new THREE.Vector3();
@@ -152,13 +154,17 @@ export function createProps(game, theme, mat) {
   const scorchedMat = mat('#a39a92', { vc: true });
   // vertex colours multiply the material colour, so the rubble tint is brightened to land near theme.rubble on average
   const rubbleMat = mat('#' + new THREE.Color(theme.rubble).multiplyScalar(2.6).getHexString(), { vc: true });
-  const windowMat = new THREE.MeshBasicMaterial({ color: '#27323e', toneMapped: false });   // lit windows, variant A
+  const windowMat = new THREE.MeshBasicMaterial({ color: '#27323e', toneMapped: false, vertexColors: true });   // lit windows; variant B is baked in as a warmer, dimmer vertex tint (one draw call per building)
+  const winTintB = (() => { const w = new THREE.Color(theme.window), b = w.clone().offsetHSL(-0.025, 0.05, -0.14);
+    return new THREE.Color(Math.min(1, b.r / (w.r + 1e-3)), Math.min(1, b.g / (w.g + 1e-3)), Math.min(1, b.b / (w.b + 1e-3))); })();
   const windowMatB = new THREE.MeshBasicMaterial({ color: '#27323e', toneMapped: false });  // lit windows, warmer and dimmer
   const workMat = new THREE.MeshBasicMaterial({ color: '#8c8b84', toneMapped: false });     // always-on work lights
   const beaconMat = new THREE.MeshBasicMaterial({ color: '#ff3030', toneMapped: false });
-  const padMat = new THREE.MeshBasicMaterial({ color: theme.pad, toneMapped: false });
+  const padMat = new THREE.MeshBasicMaterial({ color: theme.pad, toneMapped: false }), padBase = new THREE.Color(theme.pad);
   const neonMat = new THREE.MeshBasicMaterial({ color: theme.neon ? '#3af0ff' : theme.window, toneMapped: false });
-  const owned = [windowMat, windowMatB, workMat, beaconMat, padMat, neonMat];
+  const plantWindowMat = windowMat.clone(), plantWorkMat = workMat.clone();
+  const power = createPower(game);
+  const owned = [windowMat, windowMatB, workMat, beaconMat, padMat, neonMat, plantWindowMat, plantWorkMat];
   const winDay = new THREE.Color('#27323e'), winNight = new THREE.Color(theme.window);
   const winNightB = new THREE.Color(theme.window).offsetHSL(-0.025, 0.05, -0.14);
   const workDay = new THREE.Color(theme.neon ? '#5a5a78' : '#8c8b84'), workNight = new THREE.Color(theme.neon ? '#c8f6ff' : '#fff0d4');
@@ -175,9 +181,10 @@ export function createProps(game, theme, mat) {
   const steamSources = [];     // { target, x, y, z }
 
   function glowSet(rotY = 0) {
-    const s = { a: new VC({ ao: 0 }), b: new VC({ ao: 0 }), w: new VC({ ao: 0 }), beacon: new VC({ ao: 0 }), neon: new VC({ ao: 0 }) };
-    for (const k of ['a', 'b', 'w', 'beacon', 'neon']) s[k].rotY = rotY;
-    s.parts = () => [[s.a, windowMat], [s.b, windowMatB], [s.w, workMat], [s.beacon, beaconMat], [s.neon, neonMat]];
+    const s = { a: new VC({ ao: 0 }), w: new VC({ ao: 0 }), beacon: new VC({ ao: 0 }), neon: new VC({ ao: 0 }) };
+    for (const k of ['a', 'w', 'beacon', 'neon']) s[k].rotY = rotY;
+    s.b = { add: (geo, c, ...r) => s.a.add(geo, winTintB, ...r) };   // variant B windows share A's mesh
+    s.parts = () => [[s.a, windowMat], [s.w, workMat], [s.beacon, beaconMat], [s.neon, neonMat]];
     return s;
   }
 
@@ -186,7 +193,8 @@ export function createProps(game, theme, mat) {
     g.position.copy(t.pos); g.rotation.y = t.dims.rotY || 0;
     const mesh = new THREE.Mesh(body.build(), vcMat); g.add(mesh);
     const glows = [];
-    for (const [builder, material] of glowParts) if (!builder.empty) { const m = new THREE.Mesh(builder.build(), material); g.add(m); glows.push(m); }
+    const atPlant = t.site === 'plant';     // the plant's own windows and work lights go dark on a mission power cut
+    for (const [builder, material] of glowParts) if (!builder.empty) { const m = new THREE.Mesh(builder.build(), atPlant ? (material === windowMat ? plantWindowMat : material === workMat ? plantWorkMat : material) : material); g.add(m); glows.push(m); }
     group.add(g);
     visuals.set(t.id, { target: t, group: g, mesh, glows, state: 'ok', collapse: 0, tilt: (rng() - 0.5) * 0.25, tiltX: (rng() - 0.5) * 0.2, pulse: 0, squash: opts.squash ?? 0.28 });
   }
@@ -1004,9 +1012,10 @@ export function createProps(game, theme, mat) {
   // ---------- launch pads ----------
   const padGlow = [];
   for (const p of pads) {
-    const b = new VC(), glow = new VC({ ao: 0 }), markC = tint(theme.white, 0.05), crateC = tint(theme.tree[1 % theme.tree.length], 0.06);
-    b.add(cyl(8, 8.6, 1.8, theme.flat ? 8 : 16), concC, 0, -0.1, 0);
-    b.add(ringGeo(8.0, 8.35, 0.79, 0.95, theme.flat ? 8 : 16), mul(concC, 0.8));
+    const b = new VC(), glow = new VC({ ao: 0 }), markC = theme.detail ? mul(theme.white, 0.78) : tint(theme.white, 0.05), crateC = tint(theme.tree[1 % theme.tree.length], 0.06);
+    const deckC = mul(concC, theme.detail ? 0.6 : 0.85);
+    b.add(cyl(8, 8.6, 1.8, theme.flat ? 8 : 16), deckC, 0, -0.1, 0);
+    b.add(ringGeo(8.0, 8.35, 0.79, 0.95, theme.flat ? 8 : 16), mul(deckC, 0.8));
     for (const s of [-1, 1]) b.add(box(0.22, 0.03, 9.5), markC, s * 1.7, 0.81, 0);
     for (let k = 0; k < 4; k++) { const a = k * HALF_PI + Math.PI / 4, r = 5.2, x = Math.cos(a) * r, z = Math.sin(a) * r; b.add(box(1.5, 0.03, 0.22), markC, x, 0.81, z, 0, -a + Math.PI / 4, 0); b.add(box(0.22, 0.03, 1.5), markC, x, 0.81, z, 0, -a + Math.PI / 4, 0); }
     for (let k = 0; k < 3; k++) for (const s of [-1, 1]) b.add(box(1.1, 0.03, 0.25), theme.accent, s * 0.42, 0.815, -5.6 - k * 0.7, 0, s * 0.6, 0);
@@ -1050,17 +1059,20 @@ export function createProps(game, theme, mat) {
   const PUFFS = 9, steamCount = steamSources.length * PUFFS;
   const steamMat = new THREE.MeshStandardMaterial({ color: theme.steam, emissive: theme.steam, emissiveIntensity: theme.toon ? 0 : 0.35, roughness: 1, flatShading: theme.flat, transparent: theme.steamOp < 1, opacity: theme.steamOp, depthWrite: theme.steamOp >= 1 });
   owned.push(steamMat);
-  const steam = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, theme.flat ? 0 : 2), steamMat, Math.max(1, steamCount));
-  steam.frustumCulled = false; steam.name = 'steam'; group.add(steam);
+  // detailed themes get soft camera-facing steam; the stylised themes keep their solid puffs
+  const softSteam = !!theme.detail;
+  const steam = softSteam ? null : new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, theme.flat ? 0 : 2), steamMat, Math.max(1, steamCount));
+  if (steam) { steam.frustumCulled = false; steam.name = 'steam'; group.add(steam); }
+  const steamPuffs = softSteam ? createPuffs(Math.max(1, steamSources.length * 18), { color: theme.steam, opacity: 0.85, name: 'steam' }) : null;
+  if (steamPuffs) group.add(steamPuffs.mesh);
+  const steamBase = new THREE.Color(theme.steam), warm = new THREE.Color('#3a2a14');
   const steamM = new THREE.Matrix4(), steamS = new THREE.Vector3(), steamP = new THREE.Vector3(), steamQ = new THREE.Quaternion();
   let steamT = 0;
 
   // ---------- smoke from damaged and burning structures ----------
   const SMOKE_SRC = 24, SMOKE_P = 12;
-  const smokeMat = new THREE.MeshStandardMaterial({ color: theme.neon ? '#2a2238' : '#2c2a28', roughness: 1, transparent: true, opacity: 0.38, depthWrite: false, flatShading: !!theme.flat });
-  owned.push(smokeMat);
-  const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, theme.flat ? 1 : 2), smokeMat, SMOKE_SRC * SMOKE_P);
-  smoke.frustumCulled = false; smoke.name = 'damage-smoke'; smoke.count = 0; smoke.userData.noShadow = true; group.add(smoke);
+  const smoke = createPuffs(SMOKE_SRC * SMOKE_P, { color: theme.neon ? '#2a2238' : '#34312d', opacity: 0.42, name: 'damage-smoke' });
+  group.add(smoke.mesh);
   function poseBridge(v, e) {
     const B = v.bridge;
     v.group.position.y = B.baseY - B.drop * e;
@@ -1108,6 +1120,8 @@ export function createProps(game, theme, mat) {
     windowMat.color.copy(winDay).lerp(winNight, night);
     windowMatB.color.copy(winDay).lerp(winNightB, night);
     workMat.color.copy(workDay).lerp(workNight, night);
+    power.update(dt); { const pw = power.state.level; plantWindowMat.color.copy(winDay).lerp(windowMat.color, pw); plantWorkMat.color.copy(workDay).multiplyScalar(0.5).lerp(workMat.color, pw); }
+    padMat.color.copy(padBase).multiplyScalar(theme.detail ? 0.55 - 0.3 * night : 0.85 - 0.35 * night);
     const blink = (Math.sin(time * 3.2) > 0.2) ? 1 : 0.25;
     beaconMat.color.setRGB(1 * blink, 0.19 * blink, 0.19 * blink);
     for (const v of visuals.values()) {
@@ -1126,7 +1140,22 @@ export function createProps(game, theme, mat) {
     steamT += dt;
     const wx = mood ? mood.windVec.x : 2, wz = mood ? mood.windVec.z : 0;
     let i = 0;
-    for (const src of steamSources) {
+    if (steamPuffs) {
+      const SP = 18;
+      for (const src of steamSources) {
+        if (!src.target.alive) continue;
+        for (let k = 0; k < SP; k++, i++) {
+          const life = (steamT * 0.05 + k / SP) % 1, r = (10 + life * 34) * (0.55 + 0.45 * Math.min(1, life * 5));
+          steamPuffs.set(i, src.x + wx * life * life * 16 + Math.sin(k * 7.1) * 6 * life, src.y + 2 + life * 120, src.z + wz * life * life * 16 + Math.cos(k * 4.3) * 6 * life, r, Math.min(1, life * 8) * (1 - smoothstep(0.55, 1, life)));
+        }
+      }
+      steamPuffs.commit(i);
+      warm.setRGB(0.03, 0.02, 0.008).multiplyScalar(night);
+      steamPuffs.light(mood, 0.25, 0.88, warm);
+    } else {
+      steamMat.color.copy(steamBase).multiplyScalar(1 - night * 0.75); steamMat.emissive.copy(steamBase).multiplyScalar(1 - night * 0.85);
+    }
+    if (steam) for (const src of steamSources) {
       const alive = src.target.alive;
       for (let k = 0; k < PUFFS; k++, i++) {
         const life = ((steamT * 0.055 + k / PUFFS) % 1), r = alive ? (9 + life * 30) * Math.min(1, life * 6) * (1 - smoothstep(0.75, 1, life)) : 0.0001;
@@ -1134,23 +1163,24 @@ export function createProps(game, theme, mat) {
         steamS.set(r, r * 0.85, r); steamM.compose(steamP, steamQ, steamS); steam.setMatrixAt(i, steamM);
       }
     }
-    steam.instanceMatrix.needsUpdate = true;
+    if (steam) steam.instanceMatrix.needsUpdate = true;
     // smoke: a dark column from every damaged or destroyed structure (heavier when destroyed)
     let si = 0;
     for (const v of visuals.values()) {
       if (v.state === 'ok' || si >= SMOKE_SRC * SMOKE_P) continue;
       const t = v.target, big = v.state === 'destroyed' ? 1.5 : 1, h0 = v.bridge ? t.dims.deckY - (v.state === 'destroyed' ? 4 : 0) : t.pos.y + (t.height || 8) * (v.state === 'destroyed' ? 0.35 : 0.8);
       for (let k = 0; k < SMOKE_P; k++, si++) {
-        const life = (steamT * 0.12 + k / SMOKE_P + Math.abs(t.pos.x * 0.37 % 1)) % 1, r = (1.0 + life * 4.2) * big * Math.min(1, life * 6) * (1 - smoothstep(0.8, 1, life));
-        steamP.set(t.pos.x + wx * life * 9 + Math.sin(k * 5.3) * 1.5, h0 + life * 30 * big, t.pos.z + wz * life * 9 + Math.cos(k * 3.1) * 1.5);
-        steamS.set(r, r * 0.9, r); steamM.compose(steamP, steamQ, steamS); smoke.setMatrixAt(si, steamM);
+        const life = (steamT * 0.12 + k / SMOKE_P + Math.abs(t.pos.x * 0.37 % 1)) % 1;
+        smoke.set(si, t.pos.x + wx * life * 9 + Math.sin(k * 5.3) * 1.5 * life, h0 + life * 30 * big, t.pos.z + wz * life * 9 + Math.cos(k * 3.1) * 1.5 * life, (1.6 + life * 6) * big, Math.min(1, life * 6) * (1 - life));
       }
     }
-    smoke.count = si; smoke.instanceMatrix.needsUpdate = true;
+    smoke.commit(si);
+    smoke.light(mood, 0.25, 0.6);
   }
 
   function dispose() {
     unsub.forEach(u => u());
+    smoke.dispose(); steamPuffs?.dispose(); power.dispose();
     group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
     owned.forEach(m => m.dispose());
     group.removeFromParent();

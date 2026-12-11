@@ -183,3 +183,16 @@ test('campaign runs do not touch the endless best score', () => {
   score.award(99999, 'OBJECTIVE');
   assert.equal(score.best, best);
 });
+test('extendCombo: skill rewards stretch a live combo window, never start one', () => {
+  const game = makeTestGame();
+  const score = createScore(game);
+  assert.equal(score.extendCombo(2), false, 'no combo to extend');
+  const e = { type: 'scout', pos: new THREE.Vector3(), def: { score: 100 } };
+  game.events.emit('enemy:killed', { enemy: e, byPlayer: true, cause: 'ram', pos: e.pos });
+  score.update(3);
+  assert.ok(score.extendCombo(3));
+  score.update(3);
+  game.events.emit('enemy:killed', { enemy: e, byPlayer: true, cause: 'ram', pos: e.pos });
+  assert.equal(score.combo, 2, 'the extension kept the chain alive past the normal window');
+  assert.ok(score.comboTimer <= 1);
+});

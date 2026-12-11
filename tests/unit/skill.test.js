@@ -99,13 +99,29 @@ test('gorge run: 850 m down the gorge without throttling back', () => {
   assert.ok(s.bonuses().some(b => b.kind === 'gorgerun'), JSON.stringify(s.bonuses().map(b => b.kind)));
 });
 
+test('gorge run: scraping a wall (damage) restarts the run', () => {
+  const s = setup();
+  // follow the gorge centreline at 40 m/s, 20 m above its floor
+  let i = 0, u = 0;
+  const pt = d => { while (i < GORGE.length - 2 && GORGE[i + 1][2] < d) i++; const a = GORGE[i], b = GORGE[i + 1]; u = (d - a[2]) / (b[2] - a[2]); return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; };
+  let d = 10;
+  const [x0, z0] = pt(d); s.p.pos.set(x0, gorgeFloorAt(d) + 20, z0);
+  run(s.game, 25, [dt => {
+    s.p.prevPos.copy(s.p.pos); d += 40 * dt;
+    const [x, z] = pt(d); s.p.vel.set((x - s.p.pos.x) / dt, 0, (z - s.p.pos.z) / dt); s.p.pos.set(x, gorgeFloorAt(d) + 20, z); s.f.speed = 40;
+    s.skill.update(dt);
+    if (Math.floor(s.game.time.now / 8) !== Math.floor((s.game.time.now - dt) / 8)) s.game.events.emit('player:damaged', { amount: 3, cause: 'terrain' });
+  }]);
+  assert.ok(!s.bonuses().some(b => b.kind === 'gorgerun'));
+});
+
 test('ram bonuses: dive, head-on, boost, high-g extend the combo; a chain of 3 pays a chain bonus', () => {
   const s = setup();
   const enemy = { vel: new THREE.Vector3(0, 0, 20), pos: new THREE.Vector3() };
   s.p.pos.set(0, 50, 0);
   // dive at 50 m/s, 45 deg down, head-on into an enemy flying at us, boosted, after a 4 g pull
   s.p.vel.set(0, -35.4, -35.4);
-  s.f.gLoad = 4.2; fly(s, 0.6, () => s.p.vel.set(0, -35.4, -35.4));
+  s.f.gLoad = 4.6; fly(s, 1.1, () => s.p.vel.set(0, -35.4, -35.4));
   s.f.gLoad = 1;
   s.game.events.emit('ram', { enemy, pos: new THREE.Vector3(0, 50, 0), speed: 50, damage: 100, killed: true, boosted: true });
   const kinds = s.bonuses().map(b => b.kind);
@@ -140,4 +156,84 @@ test('nothing while not flying or paused; never touches the score directly', () 
   s.p.state = 'flying'; s.game.state = 'paused'; fly(s, 3);
   assert.equal(s.bonuses().length, 0);
   assert.equal(s.game.eventLog.filter(e => e.name.startsWith('score')).length, 0);
+});
+
+// ---------------------------------------------------------------- anti-farming (judge round 1)
+function shuttle(s, n, gap = 7.5) {
+  // fly back and forth under the bridge n times, gap seconds apart
+  const B = LAYOUT.bridge, ax = B.axis[0], az = B.axis[1];
+  const across = new THREE.Vector3(-az, 0, ax);
+  for (let i = 0; i < n; i++) {
+    const dir = i % 2 ? -1 : 1;
+    s.p.pos.set(B.x, B.deckY - 3, B.z).addScaledVector(across, -20 * dir); s.p.vel.copy(across).multiplyScalar(30 * dir);
+    fly(s, 1.5);
+    s.p.vel.set(0, 0, 0); s.p.pos.set(B.x, 40, B.z).addScaledVector(across, 60); fly(s, gap - 1.5);
+  }
+}
+
+test('repeats of the same trick decay (60 % each, floor 10 %), boost refill too; a 60 s shuttle is not a jackpot', () => {
+  const s = setup();
+  shuttle(s, 8);
+  const ub = s.bonuses().filter(b => b.kind === 'underbridge');
+  assert.equal(ub.length, 8);
+  for (let i = 1; i < ub.length; i++) assert.ok(ub[i].points <= ub[i - 1].points, 'never more than the last');
+  assert.equal(ub[1].points, Math.round(SKILL.underbridgePoints * 0.6));
+  assert.equal(ub.at(-1).points, Math.round(SKILL.underbridgePoints * Math.max(0.1, 0.6 ** 7)));
+  assert.ok(ub.at(-1).reward.boost < ub[0].reward.boost * 0.2);
+  const total = s.bonuses().reduce((a, b) => a + b.points, 0);
+  assert.ok(total < 1000, `60 s of shuttling pays ${total}`);
+  assert.equal(s.bonuses().filter(b => b.kind === 'chain').length, 0, 'the same trick never builds a chain');
+});
+
+test('chain: only rams or different tricks extend it, 5 s window, payout capped', () => {
+  const s = setup();
+  const enemy = { vel: new THREE.Vector3(), pos: new THREE.Vector3() };
+  s.p.vel.set(0, 0, -30);
+  for (let i = 0; i < 12; i++) {
+    s.game.events.emit('ram', { enemy, pos: new THREE.Vector3(i * 400, 0, 0), speed: 40, damage: 100, killed: true, boosted: true });
+    fly(s, 1);
+  }
+  const chains = s.bonuses().filter(b => b.kind === 'chain');
+  assert.ok(chains.length >= 8);
+  assert.ok(Math.max(...chains.map(c => c.points)) <= SKILL.chainPoints * SKILL.chainMaxMult, 'capped');
+  const t = setup(); t.p.vel.set(0, 0, -30);
+  t.game.events.emit('ram', { enemy, pos: new THREE.Vector3(), speed: 40, damage: 100, killed: true, boosted: true });
+  fly(t, SKILL.chainWindow + 0.5);
+  t.game.events.emit('ram', { enemy, pos: new THREE.Vector3(900, 0, 0), speed: 40, damage: 100, killed: true, boosted: true });
+  assert.equal(t.bonuses().filter(b => b.kind === 'chain').length, 0, 'the window ran out');
+});
+
+test('no low pass or thread the gap during the 5 s after takeoff', () => {
+  const s = setup();
+  s.game.events.emit('player:takeoff', { pad: {} });
+  s.p.pos.set(-300, 30, 300); s.p.vel.set(35, 0, 0); s.f.aglHint = 2;
+  fly(s, 4.5);
+  assert.equal(s.bonuses().length, 0);
+  fly(s, 3);
+  assert.deepEqual(s.bonuses().map(b => b.kind), ['lowpass']);
+});
+
+test('high g pays only for real effort: 6 g in acro, 4.5 g for a second in angle', () => {
+  const ramAfter = (mode, g, secs) => {
+    const s = setup(); s.f.mode = mode; s.p.vel.set(0, 0, -30);
+    s.f.gLoad = g; fly(s, secs); s.f.gLoad = 1;
+    s.game.events.emit('ram', { enemy: { vel: new THREE.Vector3(), pos: new THREE.Vector3() }, pos: new THREE.Vector3(), speed: 30, damage: 100, killed: true, boosted: false });
+    return s.bonuses().some(b => b.kind === 'highg');
+  };
+  assert.equal(ramAfter('angle', 4.3, 2), false);
+  assert.equal(ramAfter('angle', 4.6, 0.8), false);
+  assert.equal(ramAfter('angle', 4.6, 1.1), true);
+  assert.equal(ramAfter('acro', 5, 1), false);
+  assert.equal(ramAfter('acro', 6.2, 0.6), true);
+});
+
+test('acro pays 1.5x; a butter landing the mission asked for is a homecoming; touching ends a gorge run', () => {
+  const a = setup(); a.f.mode = 'acro';
+  a.p.pos.set(-300, 30, 300); a.p.vel.set(35, 0, 0); a.f.aglHint = 3; fly(a, 2.2);
+  assert.equal(a.bonuses()[0].points, Math.round(SKILL.lowpassPoints * SKILL.acroMult));
+  const h = setup();
+  h.game.mission = { markers: [{ kind: 'land', pos: new THREE.Vector3() }] };
+  h.game.events.emit('player:landed', { pad: {}, butter: true, pos: new THREE.Vector3() });
+  assert.equal(h.bonuses()[0].points, SKILL.butterPoints * SKILL.homecomingMult);
+  assert.equal(h.bonuses()[0].label, 'HOMECOMING');
 });

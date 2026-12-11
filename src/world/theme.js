@@ -21,21 +21,21 @@ const MOODS_NATURAL = [
 ];
 const MOODS_GRITTY = [
   { id: 'overcast', name: 'Overcast', sky: ['#878c92', '#a2a5a6', '#b6b8b4', '#9a9c98'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
-    fog: ['#abada8', 90, 1050], hemi: ['#cdd1d5', '#7a776c', 1.3], dir: ['#dcdcd4', 1.0], exposure: 1.5, night: 0, stars: 0, cloud: null, bloom: 0, wind: 7 },
+    fog: ['#abada8', 160, 1800], hemi: ['#cdd1d5', '#7a776c', 1.3], dir: ['#dcdcd4', 1.0], exposure: 1.5, night: 0, stars: 0, cloud: null, bloom: 0, wind: 7 },
   { id: 'haze', name: 'Haze', sky: ['#9a9a90', '#b3b0a2', '#c8c2ae', '#a8a494'], sun: '#fff2d0', sunDir: [0.6, 0.25, -0.7], sunDisc: 0.6,
-    fog: ['#bdb8a6', 120, 1400], hemi: ['#d4d0c4', '#7c7868', 1.25], dir: ['#eadfc2', 1.5], exposure: 1.4, night: 0, stars: 0, cloud: null, bloom: 0, wind: 4 },
+    fog: ['#bdb8a6', 150, 1550], hemi: ['#d4d0c4', '#7c7868', 1.25], dir: ['#eadfc2', 1.5], exposure: 1.4, night: 0, stars: 0, cloud: null, bloom: 0, wind: 4 },
   { id: 'storm', name: 'Storm light', sky: ['#4c5258', '#666c70', '#8a8c88', '#6c6e6a'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
-    fog: ['#7c7f7c', 60, 800], hemi: ['#a8aeb4', '#58564e', 1.2], dir: ['#bcc0c4', 0.7], exposure: 1.4, night: 0.4, stars: 0, cloud: null, bloom: 0, wind: 12 },
+    fog: ['#7c7f7c', 80, 1050], hemi: ['#a8aeb4', '#58564e', 1.2], dir: ['#bcc0c4', 0.7], exposure: 1.4, night: 0.4, stars: 0, cloud: null, bloom: 0, wind: 12 },
   { id: 'dusk', name: 'Grey dusk', sky: ['#22262c', '#3c4046', '#7a6a5a', '#3a3632'], sun: '#ffc890', sunDir: [-0.66, 0.03, 0.75], sunDisc: 0.7,
-    fog: ['#4c4844', 100, 1100], hemi: ['#787c84', '#34322e', 1.15], dir: ['#cc9e72', 1.1], exposure: 1.4, night: 1, stars: 0.2, cloud: null, bloom: 0.2, wind: 5 },
+    fog: ['#4c4844', 130, 1400], hemi: ['#787c84', '#34322e', 1.15], dir: ['#cc9e72', 1.1], exposure: 1.4, night: 1, stars: 0.2, cloud: null, bloom: 0.2, wind: 5 },
   { id: 'dawn', name: 'Misty dawn', sky: ['#7f8894', '#a9a8a4', '#d9c3a2', '#a89c8a'], sun: '#ffe2b0', sunDir: [0.62, 0.12, -0.77], sunDisc: 0.8,
-    fog: ['#c3b8a4', 40, 900], hemi: ['#cfd0d0', '#7a7466', 1.2], dir: ['#f2d6a6', 1.5], exposure: 1.4, night: 0.25, stars: 0, cloud: null, bloom: 0.15, wind: 2 },
+    fog: ['#c3b8a4', 70, 1250], hemi: ['#cfd0d0', '#7a7466', 1.2], dir: ['#f2d6a6', 1.5], exposure: 1.4, night: 0.25, stars: 0, cloud: null, bloom: 0.15, wind: 2 },
   { id: 'rain', name: 'Steady rain', sky: ['#5d646b', '#777d82', '#92958f', '#74766f'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
-    fog: ['#868a86', 50, 760], hemi: ['#aab0b6', '#55534c', 1.2], dir: ['#bcc0c2', 0.6], exposure: 1.4, night: 0.3, stars: 0, cloud: null, bloom: 0, wind: 8 },
+    fog: ['#868a86', 70, 980], hemi: ['#aab0b6', '#55534c', 1.2], dir: ['#bcc0c2', 0.6], exposure: 1.4, night: 0.3, stars: 0, cloud: null, bloom: 0, wind: 8 },
   { id: 'night', name: 'Overcast night', sky: ['#07090d', '#10141a', '#232830', '#12151a'], sun: '#b8c8e0', sunDir: [0.3, 0.6, 0.55], sunDisc: 0.25,
-    fog: ['#1b212b', 80, 1000], hemi: ['#6c7a9c', '#242832', 1.5], dir: ['#9fb4dc', 1.05], exposure: 1.7, night: 1, stars: 0.1, cloud: null, bloom: 0.35, wind: 4 },
+    fog: ['#1b212b', 110, 1250], hemi: ['#6c7a9c', '#242832', 1.5], dir: ['#9fb4dc', 1.05], exposure: 1.7, night: 1, stars: 0.1, cloud: null, bloom: 0.35, wind: 4 },
   { id: 'clear', name: 'Cold clear day', sky: ['#6f8296', '#a3b0b8', '#cdd0c8', '#a8aaa2'], sun: '#fff6e0', sunDir: [-0.45, 0.6, 0.3], sunDisc: 1,
-    fog: ['#bfc4c0', 200, 1900], hemi: ['#d6dadc', '#7c7a6c', 1.2], dir: ['#fff0d2', 2.0], exposure: 1.3, night: 0, stars: 0, cloud: null, bloom: 0.05, wind: 3 },
+    fog: ['#bfc4c0', 280, 2700], hemi: ['#d6dadc', '#7c7a6c', 1.2], dir: ['#fff0d2', 2.0], exposure: 1.3, night: 0, stars: 0, cloud: null, bloom: 0.05, wind: 3 },
 ];
 
 // Mission conditions: theme-independent weather. world.setConditions(id) picks the closest mood of
