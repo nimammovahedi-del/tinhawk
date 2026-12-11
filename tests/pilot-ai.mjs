@@ -22,12 +22,35 @@ export function createAutopilot(game) {
   const P = Object.assign({ react: 0.25, skill: 1, pick: 'urgent', boost: true, markers: true, attack: true, camp: null, campR: 0, aimNoise: 0, pitAt: 0.22, cruise: 1, crashEvery: 0, sit: 0, takeoff: true, prio: null, rngSeed: 1 }, game.__policy || {});
   let rs = P.rngSeed * 7919 + 13; const rnd = () => { rs = (rs * 1103515245 + 12345) & 0x7fffffff; return rs / 0x7fffffff; };
   const ap = { enabled: false, target: null, skill: P.skill, mode: 'idle', pad: null, goal: null, P };
-  let climbT = 0, landSeen = 0, closingNow = 99, reactT = 0, armWait = 0, pitWait = 0, flightT = 0, nextCrash = P.crashEvery || Infinity, crashing = 0, sat = false, noiseT = 0;
+  let diveT = 0, diving = false, settingUp = false, climbT = 0, landSeen = 0, closingNow = 99, reactT = 0, armWait = 0, pitWait = 0, flightT = 0, nextCrash = P.crashEvery || Infinity, crashing = 0, sat = false, noiseT = 0;
   const noise = new THREE.Vector3(), _q2 = new THREE.Vector3();
 
+  // ---- perception: what a person can see. Sight range from the weather (world.weather.vis, rain) and night
+  // (lit drones still read at 70 %); under heavy jamming the feed only shows contacts close in; a new contact
+  // takes a moment to register (re-acquire delay); anything the HUD marks (mission markers) is always known.
+  const seenAt = new WeakMap();
+  function sightRange() {
+    const wx = game.world?.weather || {}, id = wx.id || game.mission?.def?.conditions || 'day';
+    let r = 1100 * (wx.vis ?? 1) * (1 - 0.3 * (wx.rain || 0));
+    if (id === 'night' || id === 'stormnight') r *= 0.7; else if (id === 'dusk') r *= 0.85;
+    return r;
+  }
+  // The HUD radar shows every contact (pinned at its rim beyond 800 m) and is not cut by jamming, so a contact
+  // out of sight is still known; it only takes longer to pick out (find it on the radar, turn, spot it).
+  // Under heavy jamming the video breaks up: only close contacts can be worked.
+  function visible(e, dp, range, jammed) {
+    if (P.perception === false) return true;
+    let marked = false; const ms = game.mission?.markers;
+    if (ms) for (let i = 0; i < ms.length; i++) if (ms[i] && ms[i].follow === e) { marked = true; break; }
+    if (!marked && jammed && dp >= 250) { seenAt.delete(e); return false; }
+    const now = game.time.now;
+    if (!seenAt.has(e)) seenAt.set(e, now);
+    return now - seenAt.get(e) >= (marked ? 0 : (dp < range ? 0.6 : 1.8) + P.react);
+  }
   function pick() {
     const list = game.enemies?.list, p = game.player; let best = null, bestS = Infinity;
     if (!list || !P.attack) return null;
+    const range = sightRange(), jammed = (game.systems?.signal?.jammed || 0) > 0.5;
     const podsAlive = list.some(e => (e.type === 'carrierPod' || e.type === 'pod') && e.alive);
     for (const e of list) {
       if (!e.alive || e.invulnerable) continue;
@@ -35,7 +58,8 @@ export function createAutopilot(game) {
       if (e.def?.immuneWhilePods && e.podsAlive > 0) continue;
       if (P.camp && Math.hypot(e.pos.x - P.camp.x, e.pos.z - P.camp.z) > P.campR) continue;
       const dp = e.pos.distanceTo(p.pos), dt = e.target && e.target.alive ? e.pos.distanceTo(e.target.pos) : 900;
-      const armour = e.def?.armorSpeed ? (p.flight.boostCharge > 0.5 && P.boost ? 0 : 400) : 0;
+      if (!visible(e, dp, range, jammed)) continue;
+      const armour = e.def?.armorSpeed && !P.diveSetup ? (p.flight.boostCharge > 0.5 && P.boost ? 0 : 400) : 0;   // a smart pilot sets up a dive instead
       let s;
       if (P.pick === 'nearest') s = dp;
       else if (P.pick === 'priority') s = dp + dt * 0.8 + armour - (P.prio?.[e.type] || 0) * 250 + (ap.target === e ? -150 : 0);
@@ -119,7 +143,7 @@ export function createAutopilot(game) {
     if (crashing > 0) { crashing -= dt; c.lookPitch = -2.5 * dt; c.forward = 1; c.vertical = -1; c.boost = true; return c; }
     const lowBattery = p.battery < P.pitAt || p.hull < 30 || (P.sit && flightT > P.sit);
     if (P.sit && flightT > P.sit && w.pads?.length) { ap.pad = w.pads[0]; ap.mode = 'land'; return land(c, dt); }
-    closingNow = 99;
+    closingNow = 99; diving = false; settingUp = false;
     let landing = false, aimDist = 999, attacking = false, cruise = 1, gate = false;
 
     if (lowBattery && w.pads?.length) {
@@ -168,9 +192,35 @@ export function createAutopilot(game) {
       }
       // ACE tactics: armour: get 40 m above its path first, then dive in on boost; stuck on its tail at
       // a crawl (bumping, no kill) a person pulls up and away and comes round for another dive
-      if (P.smart && e.def?.armorSpeed && dist < 30 && closing < 10 && climbT <= 0) climbT = 4;
-      if (climbT > 0) { climbT -= dt; _lead.copy(e.pos).addScaledVector(e.vel, 4); _lead.y += 60; attacking = false; }
-      else if (P.smart && e.def?.armorSpeed && dist > 110 && pos.y < e.pos.y + 30) { _lead.y += 45; }
+      // Armour (smart pilots): set up behind and above it, then commit to a boosted dive along its track so
+      // the hit lands on the thin rear/top at full speed; after a pass (or a bounce) pull up and set up again.
+      if (P.diveSetup && e.def?.armorSpeed) {
+        const evl = Math.hypot(e.vel.x, e.vel.z) || 1, ex = e.vel.x / evl, ez = e.vel.z / evl;
+        const behind = -((pos.x - e.pos.x) * ex + (pos.z - e.pos.z) * ez), above = pos.y - e.pos.y;
+        if (diveT > 0) diveT -= dt;
+        if (climbT > 0) { climbT -= dt; _lead.set(e.pos.x - ex * 110, e.pos.y + 55, e.pos.z - ez * 110); attacking = false; }
+        else if (diveT > 0 || (above > 20 && behind > 15 && dist < 160)) {
+          if (diveT <= 0) diveT = 5;
+          diving = true;
+          _lead.copy(e.pos).addScaledVector(e.vel, 0.4);   // from behind along its track: aim at it, steep
+          if (dist < 12 || diveT <= 0.05) { diveT = 0; climbT = 3; }
+        } else { _lead.set(e.pos.x - ex * 110, e.pos.y + 55, e.pos.z - ez * 110); attacking = false; settingUp = true; aimDist = _lead.distanceTo(pos); }
+      } else if (P.smart && e.def?.armorSpeed) {
+        // simple armour tactic: stuck on its tail at a crawl, pull up and come round; far out, get above its line
+        if (dist < 30 && closing < 10 && climbT <= 0) climbT = 4;
+        if (climbT > 0) { climbT -= dt; _lead.copy(e.pos).addScaledVector(e.vel, 4); _lead.y += 60; attacking = false; }
+        else if (dist > 110 && pos.y < e.pos.y + 30) _lead.y += 45;
+      }
+      // caution (a person's): a target low among buildings is not followed below the rooftops plus a margin;
+      // hold above the roofs and come down on it once it is out over open ground
+      if (P.caution && !e.isBoss) {
+        let roof = -Infinity;
+        for (const t of w.targets || []) {
+          if (!t.alive || !t.height || Math.abs(t.pos.x - e.pos.x) > 45 || Math.abs(t.pos.z - e.pos.z) > 45) continue;
+          roof = Math.max(roof, t.pos.y + t.height);
+        }
+        if (roof > -Infinity && _lead.y < roof + 10) { _lead.y = roof + 12; if (pos.y < roof + 14) attacking = false; }
+      }
     } else if (ap.mode === 'marker') {
       const m = ap.goal;
       _lead.copy(m.pos);
@@ -209,7 +259,9 @@ export function createAutopilot(game) {
 
     // ---- look ahead for terrain (and the river banks): climb early enough
     const sp = Math.max(f.speed, 10);
-    const margin = (attacking && aimDist < 80) || (gate && aimDist < 120) ? 4 : 12;
+    // the margin grows with the sink rate: prompt dives cover 20 m in under a second
+    // (only in a steep dive: a gentle descent onto a low target must not set off a pull-up)
+    const margin = ((attacking && aimDist < 80) || (gate && aimDist < 120) ? 4 : 12) + Math.max(0, -f.vel.y - 10) * 0.9;
     for (const t of LOOK_T) {
       const fx = pos.x + (f.vel.x * 0.6 + f.forward.x * sp * 0.4) * t, fz = pos.z + (f.vel.z * 0.6 + f.forward.z * sp * 0.4) * t;
       const need = surf(fx, fz) + margin + sp * 0.08;
@@ -265,7 +317,8 @@ export function createAutopilot(game) {
     // close to a target or gate well above or below: climb / descend to its height as well as aiming
     if ((attacking || gate) && hd < 260 && Math.abs(dy) > 3 && Math.abs(dy) > hd * 0.1) {
       c.vertical = clamp(dy * 0.15, -1, 1);
-      if (dy < 0 && wantPitchMin > -0.2) c.vertical = Math.max(c.vertical, 0);   // never descend into terrain
+      if (dy < 0 && (wantPitchMin > -0.2 || agl < 15)) c.vertical = Math.max(c.vertical, 0);   // never descend into terrain
+      if (diving && dy < 0 && agl > 15) c.vertical = -1;   // angle mode: the descend command carries the dive down onto it
     }
     // boost when lined up on a target (not in the last few metres unless it is armoured)
     const armour = ap.target?.def?.armorSpeed;
@@ -274,6 +327,8 @@ export function createAutopilot(game) {
     // long legs between markers: boost when lined up and there is time to slow down before the next one
     if (ap.mode === 'marker' && aimDist > 220 && err < 0.45 && (f.boostCharge > 0.45 || f.boosting)) c.boost = true;
     if (P.smart && attacking && armd && aimDist < 160 && err < 0.6) { c.forward = 1; c.boost = true; }
+    if (diving) { c.forward = 1; c.boost = f.boostCharge > 0.05 || f.boosting; }
+    if (settingUp) c.boost = aimDist > 300 && f.boostCharge > 0.8;      // save the boost for the dive
     if (P.brute && attacking) { c.forward = 1; c.boost = aimDist < 250; }
     if (P.boost === false) c.boost = false;
     if (P.boost === 'armour') c.boost = c.boost && !!armour;

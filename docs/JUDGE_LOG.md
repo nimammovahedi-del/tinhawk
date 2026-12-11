@@ -63,3 +63,16 @@ One row per review. Scores are out of 10. Fix rounds list what was changed in re
 | Visuals | 6 | 6 | 6 |
 
 The fixes made after each final judge reported were not re-judged.
+
+## Known-issues pass (after the final panel)
+
+Builders worked the known weak spots; testers (not judges) then checked each builder's claims in the running game; two fresh blind judges re-scored the two lowest lenses.
+
+| Step | Who | Result |
+|---|---|---|
+| Menus and HUD round (key rebinding, assist button on a failed debrief, ram popups, pit-stop bar, briefing layout) | Tester, real key events | 5 of 7 areas pass. Defects: Esc or P during a rebind from the pause menu resumed the game; Space could be moved onto boost; duplicate "Shift / Shift" label. Lead fixed all three and re-tested |
+| Enemies round (hunter punish window, teaching hunter, scout tiring, kamikaze stagger, swarm roof floor, beacons) | Tester, real game | Scout tiring, hunter telegraph, miss and slow fly-out, kamikaze timing confirmed (hunter killed by ram in 3 of 4 duels). Defect: a swarm attacking a low house hovered over it for 50 s and never hit it (the roof floor also applied to its own target). Lead fixed: 5 of 5 now hit the house. Beacon colours hard to tell apart at 400 m by day for three pairs (open) |
+| Audio round (cue set redesigned by rhythm, low end, storm margins) | Tester, own offline renders | Low end -6.6 dB (was -1.9), peak 0.87, storm margins 5.6 to 11 dB, audition page and live runs clean. Cue-pair claim holds on a 1.6 s window, fails for 3 pairs on 2.6 s; under-attack alarm and klaxon most alike (open) |
+| World round, two passes (conifers, hill dressing, ground cover drifts, river dressing) | Lead looked at before and after frames, sent the first pass back | Second pass clearly better on hills and conifers; near bushes still smooth |
+| Missions round, two passes (M7, M6 regression, ratings, teaching, perception model, endless) | Builder's 6-seed matrix | M7 average 2 to 5 of 6 and strong 5 of 6; M6 strong 5 of 6; M8 average 1 of 6 (open); endless 16 to 20 min, skill barely matters (open) |
+| Visuals re-judge | Art director / environment artist (fresh blind judge) | 6.5 (was 6). PASS WITH FIXES. Density 7, built 7, lighting 7, cohesion 7, nature 6, effects 6, technical 6. Top defects: far broadleaf trees as dark diamonds, crop-row moire, kill debris filling the lens. Lead fixed these three after the score (rounded far crowns, rows fade when thinner than a pixel, debris and the rammed hull stay clear of the lens); not re-judged |

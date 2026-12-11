@@ -78,7 +78,7 @@ const player = {
   alive: !['selecting', 'dead'].includes(STATE),
   hull: STATE === 'landed' ? 55 : 78, maxHull: 100, battery: WARN ? 0.08 : STATE === 'landed' ? 0.35 : STATE === 'ready' || STATE === 'armed' ? 1 : 0.62,
   signal: WARN ? 0 : JAM ? 0.35 : ground ? 0.98 : 0.7, boost: 0.55, boosting: false, speed: ground ? 0 : 34, selectTimer: 5.3, selectTimeout: 7,
-  airframes: AIRFRAMES, onPad: ground ? startPad : null, lastPad: 0,
+  airframes: AIRFRAMES, onPad: ground ? startPad : null, lastPad: 0, pitProgress: q.get('pit') ? Number(q.get('pit')) : undefined, pitEta: q.get('pit') ? (1 - Number(q.get('pit'))) * 20 : 0,   // ?pit=0.4 or 1
 };
 const sites = CAMPAIGN
   ? { village: { integrity: 0.92, underAttack: false }, plant: { integrity: 1 }, relay: { integrity: 1 }, bridge: { integrity: 0.64, underAttack: true }, convoy: { integrity: 0.81, underAttack: false } }

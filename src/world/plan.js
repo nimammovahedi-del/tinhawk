@@ -875,7 +875,7 @@ export function createPlan(targets, pads) {
   // ---------- vegetation and field furniture ----------
   // trees: [x, y, z, scale, rot, tint 0..1]; hedges: [x, y, z, rotY, length, height]; fences: [x, y, z, rotY, length]
   // rocks / outcrops / scree: [x, y, z, scale, rot, tint, tilt]; reeds: [x, y, z, scale, rot, tint]; bales: [x, y, z, rotY]
-  const veg = { conifers: [], broadleaf: [], willows: [], bushes: [], hedges: [], fences: [], rocks: [], outcrops: [], reeds: [], bales: [], driftwood: [] };
+  const veg = { conifers: [], broadleaf: [], willows: [], bushes: [], hedges: [], fences: [], rocks: [], outcrops: [], reeds: [], bales: [], driftwood: [], walls: [] };
   veg.fences.push(...padFences);
   if (farmYard) {   // post-and-rail fence round Hollin Farm, with a gap where the track leaves
     const L = frame(farmYard.x, farmYard.z, farmYard.rotY), { hw, hd, rotY } = farmYard;
@@ -1059,6 +1059,85 @@ export function createPlan(targets, pads) {
           const m = 3 + Math.floor(hr() * 6);
           for (let k = 0; k < m; k++) { const bx = x + (hr() - 0.5) * 9, bz = z + (hr() - 0.5) * 9; if (blocked(bx, bz, 0.8)) continue; veg.bushes.push([bx, heightAt(bx, bz) - 0.1, bz, 0.35 + hr() * 0.45, hr() * 6.28, 0.05 + hr() * 0.25]); }
         } else tree(x, z, 1, 0.55 + hr() * 0.4);   // a lone, smaller exposed tree
+      }
+    }
+    // ---- relay compound: a post-and-wire perimeter (kept off PAD C's corridor), cabinets on the apron ----
+    {
+      const n = 26;
+      for (let k = 0; k < n; k++) {
+        const a0 = k / n * 6.2832, a1 = (k + 1) / n * 6.2832, x0 = R.x + Math.cos(a0) * 22, z0 = R.z + Math.sin(a0) * 19, x1 = R.x + Math.cos(a1) * 22, z1 = R.z + Math.sin(a1) * 19;
+        const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; if (k === 3 || railDist(mx, mz) < 4 || roadDist(mx, mz) < 1.5 || blocked(mx, mz, 0.5)) continue;
+        veg.fences.push([mx, heightAt(mx, mz), mz, Math.atan2(-(z1 - z0), x1 - x0), Math.hypot(x1 - x0, z1 - z0)]);
+      }
+      for (const [dx, dz, ry] of [[13, 10, 0.6], [-14, 6, 2.0], [6, -15, -0.4]]) { const x = R.x + dx, z = R.z + dz; if (railDist(x, z) > 3 && !blocked(x, z, 1.5)) put('generator', x, z, ry, {}); }
+    }
+    // ---- the river trench between the weir and the road bridge: fishing huts with moored boats,
+    //      weir warning signs, marker posts on the bank tops and two fallen trees at the waterline ----
+    {
+      const fr = mulberry32(31337);
+      const bank = (st, side, o) => { const [cx, cz, dx, dz] = lineAt(RIVER, st), hw = riverHalfAt(st), nx = -dz * side, nz = dx * side; return { x: cx + nx * (hw + o), z: cz + nz * (hw + o), dx, dz, nx, nz }; };
+      for (const [st, side] of [[1160, 1], [1290, -1], [1220, -1]]) {
+        let p = null; for (let o = 6; o < 30; o += 1.5) { const q = bank(st, side, o); if (aboveWater(q.x, q.z) > 2.2) { p = q; break; } }
+        if (p && !blocked(p.x, p.z, 3) && roadDist(p.x, p.z) > 4) put('shed', p.x + p.nx * 2.5, p.z + p.nz * 2.5, Math.atan2(p.nx, p.nz), { w: 3.4, d: 2.8, h: 2.3 });
+        const w = bank(st + 6, side, -2.2); put('boat', w.x, w.z, Math.atan2(-w.dz, w.dx), { len: 4.6, float: true, y: WATER_LEVEL });
+      }
+      for (const side of [-1, 1]) { for (let o = 6; o < 30; o += 1.5) { const q = bank(1105, side, o); if (aboveWater(q.x, q.z) > 1.8) { put('sign', q.x, q.z, Math.atan2(-q.nx, -q.nz), {}); break; } } }
+      for (let st = 1090; st < 1380; st += 45) { const side = (st / 45) % 2 < 1 ? 1 : -1; for (let o = 3; o < 25; o += 1.5) { const q = bank(st, side, o); if (aboveWater(q.x, q.z) > 2.5) { if (!blocked(q.x, q.z, 1) && bridgeDist(q.x, q.z) > 12) { put('post', q.x, q.z, 0, { h: 1.6 }); beacons.push({ x: q.x, z: q.z, y: heightAt(q.x, q.z) + 1.7, kind: 'marker', amber: true }); } break; } } }
+      for (const [st, side] of [[1185, -1], [1345, 1]]) { const q = bank(st, side, 0.5); veg.driftwood.push([q.x, heightAt(q.x, q.z), q.z, 9 + fr() * 3, Math.atan2(q.nx, q.nz) + 0.5, 0.4]); }
+    }
+    // ---- feature hills (the domes seen from the farm fields, across the river and by the turbines):
+    //      field walls crossing them, grey outcrops breaking the crest and the mid-slope, copses on the
+    //      slope itself and a track climbing to the top ----
+    {
+      const fh = mulberry32(2718);
+      const free = (x, z, r) => !blocked(x, z, r) && roadDist(x, z) > 3 && railDist(x, z) > 8 && aboveWater(x, z) > 1.5 && apronDist(x, z) > 8;
+      for (const [hx, hz, Rr] of [[-640, 220, 170], [-20, 200, 150], [-360, -580, 190], [-560, 60, 150], [-760, 360, 160]]) {
+        let cx = hx, cz = hz, ch = heightAt(hx, hz);
+        for (let x = hx - 80; x <= hx + 80; x += 8) for (let z = hz - 80; z <= hz + 80; z += 8) { const h = heightAt(x, z); if (h > ch) { ch = h; cx = x; cz = z; } }
+        const a0 = fh() * 6.28;
+        for (const [ang, off] of [[a0, -Rr * 0.25], [a0 + 1.35, Rr * 0.18]]) {         // two walls crossing the hill
+          const ux = Math.cos(ang), uz = Math.sin(ang), px = -uz, pz = ux;
+          for (let t = -Rr; t < Rr; t += 3) {
+            const wob = Math.sin(t * 0.02 + ang) * 6, x0 = cx + ux * t + px * (off + wob), z0 = cz + uz * t + pz * (off + wob), x1 = x0 + ux * 3, z1 = z0 + uz * 3, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+            if (!free(mx, mz, 0.8) || fh() < 0.03) continue;
+            veg.walls.push([mx, heightAt(mx, mz), mz, Math.atan2(-(z1 - z0), x1 - x0), 3.5]);
+          }
+        }
+        // outcrop clusters: one on the crest, two on the mid-slope
+        for (let c = 0; c < 3; c++) {
+          const a = fh() * 6.28, rr = c ? Rr * (0.35 + fh() * 0.25) : 6, ox = cx + Math.cos(a) * rr, oz = cz + Math.sin(a) * rr, m = 3 + Math.floor(fh() * 3);
+          for (let k = 0; k < m; k++) { const x = ox + (fh() - 0.5) * 12, z = oz + (fh() - 0.5) * 12; if (!free(x, z, 3)) continue; veg.outcrops.push([x, heightAt(x, z), z, (k ? 2.2 : 3.6) + fh() * 2.4, fh() * 6.28, 0.3 + fh() * 0.5, 0.05 + fh() * 0.2, 1]); }   // [7] = 1: a standing tor
+          for (let k = 0; k < 6; k++) { const x = ox + (fh() - 0.5) * 18, z = oz + (fh() - 0.5) * 18; if (free(x, z, 1)) veg.rocks.push([x, heightAt(x, z), z, 0.4 + fh() * 0.9, fh() * 6.28, fh(), 0]); }
+        }
+        // two copses on the slope, a little downhill of the crest
+        for (let c = 0; c < 3; c++) {
+          const a = fh() * 6.28, rr = Rr * (0.4 + fh() * 0.25), ox = cx + Math.cos(a) * rr, oz = cz + Math.sin(a) * rr, m = 9 + Math.floor(fh() * 6);
+          for (let k = 0; k < m; k++) { const x = ox + (fh() - 0.5) * 26, z = oz + (fh() - 0.5) * 26; if (!free(x, z, 3)) continue; (fh() < 0.7 ? veg.broadleaf : veg.conifers).push([x, heightAt(x, z), z, 0.75 + fh() * 0.5, fh() * 6.28, fh()]); }
+          for (let k = 0; k < 6; k++) { const x = ox + (fh() - 0.5) * 32, z = oz + (fh() - 0.5) * 32; if (free(x, z, 1.5)) veg.bushes.push([x, heightAt(x, z), z, 0.8 + fh() * 0.6, fh() * 6.28, fh()]); }
+        }
+        // a track climbing from the foot to the crest
+        { const a = fh() * 6.28, fx = cx + Math.cos(a) * Rr, fz = cz + Math.sin(a) * Rr, mx = cx + Math.cos(a + 0.5) * Rr * 0.5, mz = cz + Math.sin(a + 0.5) * Rr * 0.5;
+          addRoad('track', 2.6, [[fx, fz], [mx, mz], [cx + 4, cz + 4]], 6, 'hilltrack'); }
+      }
+    }
+    // ---- dry-stone walls running up and across the open hills (old field boundaries), with gaps ----
+    {
+      const wr = mulberry32(777);
+      for (let run = 0, tries = 0; run < 34 && tries < 4000; tries++) {
+        const a = wr() * 6.28, r = 250 + Math.sqrt(wr()) * 1150; let x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const h0 = heightAt(x, z); if (h0 < 14 || h0 > 160 || fieldness(x, z) > 0.3 || slopeAt(x, z) > 0.5) continue;
+        run++;
+        // head roughly uphill or along the contour, wandering a little
+        const gx = heightAt(x + 4, z) - heightAt(x - 4, z), gz = heightAt(x, z + 4) - heightAt(x, z - 4), gl = Math.hypot(gx, gz) || 1;
+        let dir = wr() < 0.5 ? Math.atan2(gz / gl, gx / gl) : Math.atan2(gx / gl, -gz / gl);
+        const n = 30 + Math.floor(wr() * 50);
+        for (let k = 0; k < n; k++) {
+          dir += (wr() - 0.5) * 0.12; const dx = Math.cos(dir) * 3, dz = Math.sin(dir) * 3, mx = x + dx / 2, mz = z + dz / 2;
+          const ok = !blocked(mx, mz, 1) && roadDist(mx, mz) > 3 && railDist(mx, mz) > 6 && aboveWater(mx, mz) > 1 && slopeAt(mx, mz) < 0.7 && fieldness(mx, mz) < 0.5;
+          if (!ok) { if (k > 8) break; x += dx; z += dz; continue; }
+          if (wr() > 0.04) veg.walls.push([mx, heightAt(mx, mz), mz, Math.atan2(-dz, dx), 3.5]);
+          x += dx; z += dz;
+        }
       }
     }
     // ---- Kestrel Gap: rock outcrops on the walls, scree fans at their feet ----

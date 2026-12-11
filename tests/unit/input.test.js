@@ -309,3 +309,48 @@ test('requireRelease: Space / Enter / E (and pad A) held from a menu neither arm
   core.setGamepad({ axes: [0, 0, 0, 0], buttons: [1] }); c = core.update(1 / 60);
   assert.equal(c.vertical, 1); assert.equal(c.confirm, true);
 });
+
+// ---- key rebinding (settings.keys)
+import { applyKeys, validKeys, keysOf, keyLabel, REBINDABLE, RESERVED_KEYS } from '../../src/core/input.js';
+
+test('validKeys drops unknown actions, non-strings, reserved and malformed codes', () => {
+  const v = validKeys({ forward: 'KeyI', bogus: 'KeyX', up: [3, null], down: ['KeyZ', 'Escape'], boost: 'not a code!', arm: 'Tab', __proto__: { x: 1 } });
+  assert.deepEqual(v, { forward: ['KeyI'], down: ['KeyZ'] });
+  assert.deepEqual(validKeys(null), {});
+  assert.deepEqual(validKeys(['KeyW']), {});
+  for (const a of REBINDABLE) assert.ok(keysOf(a).length > 0, a);
+  assert.ok(RESERVED_KEYS.has('Escape') && RESERVED_KEYS.has('ControlLeft'));
+});
+
+test('a rebound key drives its action; the old key no longer does; defaults restore', () => {
+  try {
+    const core = createInputCore();
+    core.setOptions({ keys: { forward: 'KeyI' } });
+    core.keyDown('KeyI'); core.update(1 / 60);
+    assert.equal(core.controls.forward, 1);
+    core.keyUp('KeyI'); core.keyDown('KeyW'); core.update(1 / 60);
+    assert.equal(core.controls.forward, 0);
+    core.keyUp('KeyW');
+    assert.ok(GAME_KEYS.has('KeyI'));
+    // taking a default key for another action removes it from its old one
+    applyKeys({ down: 'KeyW' });
+    assert.deepEqual(keysOf('forward'), []);
+    assert.deepEqual(keysOf('down'), ['KeyW']);
+    core.setOptions({ keys: {} });
+    assert.deepEqual(keysOf('forward'), ['KeyW']);
+    assert.deepEqual(keysOf('down'), ['KeyC', 'KeyQ']);
+    assert.ok(!GAME_KEYS.has('KeyI'));
+  } finally { applyKeys(null); }
+});
+
+test('keyLabel gives short names', () => {
+  assert.equal(keyLabel('KeyW'), 'W');
+  assert.equal(keyLabel('Digit2'), '2');
+  assert.equal(keyLabel('ArrowLeft'), 'Left');
+  assert.equal(keyLabel('ShiftRight'), 'Shift');
+  assert.equal(keyLabel('Space'), 'Space');
+});
+
+test('a saved full map keeps reserved keys only where they are defaults (Enter still arms)', () => {
+  assert.deepEqual(validKeys({ arm: ['KeyE', 'Enter'], boost: ['Enter'] }), { arm: ['KeyE', 'Enter'] });
+});

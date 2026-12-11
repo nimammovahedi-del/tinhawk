@@ -332,3 +332,15 @@ kbd {
 .fm-padrow .fm-btn[disabled] { opacity: .35; }
 .fm-padraw { margin-top: 10px; font-size: .8rem; opacity: .75; word-break: break-word; }
 @media (max-width: 640px) { .fm-padrow { grid-template-columns: 1fr 1fr; } .fm-padbar { grid-column: 1 / -1; order: 5; } }
+
+/* known-issues round: key rebinding page */
+.fm-binds { display: flex; flex-direction: column; }
+.fm-cap { font-size: .8rem; letter-spacing: .26em; text-transform: uppercase; opacity: .8; margin-bottom: 4px; }
+.fm-bind { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 4px 8px; background: none; border: 0; border-bottom: 1px dashed rgba(255, 255, 255, .18); color: var(--col); font: inherit; font-size: .86rem; text-align: left; cursor: pointer; text-transform: uppercase; letter-spacing: .06em; }
+.fm-bind:focus, .fm-bind:hover { background: rgba(255, 255, 255, .12); box-shadow: inset 3px 0 0 var(--accent); outline: none; }
+.fm-bind.fm-fixed { cursor: default; opacity: .6; }
+.fm-bind.fm-changed .fm-bkeys kbd { border-color: var(--accent); }
+.fm-bkeys { white-space: nowrap; }
+.fm-bkeys em { font-style: normal; color: var(--accent); }
+.fm-ctlpage { align-items: start; }
+.fm-brief .fm-btop { margin-top: 6px; } .fm-brief .fm-btop p { margin-top: 4px; }

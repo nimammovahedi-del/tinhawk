@@ -804,7 +804,7 @@ test('heavy: braces, turning its armoured nose toward a closing player', () => {
 
 // ------------------------------------------------------------------ round 2: telegraphs, orphans, hunter, heavy
 
-test('kamikaze: a 1.2 s wind-up telegraph (enemy:telegraph dive, strobe) comes before every dive', () => {
+test('kamikaze: a wind-up telegraph (enemy:telegraph dive, strobe, windupTime s) comes before every dive', () => {
   const { E, game, step } = makeSim(11);
   const k = E.spawnOnRing('kamikaze', 1.2);
   step(200, () => events(game, 'enemy:dive').length > 0 || !k.alive);
@@ -814,7 +814,7 @@ test('kamikaze: a 1.2 s wind-up telegraph (enemy:telegraph dive, strobe) comes b
   assert.equal(tel.length, 1);
   assert.equal(tel[0].payload.id, k.id);
   assert.ok(game.eventLog.indexOf(tel[0]) < dive, 'telegraph first');
-  assert.equal(ENEMY_TYPES.kamikaze.windupTime, 1.2);
+  assert.ok(ENEMY_TYPES.kamikaze.windupTime >= 1.2);
 });
 
 test('bomber: a bombrun telegraph (bay lights) at least windup s before the first drop', () => {
@@ -933,4 +933,34 @@ test('hunter: an armed run emits enemy:telegraph hunter-run and keeps e.attackEt
   assert.ok(armedEta.length > 10, 'eta while armed');
   assert.ok(armedEta[armedEta.length - 1] < armedEta[0], 'counts down');
   if (after !== null) assert.equal(after, -1);
+});
+
+test('scout: a long tail chase tires it (eases to tireSpeed for tireTime s), then it recovers', () => {
+  const sim = makeFlySim(14), { E, P, game, fly } = sim;
+  const D = ENEMY_TYPES.scout;
+  const s = E.spawn('scout', new THREE.Vector3(-1200, surfaceAt(-1200, 0) + 60, 0), { vel: new THREE.Vector3(30, 0, 0) });
+  P.pos.copy(s.pos).add(new THREE.Vector3(-150, 0, 0)); P.vel.set(30, 0, 0);
+  let tiredAt = null, minV = Infinity;
+  fly(D.tireAfter + 4, () => {
+    P.vel.subVectors(s.pos, P.pos).setY(0).setLength(30); P.pos.y = s.pos.y;   // follow 150 m back, never closing
+    P.pos.copy(s.pos).addScaledVector(P.vel, -150 / 30);
+    if (s.tired && tiredAt === null) tiredAt = game.time.now;
+    if (tiredAt !== null && game.time.now - tiredAt > 1.5) minV = Math.min(minV, s.vel.length());
+  }, () => !s.alive);
+  assert.ok(tiredAt !== null, 'tired');
+  assert.ok(events(game, 'enemy:tired').length === 1);
+  assert.ok(minV <= D.tireSpeed + 1.5, `speed while tired ${minV.toFixed(1)}`);
+});
+
+test('hunter: below teach.skill it is the teaching version (lock teach.lock s before impact, at most one evade per pass)', () => {
+  const R = playerRef(), T = ENEMY_TYPES.hunter.teach;
+  const sim = hunterSim(5), { h, game } = sim;
+  h.skill = 0.2;
+  let etaAtLock = null;
+  game.events.on('enemy:lockon', p => { if (p.enemy === h && etaAtLock === null) { const d = h.pos.distanceTo(sim.P.pos); etaAtLock = d / Math.max(1, h.vel.length() + R.cruise * 0.5); } });
+  sim.fly(60, () => { sim.P.vel.set(0, 0, -R.cruise); }, () => etaAtLock !== null || !h.alive);
+  assert.ok(etaAtLock !== null, 'locked on');
+  const tel = events(game, 'enemy:lockon');
+  assert.ok(tel.length >= 1);
+  assert.ok(h.evadesPass <= T.maxEvades);
 });

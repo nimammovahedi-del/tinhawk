@@ -60,7 +60,8 @@ function strike(M, r) {
       }
     }
     const list = M2.game.enemies?.list || [];
-    for (const e of list) if (e.alive && !e.isBoss && !e.def?.attached && Math.hypot(e.pos.x - at.x, e.pos.z - at.z) < 70) { M2.game.enemies.kill?.(e, 'crash'); M2.say('Bolt took one of theirs. Lucky.', 'good'); break; }
+    // a bolt can take a light drone, never an armoured one (it would steal the pilot's dive and his kill)
+    for (const e of list) if (e.alive && !e.isBoss && !e.def?.attached && !e.def?.armorSpeed && Math.hypot(e.pos.x - at.x, e.pos.z - at.z) < 70) { M2.game.enemies.kill?.(e, 'crash'); M2.say('Bolt took one of theirs. Lucky.', 'good'); break; }
   });
 }
 const BOLT_LINES = ['Strike building near you. Get low!', 'Static on the strike meter. Lightning, two seconds!', 'Bolt coming, stay off the high ground!'];
@@ -157,8 +158,9 @@ const m1 = {
   escalate: false,           // the tutorial keeps its own gentle drip of scouts
   par: { time: 240 },
   limit: 720, limitWarn: 120,   // a generous 12 minutes, its clock shown for the last two
-  // the ring course against a par of 150 s (full marks), nothing at 300 s: the medal has to be flown for
-  rateTime: M => ({ label: 'Course', frac: M.vars.courseT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.courseT - 150) / 150)), tip: 'Fly the rings faster: carry speed through each one and line up the next before you reach it.' }),
+  // the ring course against a par of 64 s (full marks), nothing at 104 s (honest pilots fly it in 66 to 83 s):
+  // the medal has to be flown for
+  rateTime: M => ({ label: 'Course', frac: M.vars.courseT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.courseT - 64) / 40)), tip: 'Fly the rings faster: carry speed through each one and line up the next before you reach it.' }),
   tips: {
     time: 'Scouts jink when you are close and slow: line up from further out, keep your speed and ram straight through.',
     airframes: 'Keep above the trees between rings and slow down before the trench: the walls are close.',
@@ -281,6 +283,14 @@ const m2 = {
   id: 'm2', index: 2, name: 'Crosswind', tagline: 'Two sites, a gale, and the wind keeps turning',
   conditions: 'windy', pads: ['pad-d', 'pad-a'], sites: ['farms', 'village'], siteFail: { farms: 0.22, village: 0.45 }, airframes: 6, grace: 6, skill: 0.3,
   siteDamage: 0.45,
+  // teaching beat: the first time the battery drops below 40 %, how to recharge
+  update(M) {
+    const p = M.player;
+    if (!M.vars.batSaid && p && p.state === 'flying' && (p.battery ?? 1) < 0.4) {
+      M.vars.batSaid = true;
+      M.say('Battery under forty, Needle. Set down on a pad to recharge: hold C over it to land.', 'warn');
+    }
+  },
   // player-driven, not a clock: raids broken (at least one of each raid downed) out of four
   rateTime: M => ({ label: 'Raids broken', frac: Math.min(1, (M.vars.brokeN || 0) / 4), tip: 'Break every raid: down at least one drone from each before it reaches the farms.' }),
   par: { time: 400 },
@@ -566,6 +576,8 @@ const m4 = {
   conditions: 'rain', pads: ['pad-c', 'pad-a'], sites: ['relay'], airframes: 5, grace: 6, skill: 0.4,
   siteDamage: 0.45,
   par: { time: 330 },
+  // player-driven: each emitter run down quickly once it lit up (the reboot is a fixed 90 s and not rated)
+  rateTime: M => ({ label: 'Emitter hunt', frac: (M.vars.hunt || []).reduce((a, x) => a + x, 0) / Math.max(1, M.vars.jamTotal || 5), tip: 'Run each emitter down sooner: fly straight at the centre of its circle as soon as it appears.' }),
   limit: 480,
   tips: {
     'site:relay': 'Swarm packs hit the hill about once a minute: between emitters, sweep the hill once, then go back to the hunt.',
@@ -655,6 +667,8 @@ function dfMark(M, e) { slowJammer(M, e); e.hp = e.maxHp = 1; M.marker(`jam${e.i
 function slowJammer(M, e) { if (e.def && e.def.fleeSpeed > 24) e.def = { ...e.def, fleeSpeed: 24 }; }
 function jamProgress(M, e) {
   M.unmark(`jam${e.id}`);
+  // M4's rating: how fast each emitter was run down once it lit up (40 s full marks, 140 s nothing)
+  if (e && !e.__hunted) { e.__hunted = true; (M.vars.hunt ||= []).push(Math.max(0, Math.min(1, 1 - ((e.age || 0) - 40) / 100))); }
   const total = M.vars.jamTotal || 2;
   const n = Math.min(total, M.killed('jammer'));
   M.progress('jammers', n, total);
@@ -1009,12 +1023,13 @@ function courierClock(M) {
 }
 
 // ===================================================================== 7. Storm Front
-/** Raider approach for wave i: from the south-east rim, low across Lake Marrow, then up to Relay Hill. */
+/** Raider approach for wave i: from the south-east rim, low across Lake Marrow (about 30 m over the water:
+ * low for a heavy, with room under it to pull out of a dive), then up to Relay Hill. */
 function lakeRoute(M, i) {
   const b = M.vars.bearings[i] * Math.PI / 180, R0 = LAYOUT.spawnRadius - 40;
   const sx = Math.sin(b) * R0, sz = -Math.cos(b) * R0;
   const j = () => M.range(-30, 30);
-  return [above(sx, sz, 45), v(420 + j(), WATER_LEVEL + 22, 840 + j()), v(215 + j(), WATER_LEVEL + 18, 795 + j()), v(70 + j(), WATER_LEVEL + 22, 730 + j()), above(40, 560, 35)];
+  return [above(sx, sz, 45), v(420 + j(), WATER_LEVEL + 32, 840 + j()), v(215 + j(), WATER_LEVEL + 28, 795 + j()), v(70 + j(), WATER_LEVEL + 32, 730 + j()), above(40, 560, 35)];
 }
 function lakeWave(M, i, n, o = {}) {
   let pts = lakeRoute(M, i);
@@ -1023,7 +1038,8 @@ function lakeWave(M, i, n, o = {}) {
   const route = M.safeRoute(pts, { name: `heavy-${i}${o.low ? 'low' : ''}`, radius: 3.6, alt: 'given', maxShift: 30 });
   M.spawn({ type: 'heavy', count: n, route, target: 'relay', tag: 'heavy', delay: o.delay ?? 3, interval: 7, skill: o.skill ?? Math.min(0.9, 0.4 + 0.1 * i), fixed: true,
     // storm raiders are lighter than the type's 3 hits: one clean dive (the armour still bounces a level ram)
-    onSpawn(M2, e) { e.__end = route[route.length - 1]; e.hp = e.maxHp = o.hp ?? 1; o.onSpawn?.(M2, e); } });
+    // and they labour into the storm at 13 m/s (type 16): longer over the water, more chances to dive
+    onSpawn(M2, e) { e.__end = route[route.length - 1]; e.hp = e.maxHp = o.hp ?? 1; if (e.def) e.def = { ...e.def, speed: Math.min(e.def.speed ?? 16, 13) }; o.onSpawn?.(M2, e); } });
   M.marker('lake', 'waypoint', route[2], 'INTERCEPT OVER THE LAKE', { radius: 120 });
   M.plan[`route${i}`] = route.map(p => [Math.round(p.x), Math.round(p.z)]);
   return route;
@@ -1188,6 +1204,8 @@ const m8 = {
   conditions: 'stormnight', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: 6, grace: 0, skill: 0.6,
   siteDamage: 0.6,
   par: { time: 480 },
+  // player-driven: what is left of the three sites when the carrier falls
+  rateTime: M => ({ label: 'Sites held', frac: ['village', 'plant', 'relay'].reduce((a, k) => a + Math.max(0, Math.min(1, M.integrity(k))), 0) / 3, tip: 'Keep the sites whole: take the bombers and dive drones before they reach the village and the plant.' }),
   limit: 820,
   limitText: 'The carrier ground the valley down. We could not stop it in time.',
   tips: {
@@ -1269,6 +1287,8 @@ const m8 = {
       M.vars.parked = true;
       M.vars.hold = e.pos.clone();
       M.say(`Carrier is parked over ${M.vars.end === 'plant' ? 'Kessler' : 'Brindle Hollow'} and it is bombarding. Kill it!`, 'bad');
+      M.say('Every hit on the core stops its bombardment for fifteen seconds.', 'warn');
+      M.vars.bomb = 9;                  // the first bomb after a 9 s settle; the rate ramps up from there
       M.event('bombardment', { site: M.vars.end });
     },
   },
@@ -1299,14 +1319,16 @@ const m8 = {
     if (d && !M.vars.overBridge && d.s >= M.vars.bridgeS) { M.vars.overBridge = true; if (M.isOpen('pods')) M.failObjective('pods'); M.say('Carrier is over the bridge.', 'warn'); }
     if (M.vars.parked) {
       c.pos.copy(M.vars.hold); c.vel?.set?.(0, 0, 0);
-      // each core hit staggers it: no bombardment for 10 s after a hit
-      if (M.vars.coreHp != null && c.hp < M.vars.coreHp) M.vars.bomb = Math.max(M.vars.bomb || 0, 10);
+      // each core hit staggers it: no bombardment for 15 s after a hit (the radio says so)
+      if (M.vars.coreHp != null && c.hp < M.vars.coreHp) { M.vars.bomb = Math.max(M.vars.bomb || 0, 15); if (!M.vars.staggerSaid) { M.vars.staggerSaid = true; M.say('That staggered it. Bombs stopped, keep hitting!', 'good'); } }
       M.vars.coreHp = c.hp;
       M.vars.bomb = (M.vars.bomb || 0) - dt;
       if (M.vars.bomb <= 0) {
-        M.vars.bomb = Math.max(4, 6 - (M.vars.spotted || 0));
+        // ramps from one bomb every 9 s to one every 5 s (4 s if couriers spotted for it)
+        M.vars.bombs = (M.vars.bombs || 0) + 1;
+        M.vars.bomb = Math.max(4, Math.max(5, 9 - M.vars.bombs * 0.5) - (M.vars.spotted || 0));
         const list = aliveOf(M, M.vars.end);
-        if (list.length) { const t = M.pick(list); M.game.systems?.defense?.damageArea?.(v(t.pos.x, t.pos.y + 4, t.pos.z), 22, 35, 'carrier'); M.event('carrier-bomb', { site: M.vars.end }); }
+        if (list.length) { const t = M.pick(list); M.game.systems?.defense?.damageArea?.(v(t.pos.x, t.pos.y + 4, t.pos.z), 22, 26, 'carrier'); M.event('carrier-bomb', { site: M.vars.end }); }
       }
     }
   },
@@ -1392,11 +1414,12 @@ const m8 = {
 function shieldCarrier(c, on) {
   c.invulnerable = on;
   // the carrier launches nothing while it threads the gorge; once the shield drops it launches at a
-  // slower cadence than its type default (the mission brings its own waves). A per-carrier type copy.
+  // much slower cadence than its type default (the mission brings its own waves, and the pods are the job):
+  // dive drones 3x, packs 3x, hunters 4x the interval. A per-carrier type copy.
   if (on && c.def.launchDelay !== Infinity) { c.__def = c.__def || c.def; c.def = { ...c.__def, launchDelay: Infinity }; }
   if (!on && c.def.launchDelay === Infinity) {
     const d = c.__def || c.def;
-    c.def = { ...d, launchDelay: (c.age || 0) + 15, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 1.8, launchPackEvery: (d.launchPackEvery || 14) * 3, packSize: Math.min(4, d.packSize || 4), launchHunterEvery: (d.launchHunterEvery || 18) * 2 };
+    c.def = { ...d, launchDelay: (c.age || 0) + 15, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 3, launchPackEvery: (d.launchPackEvery || 14) * 3, packSize: Math.min(4, d.packSize || 4), launchHunterEvery: (d.launchHunterEvery || 18) * 4 };
   }
   for (const pod of c.children || []) {
     if (!pod.alive) continue;

@@ -45,7 +45,7 @@ const VOICE = {
 
 // minimum seconds between two plays of the same sound (stops event storms stacking up)
 const GAP = {
-  explosion: 0.05, split: 0.08, ram: 0.05, ramKill: 0.05, ramBoostKill: 0.05, diveWail: 1.2, raidSnarl: 0.6, heavyClank: 0.4, boundaryBeep: 0.4, chargeCrackle: 1, eliteSting: 2, lightningHit: 0.3, bombrunWhistle: 0.5, splitChirp: 0.3, targetDamaged: 0.12,
+  explosion: 0.15, split: 0.08, ram: 0.05, ramKill: 0.05, ramBoostKill: 0.05, diveWail: 1.2, raidSnarl: 0.6, heavyClank: 0.4, boundaryBeep: 0.4, chargeCrackle: 1, eliteSting: 2, lightningHit: 0.3, bombrunWhistle: 0.5, splitChirp: 0.3, targetDamaged: 0.12,
   scoreAdd: 0.04, scoreAddCombo8: 0.04, playerDamaged: 0.08, armBeeps: 1.2, takeoff: 1, landed: 0.5, skillSparkle: 0.1,
   commsChirp: 0.35, ramDeflect: 0.15, lockOn: 0.4, thunder: 0.3, lightningTick: 0.1, missionPhase: 0.5, objectiveDone: 0.2,
   objectiveFailed: 0.2, missionStart: 1, missionComplete: 2, missionFailed: 2, enemyEscaped: 0.4, powerDown: 1,
@@ -310,6 +310,9 @@ export function createAudio(game, options = {}) {
   /** Plays a registry sound. extra.delay (s) postpones it. Returns its duration (0 if skipped). */
   function addBig(from, until) { bigWin.push(from, until); if (bigWin.length > 16) bigWin.splice(0, 2); }
   function addAlarm(from, until) { alarmWin.push(from, until); if (alarmWin.length > 16) alarmWin.splice(0, 2); }
+  const stingWin = [];
+  function addSting(from, until) { stingWin.push(from, until); if (stingWin.length > 8) stingWin.splice(0, 2); }
+  function stingActive(now) { for (let i = 0; i < stingWin.length; i += 2) if (stingWin[i] <= now && now < stingWin[i + 1]) return true; return false; }
   function alarmActive(now) { for (let i = 0; i < alarmWin.length; i += 2) if (alarmWin[i] <= now && now < alarmWin[i + 1]) return true; return false; }
   function bigActive(now) { for (let i = 0; i < bigWin.length; i += 2) if (bigWin[i] <= now && now < bigWin[i + 1]) return true; return false; }
   const notRunning = () => !offline && ctx.state !== 'running';
@@ -325,6 +328,7 @@ export function createAudio(game, options = {}) {
       count(id);
       if (BIG.has(id)) addBig(t, t + 0.9);
       if (s.bus === 'alarm' || s.bus === 'sting' || id.indexOf('gateChime') === 0) addAlarm(t, t + 0.6);
+      if (id === 'objectiveDone' || id === 'gateChime' || id === 'signalRestored' || id === 'missionPhase') addSting(t, t + 0.4);
       return dur;
     } catch (e) { return 0; }
   }
@@ -344,6 +348,7 @@ export function createAudio(game, options = {}) {
       trackShot(t, dur); count(id);
       if (BIG.has(id) && sp.dist < 120) addBig(t, t + 0.9);
       if (s.bus === 'alarm' || s.bus === 'sting' || id.indexOf('gateChime') === 0) addAlarm(t, t + 0.6);
+      if (id === 'objectiveDone' || id === 'gateChime' || id === 'signalRestored' || id === 'missionPhase') addSting(t, t + 0.4);
       return dur;
     } catch (e) { return 0; }
   }
@@ -847,7 +852,7 @@ export function createAudio(game, options = {}) {
     const now = ctx.currentTime;
     const radioOn = now < radioUntil, bigOn = bigActive(now);
     const alarmOn = alarmActive(now) || locks.size > 0;   // beds step back for every alarm so it is never masked
-    const duck = Math.min(radioOn ? 0.55 : 1, bigOn ? 0.5 : 1, alarmOn ? 0.6 : 1);
+    const duck = Math.min(radioOn ? 0.55 : 1, bigOn ? 0.5 : 1, alarmOn ? 0.6 : 1, stingActive(now) ? 0.45 : 1);
     set(N.layerDuck.gain, duck, duck < 1 ? 0.03 : 0.35);
     set(N.sfxDuck.gain, radioOn ? 0.7 : 1, radioOn ? 0.03 : 0.3);
     return jamDip;

@@ -30,7 +30,7 @@ export const POLICIES = {
   sitter:  { sit: 10 },
   rusher:  { skill: 1, attack: false },
   weak:    { react: 0.3, skill: 0.55, pick: 'nearest', boost: false, aimNoise: 0.5, cruise: 0.85, pitAt: 0.12 },
-  average: { react: 0.25, skill: 0.8, boost: 'armour', aimNoise: 0.2 },
+  average: { react: 0.25, skill: 0.8, boost: 'armour', aimNoise: 0.2, caution: true },
   strong:  { react: 0.2, skill: 1.25, pick: 'priority', prio: PRIO, boost: true, pitAt: 0.25, smart: true },
   crasher: { react: 0.25, skill: 0.9, crashEvery: 40 },
 };
@@ -45,7 +45,9 @@ export function runMission(id, seed, pilot, o = {}) {
   return runOne(id, pilot, seed, o);
 }
 export function runOne(id, pilot, seed, o = {}) {
-  const game = makeTestGame({ mode: 'campaign' });
+  // 'endless' runs Long Watch: endless mode, so defense.js ends it with game:over when the plant or village falls
+  const endless = id === 'endless';
+  const game = makeTestGame({ mode: endless ? 'endless' : 'campaign' });
   const w = addRealWorld(game);
   // weather + wind like world.js
   const windDir = new THREE.Vector3(1, 0, 0); let wTime = 0, windTarget = 0, windRate = 0;
@@ -96,6 +98,10 @@ export function runOne(id, pilot, seed, o = {}) {
   E.on('enemy:lockon', () => st.lockons++);
   E.on('skill:bonus', p => { st.bonuses[p.kind] = (st.bonuses[p.kind] || 0) + 1; });
 
+  let over = null; const siteBy = {};
+  E.on('game:over', p => { over = p; log(`GAMEOVER ${p.reason} wave=${game.systems.waves.index}`); });
+  E.on('wave:start', p => log(`WAVE ${p.index} ${p.name}${p.boss ? ' boss' : ''}`));
+  E.on('target:damaged', p => { const k = p.source?.type || (typeof p.source === 'string' ? p.source : '?'); siteBy[k] = (siteBy[k] || 0) + (p.amount || 0); });
   mission.start(id, { seed });
   pl.beginRun({ select: false });
   // camper: the first defended site of the mission, else the launch pad
@@ -109,7 +115,7 @@ export function runOne(id, pilot, seed, o = {}) {
   let spawned = 0; E.on('enemy:spawn', p => { if (!p.enemy?.def?.attached) spawned++; });
   const controls = {};
   let t = 0;
-  while (t < maxT && (mission.state === 'prelaunch' || mission.state === 'active')) {
+  while (t < maxT && !over && (mission.state === 'prelaunch' || mission.state === 'active')) {
     t += dt; game.time.now += dt; game.time.dt = dt; wTime += dt;
     // wind direction easing
     let d = windTarget - w.weather.dir; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -129,6 +135,7 @@ export function runOne(id, pilot, seed, o = {}) {
     if (o.sample && Math.floor(t) !== Math.floor(t - dt) && Math.floor(t) % o.sample === 0) log(`~ phase=${mission.phase?.id} adapt=${mission.adapt.toFixed(2)} int=${mission.intensity.toFixed(2)} alive=${game.enemies.list.length} bat=${game.systems.battery.level.toFixed(2)} sites=${mission.sites.map(s => s.id + ':' + s.integrity.toFixed(2)).join(',')} ps=${pl.state}`);
   }
   const r = mission.result;
+  if (endless) return { id, pilot, seed, endless: true, time: +t.toFixed(0), wave: game.systems.waves.index, reason: over ? over.reason : 'survived', losses: mission.losses, kills: st.kills, deaths: st.deaths, spawns: st.spawns, score: game.systems.score.score, siteBy: Object.fromEntries(Object.entries(siteBy).map(([k, v]) => [k, Math.round(v)])), timeline: tl };
   return {
     result: r, spawned, time: +t.toFixed(0), flightTime: +mission.flightTime.toFixed(0), adapt: mission.adaptLog || null,
     id, pilot, seed, state: mission.state, reason: r?.reason, text: r?.reasonText, phase: mission.phase?.id, wall: +t.toFixed(0),

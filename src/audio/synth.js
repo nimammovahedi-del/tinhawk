@@ -2,6 +2,24 @@
 // in seconds. They only touch the context passed in, so they run on a live AudioContext and on an
 // OfflineAudioContext (dev/audio.html renders each one to check level and NaN). No audio files.
 
+//
+// CUE FAMILIES (each one has its own register, waveform and rhythm, so no two warnings sound alike):
+//   cue              register     waveform / timbre            rhythm
+//   lockOn           2 kHz        pure sine pips               3 quick pips (0.09 s apart)
+//   batteryLow       440 Hz       square, low-passed           2 slow beeps (0.5 s apart)
+//   batteryCritical  330 Hz       square, low-passed           fast triple, repeated twice (0.1 s apart)
+//   underAttack      520-740 Hz   sawtooth two-tone klaxon     alternating tones, one 0.8 s block
+//   klaxon           600 Hz       square+saw pair              3 long pulses (0.46 s apart)
+//   signalWeak       3 kHz hiss   filtered noise               one slow swell (peak at 0.45 s)
+//   signalLost       4 kHz->400   noise, falling sweep         hard start, fades, then a dropout click
+//   signalRestored   1->3.5 kHz   noise, rising sweep         swell, then one sine pip at 2.4 kHz
+//   objectiveDone    1.5-2.6 kHz  bright bell (3 sines)        3 rising notes (G6 C7 E7), long ring
+//   gateChime        2-3.5 kHz    triangle pips                2 short pips a major third apart
+//   missionPhase     200-260 Hz   low brass (saw, LP 1.2 kHz)  2 notes, step up
+//   scramble         330-494 Hz   sawtooth, LP 1.1 kHz         2 x (rising pair)
+//   comms*           0.5-1.3 kHz  voice-band chirps by kind    squelch plus a 3 to 10 chirp train
+//   enemyEscaped     1.2 kHz->250 pitched doppler whoosh       swell then long fade
+
 const MIN = 0.0001;
 
 // ---------- helpers ----------
@@ -123,14 +141,14 @@ export function makeSpatialChain(ctx, dest, { gain = 1, pan = 0, cutoff = 18000 
 export function ram(ctx, dest, t, { killed = false, boosted = false } = {}) {
   const s = (killed ? 1 : 0.7) * (boosted ? 1.2 : 1);
   let end = 0;
-  end = Math.max(end, voice(ctx, dest, t, { f0: 150, f1: 36, dur: 0.25, a: 0.002, d: 0.35, peak: 0.55 * s }));
+  end = Math.max(end, voice(ctx, dest, t, { f0: 170, f1: 70, dur: 0.12, a: 0.002, d: 0.15, peak: 0.5 * s }));
   end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.002, d: 0.2, peak: 0.4 * s, filter: { type: 'bandpass', f0: 2200, f1: 350, q: 1.1, dur: 0.2 } }));
   end = Math.max(end, noiseBurst(ctx, dest, t + 0.02, { kind: 'brown', a: 0.004, d: 0.3, peak: 0.35 * s, filter: { type: 'lowpass', f0: 1200, f1: 150, q: 0.7, dur: 0.3 } }));
   const ring = killed ? 0.07 : 0.045;
   [1240, 1873, 2641].forEach((f, i) => {
     end = Math.max(end, voice(ctx, dest, t + 0.005, { type: 'sine', f0: f * (boosted ? 1.12 : 1), a: 0.002, d: 0.35 + i * 0.12, peak: ring * s }));
   });
-  if (killed) end = Math.max(end, voice(ctx, dest, t + 0.07, { f0: 90, f1: 30, dur: 0.3, d: 0.4, peak: 0.3 * s }));
+  if (killed) end = Math.max(end, voice(ctx, dest, t + 0.07, { f0: 80, f1: 52, dur: 0.15, d: 0.2, peak: 0.28 * s }));
   return end - t;
 }
 
@@ -143,9 +161,9 @@ export function bump(ctx, dest, t) {
 export function explosion(ctx, dest, t, { size = 1, heavy = false } = {}) {
   const r = rng(Math.floor(size * 1000) + (heavy ? 7 : 3));
   let end = 0;
-  end = Math.max(end, voice(ctx, dest, t, { f0: 100, f1: 26, dur: 0.7 * size, a: 0.004, d: 0.9 * size, peak: 0.45 }));
-  if (heavy) end = Math.max(end, voice(ctx, dest, t + 0.03, { f0: 60, f1: 20, dur: 1.2, a: 0.01, d: 1.3, peak: 0.35 }));
-  end = Math.max(end, noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.004, d: 1.0 * size, peak: 0.55, filter: { type: 'lowpass', f0: 3000, f1: 160, q: 0.7, dur: 1.0 * size } }));
+  end = Math.max(end, voice(ctx, dest, t, { f0: 80, f1: 52, dur: 0.15, a: 0.004, d: 0.12 + 0.05 * size, peak: 0.34 }));
+  if (heavy) end = Math.max(end, voice(ctx, dest, t + 0.03, { f0: 70, f1: 48, dur: 0.2, a: 0.01, d: 0.3, peak: 0.3 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.004, d: 1.0 * size, peak: 0.5, filter: { type: 'lowpass', f0: 3000, f1: 350, q: 0.7, dur: 1.0 * size } }));
   end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.002, d: 0.35 * size, peak: 0.2, filter: { type: 'highpass', f0: 2500, q: 0.5 } }));
   const pops = Math.round(5 * size);
   for (let i = 0; i < pops; i++) {
@@ -222,8 +240,9 @@ export function klaxon(ctx, dest, t) {
 }
 
 export function underAttack(ctx, dest, t) {
+  // two-tone klaxon: alternating 740 / 520 Hz saws, one continuous block
   let end = 0;
-  [880, 660].forEach((f, i) => { end = Math.max(end, voice(ctx, dest, t + i * 0.2, { type: 'triangle', f0: f, a: 0.008, hold: 0.12, d: 0.08, peak: 0.2 })); });
+  [880, 620, 880, 620, 880, 620].forEach((f, i) => { end = Math.max(end, voice(ctx, dest, t + i * 0.2, { type: 'square', f0: f, a: 0.01, hold: 0.17, d: 0.02, peak: 0.2, filter: { type: 'lowpass', f0: 2600, q: 0.8 } })); });
   return end - t;
 }
 
@@ -275,29 +294,32 @@ export function boostEngage(ctx, dest, t) {
 // ---------- signal / battery ----------
 
 export function signalWeak(ctx, dest, t) {
-  // one long soft buzz (not a rhythm of pips)
-  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 220, f1: 200, dur: 0.7, a: 0.08, hold: 0.45, d: 0.2, peak: 0.12, filter: { type: 'lowpass', f0: 700, q: 0.8 } });
-  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.1, hold: 0.4, d: 0.2, peak: 0.04, filter: { type: 'highpass', f0: 3000 } }));
-  return end - t;
+  // one long, slow filtered-hiss swell (about 1.5 s)
+  return noiseBurst(ctx, dest, t, { a: 0.9, hold: 0.05, d: 0.55, peak: 0.16, filter: { type: 'bandpass', f0: 3000, q: 1 } }) - t;
 }
 
 export function signalLost(ctx, dest, t) {
-  let end = noiseBurst(ctx, dest, t, { a: 0.003, hold: 0.1, d: 0.1, peak: 0.28, filter: { type: 'bandpass', f0: 2800, q: 0.4 } });
-  end = Math.max(end, voice(ctx, dest, t, { f0: 950, f1: 180, dur: 0.35, a: 0.005, d: 0.05, hold: 0.25, peak: 0.2 }));
+  // falling noise sweep that stutters out in three shrinking bursts, then a dropout click
+  let end = 0;
+  [[0.2, 0.2, 4000, 1800], [0.55, 0.1, 1400, 800], [0.8, 0.05, 700, 400]].forEach(([dl, len, fa, fb]) => {
+    end = Math.max(end, noiseBurst(ctx, dest, t + dl, { a: 0.004, hold: len, d: 0.03, peak: 0.3, filter: { type: 'bandpass', f0: fa, f1: fb, q: 1.2, dur: len + 0.03 } }));
+  });
+  end = Math.max(end, voice(ctx, dest, t + 0.2, { type: 'sine', f0: 1400, f1: 300, dur: 0.22, a: 0.004, hold: 0.2, d: 0.03, peak: 0.45 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 1.0, { a: 0.001, d: 0.012, peak: 0.35, filter: { type: 'highpass', f0: 1500 } }));
   return end - t;
 }
 
 /** Battery family: low and slow. Low = a soft falling two-tone, critical = slow 2 Hz pulses of a low square. */
 export function batteryLow(ctx, dest, t) {
-  let end = voice(ctx, dest, t, { type: 'triangle', f0: 440, a: 0.01, hold: 0.2, d: 0.12, peak: 0.2 });
-  end = Math.max(end, voice(ctx, dest, t + 0.34, { type: 'triangle', f0: 392, a: 0.01, hold: 0.24, d: 0.2, peak: 0.2 }));
+  let end = 0;
+  for (let i = 0; i < 2; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.7, { type: 'square', f0: 440, a: 0.01, hold: 0.22, d: 0.06, peak: 0.16, filter: { type: 'lowpass', f0: 1000, q: 0.8 } }));
   return end - t;
 }
 
 export function batteryCritical(ctx, dest, t) {
-  // fast double pip (2 x 60 ms, 0.12 s apart) at about 330 Hz: unlike the klaxon's three long pulses
+  // fast triples of a low square, twice
   let end = 0;
-  for (let i = 0; i < 2; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.12, { type: 'square', f0: 330, a: 0.004, hold: 0.045, d: 0.015, peak: 0.2, filter: { type: 'lowpass', f0: 1100, q: 0.8 } }));
+  for (let k = 0; k < 2; k++) for (let i = 0; i < 3; i++) end = Math.max(end, voice(ctx, dest, t + k * 0.55 + i * 0.1, { type: 'square', f0: 330, a: 0.004, hold: 0.04, d: 0.015, peak: 0.28, filter: { type: 'lowpass', f0: 1100, q: 0.8 } }));
   return end - t;
 }
 
@@ -367,12 +389,12 @@ const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 /** Arming: four short rising beeps (generic ESC-style start-up, not a melody). */
 export function armBeeps(ctx, dest, t) {
   let end = 0;
-  [660, 830, 990, 1320].forEach((f, i) => {
-    const tt = t + i * 0.13;
+  [660, 740, 830, 990, 1100, 1320].forEach((f, i) => {
+    const tt = t + i * 0.16;
     end = Math.max(end, voice(ctx, dest, tt, { type: 'triangle', f0: f, a: 0.006, hold: 0.06, d: 0.05, peak: 0.16 }));
     end = Math.max(end, voice(ctx, dest, tt, { type: 'sine', f0: f * 2, a: 0.006, hold: 0.04, d: 0.04, peak: 0.04 }));
   });
-  end = Math.max(end, noiseBurst(ctx, dest, t + 0.52, { a: 0.002, d: 0.03, peak: 0.05, filter: { type: 'bandpass', f0: 2500, q: 1 } }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.98, { a: 0.002, d: 0.03, peak: 0.05, filter: { type: 'bandpass', f0: 2500, q: 1 } }));
   return end - t;
 }
 
@@ -417,18 +439,19 @@ export function missionStart(ctx, dest, t) {
 
 export function missionPhase(ctx, dest, t) {
   // low brass two-note (no bell): a step up, dark and short
-  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 196, a: 0.03, hold: 0.2, d: 0.12, peak: 0.15, filter: { type: 'lowpass', f0: 1200, q: 0.8 } });
-  end = Math.max(end, voice(ctx, dest, t + 0.26, { type: 'sawtooth', f0: 262, a: 0.03, hold: 0.25, d: 0.2, peak: 0.15, filter: { type: 'lowpass', f0: 1200, q: 0.8 } }));
+  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 196, a: 0.03, hold: 0.15, d: 0.1, peak: 0.15, filter: { type: 'lowpass', f0: 1200, q: 0.8 } });
+  end = Math.max(end, voice(ctx, dest, t + 0.45, { type: 'sawtooth', f0: 262, a: 0.03, hold: 0.3, d: 0.25, peak: 0.15, filter: { type: 'lowpass', f0: 1200, q: 0.8 } }));
   end = Math.max(end, voice(ctx, dest, t, { f0: 98, f1: 70, dur: 0.4, a: 0.01, d: 0.5, peak: 0.16 }));
   return end - t;
 }
 
 /** Objective done: a bell (three sines with a long ring), clearly not the arming arpeggio. */
 export function objectiveDone(ctx, dest, t) {
-  // bell, three sines with a long ring (about 4 dB hotter than before so it survives a storm)
+  // bright bell: three rising notes (G6 C7 E7) with an inharmonic ring, energy at 1.5 to 4 kHz where storm beds are weakest
   let end = 0;
-  [[784, 0, 0.22, 1.1], [1175, 0.05, 0.14, 1.0], [1568, 0.1, 0.1, 0.9], [784 * 2.4, 0, 0.04, 0.4]].forEach(([f, dl, pk, d]) => {
-    end = Math.max(end, voice(ctx, dest, t + dl, { f0: f, a: 0.002, d, peak: pk }));
+  [[1568, 0], [2093, 0.09], [2637, 0.18]].forEach(([f, dl]) => {
+    end = Math.max(end, voice(ctx, dest, t + dl, { f0: f, a: 0.002, d: 0.7, peak: 0.38 }));
+    end = Math.max(end, voice(ctx, dest, t + dl, { f0: f * 2.41, a: 0.002, d: 0.35, peak: 0.07 }));
   });
   return end - t;
 }
@@ -507,7 +530,7 @@ export function commsChirp(ctx, dest, t, { kind = 'info', seed = 1, len = 24 } =
   const start = tt;
   const count = kind === 'warn' ? Math.max(n, 4) : n;
   for (let i = 0; i < count; i++) {
-    const dur = kind === 'good' ? 0.075 : (kind === 'warn' ? 0.04 : 0.045) + r() * 0.035;
+    const dur = kind === 'good' ? 0.075 : kind === 'bad' ? 0.11 + r() * 0.03 : (kind === 'warn' ? 0.04 : 0.045) + r() * 0.035;
     let semis;
     if (kind === 'warn') semis = i % 2 ? 4 : -2;
     else if (kind === 'good') semis = pent[i % pent.length] + Math.floor(i / 2) * 2;
@@ -519,7 +542,7 @@ export function commsChirp(ctx, dest, t, { kind = 'info', seed = 1, len = 24 } =
     if (kind !== 'good') o.filter = { type: 'bandpass', f0: form, q: K.q };   // good stays a clean sine (a clear, bright pip train)
     end = Math.max(end, voice(ctx, dest, tt, o));
     if (kind === 'warn') end = Math.max(end, voice(ctx, dest, tt, { ...o, f0: f + 25, f1: (f + 25) * (o.f1 / f), peak: 0.16 }));   // 25 Hz beat = buzz
-    tt += kind === 'good' ? dur + 0.03 : dur * 1.1 + 0.02 + r() * 0.025;
+    tt += kind === 'good' ? dur + 0.03 : kind === 'bad' ? dur + 0.09 : dur * 1.1 + 0.02 + r() * 0.025;
   }
   if (kind === 'warn') {
     end = Math.max(end, voice(ctx, dest, tt, { type: 'square', f0: 900, a: 0.004, hold: 0.06, d: 0.04, peak: 0.1, filter: { type: 'bandpass', f0: 1200, q: 2 } }));
@@ -574,9 +597,7 @@ export function lightningTick(ctx, dest, t) {
 
 export function lockOn(ctx, dest, t) {
   let end = 0;
-  for (let i = 0; i < 3; i++) {
-    end = Math.max(end, voice(ctx, dest, t + i * 0.09, { type: 'square', f0: 1700, f1: 2300, dur: 0.06, a: 0.003, hold: 0.04, d: 0.03, peak: 0.18, filter: { type: 'bandpass', f0: 2000, q: 1.5 } }));
-  }
+  for (let i = 0; i < 6; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.11, { type: 'sine', f0: 2000, a: 0.003, hold: 0.04, d: 0.03, peak: 0.24 }));
   return end - t;
 }
 
@@ -594,8 +615,8 @@ export function ramDeflect(ctx, dest, t, { power = 1 } = {}) {
 
 export function enemyEscaped(ctx, dest, t) {
   // a fading doppler whoosh sliding away
-  let end = noiseBurst(ctx, dest, t, { a: 0.25, d: 1.0, peak: 0.12, filter: { type: 'bandpass', f0: 1200, f1: 250, q: 3, dur: 1.2 } });
-  end = Math.max(end, voice(ctx, dest, t, { type: 'triangle', f0: 700, f1: 160, dur: 1.3, a: 0.3, d: 0.9, peak: 0.13 }));
+  let end = noiseBurst(ctx, dest, t, { a: 0.4, d: 1.1, peak: 0.12, filter: { type: 'bandpass', f0: 1200, f1: 250, q: 3, dur: 1.6 } });
+  end = Math.max(end, voice(ctx, dest, t, { type: 'triangle', f0: 700, f1: 160, dur: 1.6, a: 0.4, d: 1.1, peak: 0.13 }));
   return end - t;
 }
 
@@ -618,9 +639,10 @@ export function rechargeDone(ctx, dest, t) {
 
 /** Gate passed: a short chime that rises with the gate index (0..7). */
 export function gateChime(ctx, dest, t, { index = 0 } = {}) {
-  const f = 1000 * Math.pow(2, Math.min(Math.max(index, 0), 9) * 2 / 12);
-  let end = voice(ctx, dest, t, { type: 'triangle', f0: f, a: 0.002, hold: 0.03, d: 0.1, peak: 0.13 });
-  end = Math.max(end, voice(ctx, dest, t + 0.075, { type: 'triangle', f0: f * 1.5, a: 0.002, hold: 0.03, d: 0.14, peak: 0.12 }));
+  // two short pips a major third apart, 2 to 3.2 kHz
+  const f = 2000 * Math.pow(2, Math.min(Math.max(index, 0), 9) / 24);
+  let end = voice(ctx, dest, t, { type: 'triangle', f0: f, a: 0.002, hold: 0.04, d: 0.08, peak: 0.4 });
+  end = Math.max(end, voice(ctx, dest, t + 0.35, { type: 'triangle', f0: f * 1.26, a: 0.002, hold: 0.04, d: 0.09, peak: 0.4 }));
   return end - t;
 }
 
@@ -634,12 +656,9 @@ export function powerUp(ctx, dest, t) {
 
 /** Scramble: a rising two-note horn, twice. */
 export function scramble(ctx, dest, t) {
+  // five quick rising stabs, 0.25 s apart
   let end = 0;
-  for (let i = 0; i < 2; i++) {
-    const tt = t + i * 0.55;
-    end = Math.max(end, voice(ctx, dest, tt, { type: 'sawtooth', f0: 330, f1: 392, dur: 0.2, a: 0.02, hold: 0.2, d: 0.1, peak: 0.17, filter: { type: 'lowpass', f0: 1100, q: 1 } }));
-    end = Math.max(end, voice(ctx, dest, tt + 0.26, { type: 'sawtooth', f0: 494, a: 0.02, hold: 0.2, d: 0.12, peak: 0.17, filter: { type: 'lowpass', f0: 1300, q: 1 } }));
-  }
+  for (let i = 0; i < 5; i++) end = Math.max(end, voice(ctx, dest, t + i * 0.25, { type: 'sawtooth', f0: 330, f1: 494, dur: 0.12, a: 0.01, hold: 0.1, d: 0.05, peak: 0.17, filter: { type: 'lowpass', f0: 1100, q: 1 } }));
   return end - t;
 }
 
@@ -674,9 +693,10 @@ export function flipped(ctx, dest, t) {
 
 /** Video link back: two quick rising pips. */
 export function signalRestored(ctx, dest, t) {
-  // filtered noise click-in, then two rising pips (1200, 1800 Hz)
-  let end = noiseBurst(ctx, dest, t, { a: 0.002, hold: 0.03, d: 0.05, peak: 0.1, filter: { type: 'bandpass', f0: 3200, f1: 1800, q: 0.9, dur: 0.08 } });
-  [1200, 1800].forEach((f, i) => { end = Math.max(end, voice(ctx, dest, t + 0.1 + i * 0.1, { type: 'sine', f0: f, a: 0.003, hold: 0.05, d: 0.08, peak: 0.13 })); });
+  // rising noise sweep in three stepped bursts, then a click-in pip
+  let end = 0;
+  [1000, 1800, 3000].forEach((f, k) => { end = Math.max(end, noiseBurst(ctx, dest, t + k * 0.2, { a: 0.005, hold: 0.08, d: 0.05, peak: 0.4, filter: { type: 'bandpass', f0: f, q: 1.5 } })); });
+  end = Math.max(end, voice(ctx, dest, t + 0.62, { type: 'sine', f0: 2400, a: 0.003, hold: 0.08, d: 0.1, peak: 0.4 }));
   return end - t;
 }
 

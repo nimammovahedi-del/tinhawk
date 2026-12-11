@@ -17,6 +17,8 @@ const T = registerTuning('waves', {
   loopScale: 0.3,         // extra count fraction per full loop of 10 waves
   seed: 7141,
   minJitter: 6,           // m, spacing jitter for multi-enemy groups
+  clearRepair: 0.08,      // fraction of max hp each standing building gets back when a wave is cleared
+  carrierSlow: 2.5,       // carrier launch intervals x this in the first loop (0.5 less each loop, at least 1)
 }, {
   firstCountdown: { min: 0, max: 30, step: 0.5 },
   breather: { min: 1, max: 60, step: 0.5 },
@@ -25,6 +27,8 @@ const T = registerTuning('waves', {
   loopScale: { min: 0, max: 2, step: 0.05 },
   seed: { min: 1, max: 99999, step: 1 },
   minJitter: { min: 0, max: 30, step: 1 },
+  clearRepair: { min: 0, max: 0.5, step: 0.01 },
+  carrierSlow: { min: 1, max: 5, step: 0.1 },
 });
 
 // Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees), interval? (s between members),
@@ -182,9 +186,19 @@ export function createWaves(game) {
     if (!game.enemies) return;
     while (pending.length && pending[0].t <= waveTime) {
       const p = pending.shift();
-      safeSpawn(game, p.type, spawnPos(p), p.skill != null ? { skill: p.skill, tag: 'wave' } : {});
+      const e = safeSpawn(game, p.type, spawnPos(p), p.skill != null ? { skill: p.skill, tag: 'wave' } : {});
+      if (e && e.type === 'carrier' && e.def) tameCarrier(e);
       lastSpawnAt = waveTime;
     }
+  }
+
+  // The carrier's own launches were most of the damage in Long Watch (one carrier at wave 5 took the plant
+  // from 0.93 to zero in 160 s for every pilot). Its cadence starts slow and tightens each loop of 10 waves.
+  function tameCarrier(e) {
+    const loop = Math.floor((waves.index - 1) / WAVES.length);
+    const k = Math.max(1, T.carrierSlow - 0.5 * loop), d = e.def;
+    e.def = { ...d, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * k, launchPackEvery: (d.launchPackEvery || 14) * k,
+      packSize: Math.min(d.packSize || 5, 3 + loop), launchHunterEvery: (d.launchHunterEvery || 30) * k };
   }
 
   function siteIntegrity() {
@@ -199,7 +213,16 @@ export function createWaves(game) {
     for (const e of [...en.list]) if (e.alive) en.kill(e, 'despawn');
   }
 
+  // ground crews patch what still stands between waves (destroyed buildings stay down), so damage does not
+  // simply add up wave after wave: the watch is lost to a bad wave, not to the sum of good ones
+  function repairSites() {
+    const ts = game.world && game.world.targets;
+    if (!ts || !(T.clearRepair > 0)) return;
+    for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * T.clearRepair);
+  }
+
   function finishWave() {
+    repairSites();
     waves.remaining = 0;
     waves.state = 'clear';
     clearHold = T.clearHold;

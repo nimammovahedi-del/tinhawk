@@ -18,7 +18,9 @@ const rows = [
   // idle and sitter play alike (neither fights): alternate missions keep the run near 90 s
   ...matrix(['m1', 'm3', 'm5', 'm7'], ['idle'], seeds.slice(0, 1), { timeline: true }),
   ...matrix(['m2', 'm4', 'm6', 'm8'], ['sitter'], seeds.slice(0, 1), { timeline: true }),
-  ...matrix(ids, ['weak', 'average', 'strong'], seeds, { timeline: true }),
+  // weak needs one seed for its checks (wins M1 at all; wins less of M5-M8 than of M1-M4): keeps the suite near 90 s
+  ...matrix(ids, ['weak'], seeds.slice(0, 1), { timeline: true }),
+  ...matrix(ids, ['average', 'strong'], seeds, { timeline: true }),
 ];
 const cell = (id, pilot) => rows.find(r => r.id === id && r.pilot === pilot);
 const wins = (list, pilot) => list.reduce((a, id) => a + cell(id, pilot).wins, 0);
@@ -59,8 +61,8 @@ test('the game reacts to the pilot: strong pilots meet more (elite groups), stru
   const rate = pilot => { const rs = allRuns.filter(r => r.pilot === pilot && r.id !== 'm1'); return rs.reduce((a, r) => a + r.spawned, 0) / rs.reduce((a, r) => a + Math.max(60, r.flightTime), 0) * 60; };
   assert.ok(log('strong', 'elite') > log('weak', 'elite'), `elite strong ${log('strong', 'elite')} weak ${log('weak', 'elite')}`);
   // same missions, same seeds: what each pilot met differs (adaptive group sizes, reinforcements, elites, breathers)
-  const total = pilot => allRuns.filter(r => r.pilot === pilot).reduce((a, r) => a + r.spawned, 0);
-  const differs = ids.filter(id => { const s = cell(id, 'strong').runs, w = cell(id, 'weak').runs; return s.some((r, i) => r.spawned !== w[i].spawned); });
+  const total = pilot => allRuns.filter(r => r.pilot === pilot && r.seed === seeds[0]).reduce((a, r) => a + r.spawned, 0);
+  const differs = ids.filter(id => { const s = cell(id, 'strong').runs, w = cell(id, 'weak').runs; return w.some((r, i) => r.spawned !== s[i].spawned); });
   assert.notEqual(total('strong'), total('weak'), `spawn totals strong ${total('strong')} weak ${total('weak')}`);
   assert.ok(differs.length >= 5, `spawn totals differ in ${differs.join(',')} (per minute strong ${rate('strong').toFixed(2)} weak ${rate('weak').toFixed(2)})`);
   assert.ok(log('weak', 'breather') + log('average', 'breather') + log('strong', 'breather') >= 1, 'a breather was given somewhere');

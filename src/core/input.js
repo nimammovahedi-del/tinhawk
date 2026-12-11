@@ -82,10 +82,61 @@ const KEY = {
   arm: ['KeyE', 'Enter', 'NumpadEnter'], modeToggle: ['KeyM'],
   pause: ['Escape', 'KeyP'], debug: ['F1', 'Backquote'], confirm: ['Enter', 'NumpadEnter', 'Space'],
 };
-const RELEASE_KEYS = [...new Set([...KEY.up, ...KEY.arm, ...KEY.confirm])];
+// ---- key rebinding (keyboard only; gamepad buttons stay fixed)
+// settings.keys = { action: code | [codes] } overrides these actions; anything else is dropped on load.
+/** Actions the player may rebind, in the order the controls page lists them. */
+export const REBINDABLE = ['forward', 'back', 'left', 'right', 'up', 'down', 'yawL', 'yawR', 'pitchU', 'pitchD',
+  'boost', 'arm', 'selfDestruct', 'modeToggle', 'pad1', 'pad2', 'pad3'];
+/** Keys that can never be bound: menus, pause, the HUD (Tab, N mute), the browser (Ctrl+W and friends). */
+export const RESERVED_KEYS = new Set(['Escape', 'KeyP', 'Tab', 'KeyN', 'F1', 'Backquote', 'Enter', 'NumpadEnter',
+  'ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight', 'ContextMenu', 'CapsLock', 'F5', 'F11', 'F12']);
+const DEFAULT_KEYS = Object.freeze(Object.fromEntries(Object.entries(KEY).map(([k, v]) => [k, Object.freeze(v.slice())])));
+const CODE_RE = /^[A-Za-z][A-Za-z0-9]{0,23}$/;
+/** settings.keys cleaned: only rebindable actions, only plausible non-reserved code strings, no empty lists. */
+export function validKeys(k) {
+  const out = {};
+  if (!k || typeof k !== 'object' || Array.isArray(k)) return out;
+  for (const a of REBINDABLE) {
+    if (!Object.prototype.hasOwnProperty.call(k, a)) continue;
+    const list = (Array.isArray(k[a]) ? k[a] : [k[a]]).filter(c => typeof c === 'string' && CODE_RE.test(c) && (!RESERVED_KEYS.has(c) || DEFAULT_KEYS[a].includes(c))); // a reserved key only where it is a default (Enter arms)
+    if (list.length) out[a] = [...new Set(list)].slice(0, 3);
+  }
+  return out;
+}
+const RELEASE_KEYS = [];
+/** Key codes the game uses (the DOM layer calls preventDefault on these); follows rebinding. */
+export const GAME_KEYS = new Set();
+let keysVersion = 0;
+/** Apply a (validated) binding map over the defaults, for every input core. Returns the cleaned map. */
+export function applyKeys(k) {
+  const v = validKeys(k);
+  for (const a of Object.keys(DEFAULT_KEYS)) KEY[a] = (v[a] || DEFAULT_KEYS[a]).slice();
+  // a key moved to one action leaves any default action that still had it (no double meaning)
+  for (const a of Object.keys(v)) for (const c of v[a]) for (const b of REBINDABLE) if (b !== a && !v[b]) KEY[b] = KEY[b].filter(x => x !== c);
+  RELEASE_KEYS.length = 0; for (const c of new Set([...KEY.up, ...KEY.arm, ...KEY.confirm])) RELEASE_KEYS.push(c);
+  GAME_KEYS.clear(); for (const c of Object.values(KEY).flat()) GAME_KEYS.add(c);
+  keysVersion++;
+  return v;
+}
+/** The live key codes of an action (a copy), and a counter that changes whenever bindings change. */
+export const keysOf = action => (KEY[action] || []).slice();
+export const defaultKeysOf = action => (DEFAULT_KEYS[action] || []).slice();
+export const getKeysVersion = () => keysVersion;
+/** Short on-screen name of a key code: KeyW -> W, Digit1 -> 1, ArrowUp -> Up, ShiftLeft -> Shift. */
+export function keyLabel(code) {
+  if (typeof code !== 'string') return '?';
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+  if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+  if ((m = /^Numpad(\d)$/.exec(code))) return 'Num ' + m[1];
+  if ((m = /^Arrow(\w+)$/.exec(code))) return m[1];
+  if ((m = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(code))) return m[1] === 'Control' ? 'Ctrl' : m[1];
+  const named = { Space: 'Space', Backspace: 'Bksp', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=' };
+  return named[code] || code;
+}
+applyKeys(null);
 const RELEASE_BUTTONS = [PAD.A, PAD.BACK, PAD.RS, PAD.START];
-/** Key codes the game uses (the DOM layer calls preventDefault on these). */
-export const GAME_KEYS = new Set(Object.values(KEY).flat());
+// GAME_KEYS (declared with the rebinding code above) is kept in step with the live bindings by applyKeys().
 
 /** Radial dead zone with rescale: returns [x, y] in -1..1. */
 export function radialDeadzone(x, y, dz) {
@@ -174,6 +225,7 @@ export function createInputCore(opts = {}) {
       if (typeof s.expo === 'number') o.expo = clamp(s.expo, 0, 1);
       if (s.throttleMode !== undefined) o.throttleMode = s.throttleMode === 'stick' ? 'stick' : 'trigger';
       if (s.padMap !== undefined) o.padMap = validPadMap(s.padMap);
+      if (s.keys !== undefined) applyKeys(s.keys);   // keyboard bindings (validated; unknown actions dropped)
     },
     /** Current camera field of view (degrees): mouse sensitivity scales with tan(fov / 2). */
     setFov(fov) { if (typeof fov === 'number' && fov > 1) o.fov = fov; },

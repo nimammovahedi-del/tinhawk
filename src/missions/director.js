@@ -34,6 +34,27 @@ const STRAGGLE_AFTER = 20;      // s with only 1-2 enemies left before they are 
 const STRAGGLE_LEAVE = 25;      // s after that before the LAST ones turn for home
 /** Types that never straggle out: their leaving is a mission rule (leaks, runners) or they are the point. */
 const STAY = new Set(['courier', 'heavy', 'carrier', 'carrierPod', 'jammer', 'bomber']);
+/** Failure tips by what actually happened: how airframes were lost, what hurt a site most. */
+const CAUSE_TIPS = {
+  terrain: 'Most airframes went into the ground: keep 20 m of height when you turn, and pull out of dives earlier.',
+  water: 'You went into the water: over the lake, start your pull-out higher than feels necessary.',
+  building: 'Buildings cost you airframes: climb over the rooftops before chasing anything into the village.',
+  obstacle: 'Masts, wires and trees cost you airframes: chase over them, not between them.',
+  hunter: 'Hunters took your airframes: when a lock is called you have five seconds to break hard or dive for cover.',
+  lightning: 'Lightning cost you: stay low between strikes, then climb for your dive when the call has passed.',
+  signal: 'You lost the link: stay near a repeater when you go low into the gorge or the trench.',
+  battery: 'Batteries ran flat in the air: land on a pad to recharge before the meter goes red.',
+  kamikaze: 'Dive drones took you out: meet them head-on at speed, never let one sit on your tail.',
+};
+const SITE_TIPS = {
+  bomber: 'Bombers did most of the damage to {site}: take them before their run, while they are still high and slow.',
+  kamikaze: 'Dive drones did most of the damage to {site}: meet them on the way in, they cannot turn once committed.',
+  swarmlet: 'Swarmlets wore down {site}: one sweep through a pack takes several, then go back to the main threat.',
+  scout: 'Scouts did most of the damage to {site}: they are the easiest kill, take them on their way in.',
+  heavy: 'Heavies reached {site}: stop them over open ground, diving on them from behind and above.',
+  carrier: 'The carrier\'s bombardment flattened {site}: strip its pods early so it never parks over a site.',
+  overheat: '{site} overheated while dark: get the power back on faster, the restart is a landing on the marked pad.',
+};
 const ELITE_POINTS = 400;       // rating points per elite downed (outside the medal maximum: never needed)
 const ASSIST = { count: 0.75, damage: 0.75, text: 'Reduced threat: fewer enemies and sites take less damage. Medal capped at silver.' };
 /** Plain debrief lines for the failure reasons the director knows about (missions may pass their own). */
@@ -515,6 +536,12 @@ export function createMissionDirector(game) {
 
   function onEvent(name, p) {
     if (!R || R.ended || mission.state === 'idle') return;
+    if (name === 'target:damaged' && p?.target?.site) {
+      // what hurt each site most (for the failure tip): enemy type, or the named source
+      const k = p.source?.type || (typeof p.source === 'string' ? p.source : 'enemy');
+      const by = R.siteBy[p.target.site] || (R.siteBy[p.target.site] = {});
+      by[k] = (by[k] || 0) + (p.amount || 0);
+    }
     switch (name) {
       case 'player:armed':
         if (R.armedAt == null) { R.armedAt = mission.time; startHot(); }
@@ -539,6 +566,7 @@ export function createMissionDirector(game) {
         break;
       case 'player:destroyed':
         mission.losses++; R.lossEMA += 1;
+        R.deathBy[p?.cause || 'crash'] = (R.deathBy[p?.cause || 'crash'] || 0) + 1;
         mission.airframes = (R.def.airframes ?? Infinity) - mission.losses;
         dispatch(name, p);
         if (mission.losses === 2 && !R.breather && R.def !== ENDLESS && mission.airframes > 0) breather();
@@ -589,7 +617,7 @@ export function createMissionDirector(game) {
   function stepElite(dt) {
     if (R.eliteN >= 2 || finalPhase() || R.phaseIndex < 1 || mission.state !== 'active' || R.def.elite === false) return;
     // only for a pilot who is actually winning fights: high adapt alone also happens in a quiet phase
-    if (mission.adapt < 0.35 || mission.losses > 1 || R.kills < 4 || R.kills / Math.max(1, mission.flightTime / 60) < 1.2) { R.eliteHot = 0; return; }
+    if (mission.adapt < 0.25 || mission.losses > 1 || R.kills < 4 || R.kills / Math.max(1, mission.flightTime / 60) < 1.2) { R.eliteHot = 0; return; }
     R.eliteHot += dt;
     if (R.eliteHot < 20 || mission.flightTime - R.lastElite < 120) return;
     R.eliteN++; R.lastElite = mission.flightTime; R.eliteHot = 0;
@@ -806,7 +834,7 @@ export function createMissionDirector(game) {
       pending: [], tracked: [], tags: {}, kills: 0, queue: [], lastComms: -99, timed: [],
       gates: [], actors: [], virtual: [], movers: [], addedTargets: [], timer: null, gust: null,
       takeoffAt: null, sawTakeoffEvent: false, sawLanded: false, lastLanded: -99, lastUnder: -99, landHold: 0,
-      killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
+      deathBy: {}, siteBy: {}, killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
       objectivePoints: 0, localScore: 0, ended: false, startScore: 0, driven: [], armedAt: null, hot: false, scrambled: false, scramble: null,
       later: [], escN: 0, lastEsc: 0, escMark: 0, forced: false,
       fewFor: 0, lastCalled: false, eliteN: 0, eliteHot: 0, lastElite: -999, breather: false, thin: false, lastProg: 0, limitSaid: false,
@@ -1079,8 +1107,18 @@ export function createMissionDirector(game) {
     return { medal: order[i], rating: m[order[i]], short: Math.max(0, m[order[i]] - (success ? total : 0)) };
   }
   /** One concrete sentence for a failure: the mission's own tip for the reason, else a general one. */
+  /** The failure tip, from the actual cause where the run says what it was. */
   function tipFor(def, reason) {
     const r = String(reason || '');
+    const top = o => Object.entries(o || {}).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (r === 'airframes') {
+      const c = top(R.deathBy);
+      if (CAUSE_TIPS[c]) return CAUSE_TIPS[c];
+    }
+    if (r.startsWith('site:')) {
+      const k = top(R.siteBy[r.slice(5)]), name = SITE_NAMES[r.slice(5)] || 'the site';
+      if (SITE_TIPS[k]) return SITE_TIPS[k].replace('{site}', name);
+    }
     const own = def.tips?.[r] ?? (r.startsWith('site:') ? def.tips?.site : null);
     return own || TIPS[r.startsWith('site:') ? 'site' : r] || TIPS.objective;
   }

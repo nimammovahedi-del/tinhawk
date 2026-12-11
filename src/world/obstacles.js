@@ -42,7 +42,7 @@ export function createObstacles(game, plan) {
     for (const t of plan.veg.conifers) { const [x, y, z, s] = t; add('trunk', x, z, 0.5 * s, y - 1, y + 11 * s); add('canopy', x, z, 2.9 * s, y + 2.4 * s, y + 13 * s, true); }
     for (const t of plan.veg.broadleaf) { const [x, y, z, s] = t; add('trunk', x, z, 0.55 * s, y - 1, y + 5.5 * s); add('canopy', x, z, 3.9 * s, y + 3.0 * s, y + 9.6 * s, true); }
     for (const t of plan.veg.willows || []) { const [x, y, z, s] = t; add('trunk', x, z, 0.7 * s, y - 1, y + 5 * s); add('canopy', x, z, 4.6 * s, y + 1.6 * s, y + 9 * s, true); }
-    for (const o of plan.veg.outcrops || []) { const [x, y, z, s] = o; if (s > 1.2) add('rock', x, z, s * 1.15, y - s, y + s * 0.75); }
+    for (const o of plan.veg.outcrops || []) { const [x, y, z, s] = o; if (s > 1.2) add('rock', x, z, s * 1.15, y - s, y + s * (o[7] ? 1.15 : 0.75)); }
     // ---- power, turbines, lamps, parked vehicles
     for (const p of plan.power || []) for (const [x, y, z] of p.towers) add('pylon', x, z, 2.6, y - 1, y + 31);
     for (const t of plan.turbines || []) { add('turbine', t.x, t.z, 2.4, t.y - 2, t.y + 80); add('turbine', t.x, t.z, 5, t.y + 74, t.y + 84); }

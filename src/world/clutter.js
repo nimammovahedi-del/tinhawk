@@ -12,17 +12,17 @@ import { LAYOUT } from './layout.js';
 import { MACRO_EXT } from './groundMap.js';
 import { FIELD } from './plan.js';
 
-const L = 144, R = 70;
+const L = 124, R = 60;
 
 function tuftGeometry() {
   // five bent blades (two triangles each) fanned around the base; y runs 0..1, colour dark base to pale tip
   const pos = [], col = [], nrm = [], rng = mulberry32(5);
-  for (let b = 0; b < 4; b++) {
-    const a = b / 4 * Math.PI * 2 + rng() * 0.8, lean = 0.25 + rng() * 0.35, w = 0.1 + rng() * 0.05, h = 0.75 + rng() * 0.25;
+  for (let b = 0; b < 5; b++) {
+    const a = b / 5 * Math.PI * 2 + rng() * 0.6, lean = 0.45 + rng() * 0.4, w = 0.09 + rng() * 0.05, h = 0.6 + rng() * 0.4;
     const dx = Math.cos(a), dz = Math.sin(a), px = -dz * w, pz = dx * w, ox = dx * 0.05, oz = dz * 0.05;
     const mid = [ox + dx * lean * 0.35, h * 0.55, oz + dz * lean * 0.35], tip = [ox + dx * lean, h, oz + dz * lean];
     const v = [[ox - px, 0, oz - pz], [ox + px, 0, oz + pz], [mid[0] - px * 0.6, mid[1], mid[2] - pz * 0.6], [mid[0] + px * 0.6, mid[1], mid[2] + pz * 0.6], tip];
-    for (const [i, j, k] of [[0, 1, 3], [0, 3, 2], [2, 3, 4]]) for (const q of [i, j, k]) { pos.push(...v[q]); const y = v[q][1]; col.push(0.75 + 0.65 * y, 0.75 + 0.65 * y, 0.75 + 0.65 * y); nrm.push(dx * 0.35, 0.94, dz * 0.35); }
+    for (const [i, j, k] of [[0, 1, 3], [0, 3, 2], [2, 3, 4]]) for (const q of [i, j, k]) { pos.push(...v[q]); const y = v[q][1]; col.push(0.88 + 0.3 * y, 0.88 + 0.3 * y, 0.88 + 0.3 * y); nrm.push(dx * 0.35, 0.94, dz * 0.35); }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
@@ -67,6 +67,8 @@ export function createClutter(game, theme, plan, groundTex) {
         uniform vec3 uCam; uniform float uL, uR, uHalf, uCell, uN, uWL, uExt, uTime, uNight; uniform vec2 uFieldCS, uWind; uniform vec3 uGrass;
         uniform highp sampler2D uH; uniform sampler2D uClass; uniform sampler2D uMacro;
         varying vec3 vTint;
+        float vh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vh(i), vh(i + vec2(1, 0)), f.x), mix(vh(i + vec2(0, 1)), vh(i + vec2(1, 1)), f.x), f.y); }
         float cH(ivec2 ij) { return texelFetch(uH, clamp(ij, ivec2(0), ivec2(int(uN))), 0).r; }`)
         .replace('#include <begin_vertex>', `
         vec2 cxz = uCam.xz, wxz = cxz + mod(aOff.xy - cxz, uL) - 0.5 * uL;
@@ -94,9 +96,22 @@ export function createClutter(game, theme, plan, groundTex) {
         else if (fb > 0.15) { if (r1 < 0.03) { sc = vec3(0.3, 0.25, 0.3); tint = ground * 1.2; } }                                        // bare soil
         else {                                                                                                                                 // grass and verges
           float bank = 1.0 - smoothstep(2.0, 4.5, above);
-          if (r1 < 0.7 - bank * 0.25) { sc = vec3(0.5 + r2 * 0.3, 0.2 + r2 * 0.32, 0.5 + r2 * 0.3); tint = ground * vec3(1.02, 1.1, 0.88) * (0.95 + 0.25 * r2); }
-          else if (r1 < 0.83) { sc = vec3(0.5, 0.6 + r2 * 0.55, 0.5); tint = ground * vec3(1.05, 1.05, 0.72) * 1.05; }
-          else if (r1 < 0.865) { sc = vec3(0.28, 0.3 + r2 * 0.2, 0.28); tint = ground * 1.1; flower = 1.0 + floor(r2 * 3.0); }
+          // clumped: a low-frequency density mask gives bare and thick patches; meadows (large patches)
+          // carry seed heads and flowers, grazed ground only short tufts
+          // drifts 10-30 m across: about 40% of the ground bare, a thin fringe, dense cores
+          float dens = vnoise(wxz * 0.055) * 0.75 + vnoise(wxz * 0.16 + 17.0) * 0.25;
+          float keep = dens < 0.48 ? 0.0 : dens < 0.58 ? 0.18 : 1.0;
+          float meadow = smoothstep(0.52, 0.66, vnoise(wxz * 0.007 + 3.0)) * (1.0 - bank);
+          float dry = smoothstep(30.0, 70.0, gy) * 0.6 + (1.0 - keep) * 0.3;
+          vec3 tc = mix(vec3(0.98, 1.12, 0.86), vec3(1.16, 1.08, 0.72), dry);
+          float shp = fract(r2 * 7.31);
+          if (r1 < (0.95 - bank * 0.25) * keep - (keep > 0.5 ? 0.25 * meadow : 0.0)) {
+            // mostly broad low clumps (wider than tall), some medium, a few taller; heights vary 2x
+            sc = shp < 0.6 ? vec3(0.8 + r2 * 0.5, 0.18 + r2 * 0.18, 0.8 + r2 * 0.45) : shp < 0.88 ? vec3(0.55, 0.3 + r2 * 0.3, 0.55) : vec3(0.4, 0.45 + r2 * 0.35, 0.4);
+            tint = ground * tc * (0.95 + 0.2 * fract(r2 * 3.7));             // within ~15% of the ground beneath
+          }
+          else if (keep > 0.5 && meadow > 0.2 && fract(r2 * 13.1) < 0.6 * meadow) { sc = vec3(0.55, 0.7 + r2 * 0.5, 0.55); tint = ground * vec3(1.35, 1.25, 0.8) * 1.15; }   // seed heads
+          else if (keep > 0.5 && meadow > 0.2) { sc = vec3(0.28, 0.3 + r2 * 0.2, 0.28); tint = ground * 1.1; flower = 1.0 + floor(r2 * 3.0); }
           if (bank > 0.5) tint = mix(tint, vec3(0.42, 0.4, 0.28), 0.4);
         }` : `
         float loose = smoothstep(0.3, 0.45, gv) * (1.0 - smoothstep(0.86, 0.95, gv)) * (1.0 - wAs);
@@ -115,7 +130,7 @@ export function createClutter(game, theme, plan, groundTex) {
       sh.vertexShader = sh.vertexShader
         .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = normalize(objectNormal + vec3(0.0, 0.6, 0.0));');
     };
-    m.customProgramCacheKey = () => 'clutter-1-' + mode;
+    m.customProgramCacheKey = () => 'clutter-3-' + mode;
     const mesh = new THREE.Mesh(ig, m); mesh.frustumCulled = false; mesh.name = mode ? 'clutter-pebbles' : 'clutter-grass';
     mesh.userData.noShadow = true; mesh.userData.full = count; mesh.receiveShadow = true;
     owned.push(m, ig);
@@ -123,7 +138,7 @@ export function createClutter(game, theme, plan, groundTex) {
     return mesh;
   }
   const tuft = tuftGeometry(), peb = pebbleGeometry(); owned.push(tuft, peb);
-  const grass = make(tuft, 11500, 0), pebbles = make(peb, 4800, 1);
+  const grass = make(tuft, 7400, 0), pebbles = make(peb, 4200, 1);
 
   function update(dt, mood, time) {
     const cam = game.camera; if (!cam) return;

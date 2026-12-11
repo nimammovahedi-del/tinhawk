@@ -636,6 +636,22 @@ function scoutBrain(e, ctx, desired) {
     const d = _a.length(), hs = Math.hypot(e.vel.x, e.vel.z);
     if (d < 280 && d > 1 && hs > 1 && (_a.x * e.vel.x + _a.z * e.vel.z) / (d * hs) < -0.3) e.lowUntil = now + 2.5;
   }
+  // a long tail chase tires it: chased (player behind, inside tireRange) for tireAfter s, it eases
+  // to tireSpeed for tireTime s (then needs tireRecover s before it can tire again): predictable to catch
+  if (def.tireAfter) {
+    let chased = false;
+    if (ctx.airborne) {
+      _a.subVectors(p.pos, e.pos);
+      const d = _a.length(), hs = Math.hypot(e.vel.x, e.vel.z);
+      chased = d < def.tireRange && d > 1 && hs > 1 && (_a.x * e.vel.x + _a.z * e.vel.z) / (d * hs) < -0.5;
+    }
+    if (now < e.tiredUntil) { e.speedCap = Math.min(e.speedCap || def.tireSpeed, def.tireSpeed); e.tired = 1; }
+    else {
+      e.tired = 0;
+      e.chasedT = chased ? e.chasedT + ctx.dt : Math.max(0, e.chasedT - ctx.dt * 2);
+      if (e.chasedT > def.tireAfter && now > e.tiredUntil + def.tireRecover) { e.tiredUntil = now + def.tireTime; e.chasedT = 0; ctx.manager.emit('enemy:tired', { enemy: e }); }
+    }
+  }
 
   const L = leaderOf(e);
   if (L && ESCORTED[L.type]) {
@@ -931,6 +947,17 @@ function reformParams(F) {
   return r;
 }
 
+const _roofs = [];
+/** Highest roof (obstacle top) within 22 m of e, ignoring the obstacles of `own` (its target); -Infinity if none. */
+function roofFloor(e, ctx, own) {
+  const ob = ctx.game.world?.obstacles;
+  if (!ob?.query) return -Infinity;
+  ob.query(e.pos.x, e.pos.z, 22, _roofs);
+  let top = -Infinity;
+  for (let i = 0; i < _roofs.length; i++) { const o = _roofs[i]; if (own && o.target === own) continue; if (o.y1 > top) top = o.y1; }
+  return top;
+}
+
 function swarmletBrain(e, ctx, desired) {
   const def = e.def, F = def.flock;
   e.scatterCd -= ctx.dt;
@@ -959,13 +986,19 @@ function swarmletBrain(e, ctx, desired) {
     e.state = 'attack';
     attack(e, desired, def.speed);
     separation(e, ctx, def.separation, def.speed * 0.4, desired);
+    // roof floor: over built-up ground it stays roofFloor m above the roofs; it only goes lower on
+    // open ground, or straight down onto its own target's roof line from above
+    // (building obstacles carry no target reference, so near its own target there is simply no floor: it must be able to reach the roof it attacks)
+    const fl = dh < def.roofOwn + (e.target.radius || 0) ? -Infinity : roofFloor(e, ctx, null);
+    if (fl > -Infinity && e.pos.y < fl + def.roofFloor) desired.y = Math.max(desired.y, (fl + def.roofFloor - e.pos.y) * 1.5);
     return;
   }
   if (e.state === 'reform') {
-    // ...then it pulls back together before pressing on
+    // ...then it pulls back together before pressing on, re-forming above the pilot (chasing it climbs away from roofs)
     e.timer -= ctx.dt;
     cruise(e, ctx, desired, def.speed * F.home * 0.5);
     flock(e, ctx, reformParams(F), def.speed, desired);
+    if (ctx.airborne) { const want = ctx.player.pos.y + def.reformAbove; if (e.pos.y < want) desired.y = Math.max(desired.y, Math.min(8, (want - e.pos.y) * 0.8)); }
     if (e.timer <= 0) e.state = 'flock';
     return;
   }
@@ -1200,12 +1233,13 @@ export function breakOff(e, ctx, reason = 'break') {
   if (e.lockedOn) { e.lockedOn = false; ctx.manager.emit('enemy:lockoff', { enemy: e, reason }); }
   const wasRun = e.state === 'attack';
   e.state = 'extend';
-  e.timer = e.def.extendTime * (1.3 - 0.6 * (e.skill ?? 0.5));
+  e.timer = e.def.extendTime * (1.3 - 0.6 * (e.skill ?? 0.5)) * (e.def.teach && (e.skill ?? 0.5) < e.def.teach.skill ? e.def.teach.extendMul : 1);
   e.attackT = 0; e.commitHold = 0; e.attackEta = -1; e.runArmed = false; e.aimFrozen = false;
   // a run that missed (he passed it or out-turned it): punish window, a straight extend with no
   // evade at a speed his boost catches
   if (wasRun && (reason === 'pass' || reason === 'outturned') && e.def.punishTime) {
-    e.timer = Math.max(e.timer, e.def.punishTime); e.punishUntil = (ctx.now ?? 0) + e.timer;
+    // it flies on past him first; the punishTime window starts once he is behind it (extend block)
+    e.timer = Math.max(e.timer, e.def.punishTime + 2); e.punishUntil = (ctx.now ?? 0) + e.timer; e.punishPast = false; e.punishFrom = ctx.now ?? 0;
   }
   // he simply out-ran it: two in a row and it goes raiding the valley instead (hunterBrain)
   if (wasRun) e.outruns = reason === 'timeout' || reason === 'lost' ? (e.outruns || 0) + 1 : 0;
@@ -1237,7 +1271,8 @@ function hunterBrain(e, ctx, desired) {
   const R = playerRef();
   // speeds relative to the player: pursuit a little above his cruise, far pursuit more, the run
   // itself below his boost (boosting away escapes a run, cruising away does not)
-  const vPursue = R.cruise + def.pursueOver, vFar = vPursue + def.farOver, vAttack = R.boost - def.attackUnderBoost;
+  const teachSp = !!def.teach && e.skill < def.teach.skill;
+  const vPursue = R.cruise + (teachSp ? def.teach.pursueOver : def.pursueOver), vFar = vPursue + def.farOver, vAttack = R.boost - def.attackUnderBoost;
   const latAttack = R.lat * def.attackTurnFrac * sk(e, 0.2);
   ensureTarget(e, ctx);
   const see = seePlayer(e, ctx);
@@ -1250,12 +1285,13 @@ function hunterBrain(e, ctx, desired) {
     }
   } else e.pPsi = null;
   e.evadeCd -= dt;
+  const teach = !!def.teach && e.skill < def.teach.skill;     // the teaching hunter (missions below skill 0.4)
   e.minSpeed = vPursue * def.minSpeedFrac;                     // never stalls in a turn (it stays rammable)
 
   // the player is sitting on its tail, or coming at it nose to nose fast: break hard sideways
   // into a turn (toward his side) instead of running straight or trading
   // never during the extend after a run (the punish window), at most maxEvadesPerPass between runs
-  if (see && e.state !== 'attack' && e.state !== 'evade' && e.state !== 'extend' && e.state !== 'raid' && e.evadeCd <= 0 && e.evadesPass < (def.maxEvadesPerPass ?? 99)) {
+  if (see && e.state !== 'attack' && e.state !== 'evade' && e.state !== 'extend' && e.state !== 'raid' && e.evadeCd <= 0 && e.evadesPass < (teach ? def.teach.maxEvades : (def.maxEvadesPerPass ?? 99))) {
     _s1.subVectors(p.pos, e.pos);
     const d = _s1.length(), vs = e.vel.length(), ps = p.vel.length();
     const behind = vs > 5 && e.vel.dot(_s1) / (vs * d) < -0.3;
@@ -1319,23 +1355,43 @@ function hunterBrain(e, ctx, desired) {
       if (e.vel.y < 0) desired.y = Math.min(desired.y, e.vel.y + (latAttack * def.attackPull) / ctx.T.response);
       if (d < 30 && closing < 0) breakOff(e, ctx, 'pass');
       else if (nose < def.breakCone && d < def.commitRange) breakOff(e, ctx, 'outturned');
-      else if (e.attackT > def.attackTime) breakOff(e, ctx, 'timeout');
+      else if (e.attackT > (teach ? def.teach.lock + 3 : def.attackTime)) breakOff(e, ctx, 'timeout');
       else if (now - e.seenAt > 0.8) breakOff(e, ctx, e.shadow ? 'shadow' : 'lost');
       else return;
     }
   }
   if (e.state === 'extend') {
     e.timer -= dt;
-    const punish = now < e.punishUntil;
-    // punish window: level and only a little over his cruise, so a boost catches it
-    const vx = punish ? R.cruise + def.punishOver : vPursue;
+    let punish = now < e.punishUntil;
+    if (punish && !e.punishPast && ctx.airborne) {
+      // overshoot past him, then coast straight and slow while he turns round; the window proper
+      // (punishTime, longer if he starts far back: his boost must be able to close it) starts once
+      // he is behind its tail and pointing at it
+      const rx = e.pos.x - p.pos.x, rz = e.pos.z - p.pos.z, rh = Math.hypot(rx, rz) || 1;
+      const behind = rx * e.jinkDir.x + rz * e.jinkDir.z > 0;
+      const ph = Math.hypot(p.vel.x, p.vel.z) || 1, facing = (rx * p.vel.x + rz * p.vel.z) / (rh * ph);
+      if (behind && facing > 0.7) {
+        const win = clamp(rh / ((R.boost - (R.cruise + def.punishOver)) * 0.6) + 1, def.punishTime, def.punishTimeMax);   // boost does not last the whole way: ~60% of its closing
+        e.punishPast = true; e.punishUntil = now + win; e.timer = Math.max(e.timer, win);
+      } else e.punishUntil = Math.max(e.punishUntil, now + 0.5);   // still turning: keep coasting (capped below)
+      if (now - e.punishFrom > def.punishWaitMax) { e.punishPast = true; e.punishUntil = now; }
+    }
+    // he is right on its tail and still closing: hold the window a little longer (bounded)
+    if (e.punishPast && now < e.punishUntil + 0.05 && ctx.airborne && now - e.punishFrom < def.punishWaitMax + def.punishTimeMax + 3) {
+      _s1.subVectors(e.pos, p.pos);
+      const dd = _s1.length();
+      if (dd < 40 && dd > 1e-3 && (p.vel.dot(_s1) - e.vel.dot(_s1)) / dd > 1) e.punishUntil = Math.max(e.punishUntil, now + 0.3);
+    }
+    punish = now < e.punishUntil;
+    // punish window: level and below his cruise, tail to him; while he is still turning it coasts slower
+    const vx = punish ? R.cruise + (e.punishPast ? (teach ? def.teach.punishOver : def.punishOver) : def.punishCoastOver) : vPursue;
     e.speedCap = vx;
     desired.copy(e.jinkDir).multiplyScalar(vx);
     // climb away, but only into a band above the ground (never up to the ceiling)
     const top = groundAhead(e, ctx, 2) + e.altPref + def.extendBand;
     desired.y = punish ? clamp((groundAhead(e, ctx, 2) + def.clearance + 6 - e.pos.y) * 0.8, 0, 4) : clamp((top - e.pos.y) * 0.8, -6, 7);
     const far = e.fresh && ctx.airborne ? e.pos.distanceTo(p.pos) > def.freshDist : false;
-    if (e.timer > 0 && !far) return;
+    if ((e.timer > 0 || punish) && !far) return;
     e.fresh = false;
     e.state = 'pursue';
     e.reattackAt = Math.max(e.reattackAt, now + def.reattackDelay * (1.3 - 0.6 * e.skill));
@@ -1421,7 +1477,10 @@ function hunterBrain(e, ctx, desired) {
       const ps = p.vel.length();
       if (see && ps > R.cruise * 0.8 && -p.vel.dot(_s1) / (ps * d) > 0.9) reachable = false;   // he faces it: no trade
       // the lock is announced lockWarn s before it can arrive: no run he cannot see coming
-      if (see && reachable && d < def.commitRange * sk(e, 0.2) && tgo < def.attackTime * 0.75 && tgo > def.lockWarn + 0.4 && nose > def.commitCone && now >= e.reattackAt && gate) {
+      // teaching version (low mission skill): the lock comes teach.lock s before it can arrive
+      const lockOk = teach ? tgo > def.teach.lock - 0.5 && tgo < def.teach.lock + 1.5 && d < Math.max(def.commitRange, vAttack * (def.teach.lock + 1.5))
+        : d < def.commitRange * sk(e, 0.2) && tgo < def.attackTime * 0.75 && tgo > def.lockWarn + 0.4;
+      if (see && reachable && lockOk && nose > def.commitCone && now >= e.reattackAt && gate) {
         e.commitHold += dt;
         if (e.commitHold >= lerp(0.6, 0.1, e.skill)) {         // reaction time
           e.state = 'attack'; e.attackT = 0; e.commitHold = 0; e.lockedOn = true; e.repos = 0; e.lockAt = now;
@@ -1576,7 +1635,7 @@ export function initBrain(e, ctx) {
   e.repos = 0; e.lockAt = -1e9; e.runInAt = -1; e.bayOpen = 0; e.strobe = 0; e.splitOpen = 0; e.minSpeed = 0; e.fresh = false; e.pW = 0; e.pPsi = null; e.evadeCd = 0; e.jinked = false; e.jinkCount = 0; e.popUntil = -1; e.popCd = 0; e.popMode = 0; e.popY = 0; e.passes = 0; e.deflectUntil = 0;
   e.jinkT = 0; e.jinkCd = 0; e.bendSlow = 0; e.jinkSide = ctx.rng() < 0.5 ? -1 : 1; e.routeProgress = 0;
   e.scatterCd = ctx.rng(); e.lowUntil = 0; e.planned = false; e.diveBearing = 0;
-  e.attackEta = -1; e.runArmed = false; e.runPsi = 0; e.aimFrozen = false; e.punishUntil = -1; e.evadesPass = 0; e.outruns = 0; e.raidUntil = -1; e.raidHit = false;
+  e.attackEta = -1; e.runArmed = false; e.runPsi = 0; e.aimFrozen = false; e.chasedT = 0; e.tiredUntil = -1e9; e.tired = 0; e.punishUntil = -1; e.punishPast = false; e.punishFrom = -1; e.evadesPass = 0; e.outruns = 0; e.raidUntil = -1; e.raidHit = false;
   if (def.brain === 'hunter') e.runAim = new THREE.Vector3();
   e.initState = INIT_STATE[def.brain] || 'idle';
   e.state = e.initState;

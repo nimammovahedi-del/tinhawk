@@ -34,6 +34,7 @@ export const ENEMY_TYPES = {
     radius: 1.6, hp: 1, speed: 30, evadeSpeed: 33, accel: 26, turnAccel: 34,   // evadeSpeed < player cruise: a tail chase closes at 4-5 m/s
     damage: 12, score: 100, threat: 1,
     ramMinClosing: 4,              // the first enemy: catching it from behind at cruise counts
+    tireAfter: 3, tireRange: 320, tireSpeed: 16, tireTime: 8, tireRecover: 4,   // a long tail chase tires it (temporary speed, base speeds unchanged)
     alt: [26, 60], clearance: 12, lookTime: 2.2, lookMin: 30,
     terminalRange: 90, separation: 7, mass: 1, ramHull: 2, bumpHull: 10,
     // evasion scales with skill: it only breaks from a fast closing player (evadeClosing), at
@@ -53,10 +54,10 @@ export const ENEMY_TYPES = {
     radius: 2.0, hp: 1, speed: 26, diveSpeed: 48, accel: 22, turnAccel: 16,
     diveAccel: 30, diveEntryAccel: 42, diveEntryTime: 1.1, diveTurnAccel: 9,
     diveAngle: 38 * Math.PI / 180, cruiseAlt: 140,
-    diveGap: 1.6,        // squads: seconds between dives (staggered)
+    diveGap: 3.5,        // squads: seconds between dives (staggered; + windupTime): a defender can take one per gap
     jinkRange: 80, jinkTime: 0.7, jinkSpeed: 34,   // one jink from a close player before it commits
     jinkRange2: [80, 110],         // skill >= 0.5: a second jink, from this far (skill 0.5 .. 1)
-    windupTime: 1.2, windupClimb: 5,  // telegraph: a nose-up wing-over with a strobe before the dive
+    windupTime: 1.6, windupClimb: 5,  // telegraph: a nose-up wing-over with a strobe before the dive
     diveAbortTime: 1.5,  // target destroyed this early in the dive: pull out and pick another
     diveMaxTime: 9,      // never longer than this in a dive: it finishes into the ground
     damage: 45, score: 200, threat: 3,
@@ -97,7 +98,8 @@ export const ENEMY_TYPES = {
     alt: [25, 55], clearance: 9, lookTime: 2, lookMin: 24,
     terminalRange: 80, separation: 5, mass: 0.5, ramHull: 1, bumpHull: 6,
     flock: { radius: 24, cohesion: 0.6, alignment: 0.8, separation: 2.2, home: 1.0 },
-    scatterRange: 45, scatterTime: 0.7, scatterCooldown: 4.5, reformTime: 2.4,   // scatter from a charging player, then regroup
+    scatterRange: 45, scatterTime: 0.7, scatterCooldown: 4.5, roofFloor: 8, roofOwn: 14, reformAbove: 15,   // terminal attack stays 8 m over roofs except onto its own target; re-forms 15 m above the pilot
+    reformTime: 2.4,   // scatter from a charging player, then regroup
     prefs: { village: 1.3, plant: 1.0, relay: 1.0 },
     visual: { pitchFollow: 0.3, tilt: 0.014, bank: 0.03, maxBank: 0.8 },
     size: 0.9,
@@ -189,9 +191,11 @@ export const ENEMY_TYPES = {
     freshDist: 260,                // after 3 repositions in a row it extends until this far, then a fresh approach
     evadeTime: 1.5,                // player on its tail: hard break turn this long
     evadeCooldown: 9,              // s between evade checks
+    teach: { skill: 0.4, lock: 6, extendMul: 2, maxEvades: 1, punishOver: -12, pursueOver: -3 },   // below skill 0.4: lock 6 s before impact, longer extends, one evade, slower punish window
     maxEvadesPerPass: 2,           // evades between two runs at most (none in the extend after a run)
-    punishTime: 3.0,              // s of straight extend, no evade, after a run that missed
-    punishOver: -3,                // m/s over his cruise during that extend (his boost closes at ~16 m/s)
+    punishTime: 4.0,               // s of straight extend (tail to him, overshooting past), no evade, after a run that missed
+    punishTimeMax: 9, punishWaitMax: 7, punishCoastOver: -12,   // window up to 8 s if he starts far back; coasts at ~26 m/s up to 7 s while he turns round
+    punishOver: -8,                // m/s over his cruise during that extend (~30 m/s: even his cruise closes at 8)
     breakWindow: 3.0, breakLate: 0.3, breakTurn: 25 * Math.PI / 180,   // a break of breakTurn between breakWindow and breakLate s out beats the run
     aimFreeze: 0.8,                // last s of a run: straight-line aim point, no more re-leading
     raidTime: [12, 15], raidAlt: 15, raidReach: 35, raidDamage: 20,   // after 2 out-run runs: raid the nearest site

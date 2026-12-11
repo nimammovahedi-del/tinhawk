@@ -302,7 +302,9 @@ export function createFx(game) {
       const t = DB.life[i];
       _axis.set(DB.ax[i * 3], DB.ax[i * 3 + 1], DB.ax[i * 3 + 2]);
       _q.setFromAxisAngle(_axis, DB.rot[i]);
-      const s = DB.s[i] * (t < 0.5 ? t / 0.5 : 1);
+      // a chunk right at the lens is a screen-filling slab: it shrinks to nothing inside about a metre and is full size from 4 m
+      const cp = game.camera?.position, cd = cp ? Math.hypot(DB.x[i] - cp.x, DB.y[i] - cp.y, DB.z[i] - cp.z) : 9;
+      const s = DB.s[i] * (t < 0.5 ? t / 0.5 : 1) * Math.max(0, Math.min(1, (cd - 1.2) / 2.8));
       debrisMesh.setMatrixAt(k++, _m.compose(_p.set(DB.x[i], DB.y[i], DB.z[i]), _q, _s.set(s, s * 0.45, s * 0.8)));
     }
     debrisMesh.count = k;
@@ -339,6 +341,8 @@ export function createFx(game) {
     for (let i = wrecks.length - 1; i >= 0; i--) {
       const w = wrecks[i], m = w.mesh, p = m.position;
       w.t += dt;
+      // the hull of a drone just rammed starts on top of the camera: it shows once it is clear of the lens
+      { const cp = game.camera?.position; if (cp) m.visible = w.t > 1.2 || p.distanceTo(cp) > Math.max(5, w.r * 3); }
       if (w.state === 'fall') {
         w.vel.y -= (w.big ? 6 : 13) * dt; w.vel.multiplyScalar(Math.exp(-0.15 * dt));
         p.addScaledVector(w.vel, dt);

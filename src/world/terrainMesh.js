@@ -122,6 +122,24 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
               gRc = mix(gRc, gRc * vec3(1.08, 1.0, 0.86), clamp((gT2.g - 0.5) * 2.5, 0.0, 1.0));     // iron staining
               diffuseColor.rgb = mix(diffuseColor.rgb, gRc, gRk * (1.0 - gM.a * 0.6));
             }
+            // ---- open hill variation (unpainted grass only): bracken drifts, pale dry crests, exposed soil
+            //      scars on steeper faces and sheep tracks contouring the slopes
+            {
+              vec4 gCo = texture2D(gClass, gUv);
+              float gOpen = mix(1.0 - gM.a, 1.0 - smoothstep(0.08, 0.25, max(gCo.r, max(gCo.g, gCo.b))), gHasClass) * (1.0 - gRk) * step(1.5, gWPos.y - ${WATER_LEVEL.toFixed(2)}), gS = 1.0 - normalize(gWN).y;
+              if (gOpen > 0.01) {
+                float gBrN = gL.r * 0.45 + gMid.b * 0.55 + (texture2D(gDetail, gWPos.xz * 0.006 + 0.61).g - 0.5) * 0.5;
+                float gBr = smoothstep(0.56, 0.62, gBrN + gF.g * 0.12 * (1.0 - smoothstep(40.0, 160.0, gDist))) * smoothstep(0.0, 0.04, gS + 0.02);
+                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.95, 0.5, 0.28) * (0.8 + 0.3 * gF.r), gBr * 0.9 * gOpen);   // rust-brown bracken, well darker than grass
+                float gCrest = smoothstep(12.0, 50.0, gWPos.y) * (1.0 - smoothstep(0.04, 0.14, gS)) * smoothstep(0.4, 0.6, gL.g + 0.2);
+                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.18, 1.1, 0.8), gCrest * 0.5 * gOpen);
+                float gScar = smoothstep(0.09, 0.17, gS) * smoothstep(0.6, 0.72, gMid.r + (gF.g - 0.5) * 0.3 * (1.0 - smoothstep(60.0, 200.0, gDist)));
+                diffuseColor.rgb = mix(diffuseColor.rgb, gRock * vec3(0.86, 0.74, 0.6) * (0.8 + 0.4 * gF.b), gScar * 0.75 * gOpen);
+                float gTr = abs(fract(gWPos.y * 0.33 + (gMid.r - 0.5) * 1.4) - 0.5);
+                float gTrack = (1.0 - smoothstep(0.012, 0.035, gTr)) * smoothstep(0.05, 0.1, gS) * (1.0 - smoothstep(0.32, 0.45, gS)) * smoothstep(0.45, 0.6, gL.g + gMid.g * 0.4) * (1.0 - smoothstep(120.0, 320.0, gDist));
+                diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.1, 0.95, 0.75), gTrack * 0.6 * gOpen);
+              }
+            }
             // ---- close-range detail (about 1.5 m tiling) chosen per ground class; full inside 40 m, gone by 140 m
             float gNear = (1.0 - smoothstep(40.0, 140.0 * gNearK, gDist)) * gHasClass;
             // a 60 m macro variation that breaks up any tiling
@@ -147,7 +165,8 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
               m = mix(m, mAs, wAs); h += wAs * (n2 * 0.25 + agg * 0.2);
               // cobbles: offset rows of rounded setts
               vec2 cq = p / 0.3; cq.x += floor(cq.y) * 0.5; vec2 cf = fract(cq) - 0.5; float cid = fract(sin(dot(floor(cq), vec2(12.9, 78.2))) * 43758.5);
-              float sett = 1.0 - smoothstep(0.3, 0.47, length(cf * vec2(1.0, 1.2)));
+              float settAA = 1.0 - smoothstep(0.35, 0.9, max(fwidth(p.x), fwidth(p.y)) / 0.3);
+              float sett = mix(0.62, 1.0 - smoothstep(0.3, 0.47, length(cf * vec2(1.0, 1.2))), settAA);
               m = mix(m, vec3(0.55 + 0.5 * sett * (0.75 + 0.5 * cid)) * (0.9 + 0.2 * n1), wCob); h += wCob * sett;
               // gravel: pebbles of mixed tone
               float peb = smoothstep(0.52, 0.6, n2), pebT = texture2D(gDetail, p * 3.3 + 0.9).g;
@@ -158,8 +177,9 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
               // fields: furrows along the parcel's row direction, clods on the ridges
               float fb = gC.b, dir1 = (fb > 0.35 && fb < 0.56) || fb > 0.82 ? 1.0 : 0.0, crop = step(0.56, fb);
               float fc = dir1 > 0.5 ? dot(p, vec2(gFieldCS.x, gFieldCS.y)) : dot(p, vec2(-gFieldCS.y, gFieldCS.x));
-              float ridge = 0.5 + 0.5 * sin(fc * 8.38 + (n1 - 0.5) * 1.6), clod = smoothstep(0.55, 0.7, n2);
-              vec3 mF = vec3(0.66 + 0.42 * ridge + 0.14 * clod) * mix(vec3(1.0), vec3(0.92, 1.04, 0.86), crop * (1.0 - ridge));
+              float rowAA = 1.0 - smoothstep(0.9, 2.2, fwidth(fc * 8.38));   // rows thinner than a pixel fade to their average instead of shimmering
+              float ridge = mix(0.5, 0.5 + 0.5 * sin(fc * 8.38 + (n1 - 0.5) * 1.6), rowAA), clod = smoothstep(0.55, 0.7, n2);
+              vec3 mF = vec3(0.7 + 0.32 * ridge + 0.14 * clod) * mix(vec3(1.0), vec3(0.92, 1.04, 0.86), crop * (1.0 - ridge));
               m = mix(m, mF, wF); h += wF * (ridge * 0.9 + clod * 0.3);
               // banks: rippled sand above the water, dark smooth mud at the waterline
               float rip = 0.5 + 0.5 * sin(dot(p, vec2(0.83, 0.55)) * 5.1 + n1 * 4.0), mud = 1.0 - smoothstep(0.3, 1.4, gw);
@@ -184,7 +204,7 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
           if (gHk > 0.0) normal = normalize(abs(gDet) * normal - gGrad);
         }`);
     };
-    material.customProgramCacheKey = () => 'terrain-macro-3';
+    material.customProgramCacheKey = () => 'terrain-macro-4';
   }
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrain';

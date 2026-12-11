@@ -8,6 +8,7 @@
 import { Vector3 } from 'three';
 import { LAYOUT } from '../world/layout.js';
 import { TUNING } from '../config.js';
+import { keysOf, keyLabel, getKeysVersion } from '../core/input.js';
 
 const FALLBACK = {
   col: '#ffffff', enemy: '#ff5a4a', accent: '#ffd24a', warn: '#ffb020',
@@ -129,7 +130,7 @@ export function createHud(game) {
   const deflect = { age: 99, need: 0, speed: 0, weak: 0 }; let weakTold = false;
   let armFailT = -99, armFailReason = '';
   // per-frame placed label rectangles (x, y, w, h), so labels nudge or drop instead of piling up
-  const LBL = 64, lblR = new Float32Array(LBL * 4); let nLbl = 0;
+  const LBL = 160, lblR = new Float32Array(LBL * 4); let nLbl = 0;
   // off-screen edge markers (enemy chevrons + mission markers), merged by type within 8 degrees, at most 6
   const EDGE = 40, EDGE_MAX = 6, edgeAng = new Float32Array(EDGE), edgePri = new Float32Array(EDGE), edgeAx = new Float32Array(EDGE), edgeAy = new Float32Array(EDGE);
   const edgeSrc = new Int16Array(EDGE), edgeRef = new Int16Array(EDGE), edgeCnt = new Int16Array(EDGE), edgeOrd = new Int16Array(EDGE), edgeDr = new Float32Array(EDGE);
@@ -170,8 +171,19 @@ export function createHud(game) {
   // ---- events ----
   const offs = [];
   const on = (n, f) => { if (game.events) offs.push(game.events.on(n, f)); };
-  on('player:damaged', e => { redFlash = clamp01(Math.max(redFlash, 0.45 + (e && e.amount ? e.amount / 40 : 0))); });
-  on('ram', () => { whiteFlash = 0.32; });
+  on('player:damaged', e => {
+    redFlash = clamp01(Math.max(redFlash, 0.45 + (e && e.amount ? e.amount / 40 : 0)));
+    // the hull cost of the contact just reported goes on the ram popup
+    const c = e && e.cause;
+    if (clock - popT < 0.35 && (c === 'ram' || c === 'bump' || c === 'armor' || c === 'hunter')) { popHull += +e.amount || 0; popStr = ''; }
+  });
+  on('ram', e => {
+    whiteFlash = 0.32;
+    popWord = e && e.trade ? 'TRADE: BOTH DOWN' : e && e.killed ? (e.boosted ? 'BOOSTED RAM' : 'CLEAN RAM') : 'HIT: NOT DOWN YET';
+    popGood = !!(e && e.killed); popT = clock; popHull = 0; popStr = '';
+  });
+  on('bump', e => { if (e && e.immune) popWord = 'NO EFFECT: IT IS SHIELDED'; else popWord = 'TOO SLOW: BUMP'; popGood = false; popT = clock; popHull = 0; popStr = ''; });
+  on('ram:deflect', () => { popWord = 'ARMOUR HELD'; popGood = false; popT = clock; popHull = 0; popStr = ''; });
   on('player:destroyed', e => { lastCause = (e && e.cause) || ''; });
   on('player:launch', () => { lastCause = ''; flyTime = 0; mah = 0; lastBat = -1; });
   on('wave:countdown', e => { nextBoss = !!(e && e.boss); });
@@ -275,6 +287,15 @@ export function createHud(game) {
   }
   // nearing the map edge: TURN BACK with the distance while the event keeps firing
   let bndD = 0, bndT = 0, fwdOnlyT = 0;
+  // ram feedback popup: what the contact did, in plain words, with its hull cost
+  let popWord = '', popStr = '', popT = -99, popHull = 0, popGood = false;
+  function ramPopup() {
+    const age = clock - popT; if (age > 1.6 || !popWord) return;
+    if (!popStr) popStr = popWord + (popHull >= 0.5 ? '   -' + Math.round(popHull) + ' HULL' : '');
+    ga(age < 1.1 ? 1 : 1 - (age - 1.1) / 0.5); // fades, never blinks
+    tx(popStr, cx, cy + 80 * u, popGood ? (H.osd ? H.col : H.good) : (H.osd ? OSD_HOT : H.warn), 'center', Math.max(12, Math.round(fs * 0.95)));
+    ga(1);
+  }
   on('player:boundary', e => { bndD = Math.max(0, +(e && e.distance) || 0); bndT = 0.8; });
   const bndStr = n => n + 'M TO THE EDGE';
   on('ram:deflect', e => {
@@ -351,8 +372,8 @@ export function createHud(game) {
   function place(x, y, w, px, lines, align, force) {
     const h = px * 1.2 * lines, x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     if (force) { lblAdd(x0, y - px * 0.6, w, h); return y; }
-    for (let k = 0; k < 4; k++) {
-      const dy = k === 0 ? 0 : k === 1 ? h : k === 2 ? -h : 2 * h;
+    for (let k = 0; k < 7; k++) { // nudge apart vertically: 0, +h, -h, +2h, -2h, +3h, -3h
+      const dy = k === 0 ? 0 : (k % 2 ? 1 : -1) * Math.ceil(k / 2) * h;
       if (!lblHit(x0, y - px * 0.6 + dy, w, h, true)) { lblAdd(x0, y - px * 0.6 + dy, w, h); return y + dy; }
     }
     return NaN;
@@ -609,7 +630,7 @@ export function createHud(game) {
       if (piloting) drawFlightPath();
     }
     if (live) { drawReticle(); aimPoint(game.player); }
-    captureHint(); centreCaptions(); breakCue();
+    captureHint(); centreCaptions(); breakCue(); ramPopup();
     if (showGame) drawScoreBlock(sys);
     objBottom = showObj ? drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u) : 112 * u;
     drawTopCentre(sys);
@@ -871,7 +892,7 @@ export function createHud(game) {
     const kind = m.kind || 'waypoint', c = markerColor(kind), sm = Math.round(fs * (H.osd ? 0.68 : 0.8));
     const rx = W * 0.36, ry = Hh * 0.38;
     let px = cx + ax * rx, py = cy + ay * ry;
-    const ang = Math.atan2(ay * ry, ax * rx), s = 7 * u;
+    const gate = kind === 'gate', ang = Math.atan2(ay * ry, ax * rx), s = (gate ? 11 : 7) * u;
     // keep the edge marker out of reserved blocks (objective list, radio, scope): slide it along the edge
     const px0 = px, py0 = py, side = Math.abs(ax) > Math.abs(ay);
     for (let k = 0; k < 16 && lblHit(px - 14 * u, py - 14 * u, 28 * u, 28 * u, false); k++) {
@@ -881,12 +902,16 @@ export function createHud(game) {
     lblAdd(px - 12 * u, py - 12 * u, 24 * u, 24 * u);
     ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
     ctx.beginPath(); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, -s * 0.8); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, s * 0.8);
-    line(c, Math.max(1.6, 2 * u));
+    if (gate) { // the next ring: larger, bright, with a dark edge so it reads over haze and sky
+      ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = Math.max(4.5, 5 * u); ctx.stroke();
+      ctx.strokeStyle = H.osd ? H.col : c; ctx.lineWidth = Math.max(2.2, 2.6 * u); ctx.stroke();
+    } else line(c, Math.max(1.6, 2 * u));
     ctx.restore();
-    markerGlyph(kind, px, py, 5.5 * u, c);
+    if (gate) { ctx.beginPath(); ctx.arc(px, py, 7.5 * u, 0, 6.2832); ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = Math.max(4, 4.5 * u); ctx.stroke(); ctx.strokeStyle = H.osd ? H.col : c; ctx.lineWidth = Math.max(2, 2.2 * u); ctx.stroke(); plain(); }
+    else markerGlyph(kind, px, py, 5.5 * u, c);
     const dStr = cf(20 + i, dr * (H.osd ? 1 : -1), H.osd ? distO : distL);
     const lab = kind === 'gate' ? cf(50 + i, dr, gateStr) : kind === 'land' ? cf(80 + i, dr, landStr) : dStr;
-    ptx(count > 1 ? count + (H.osd ? 'X ' : 'x ') + lab : lab, px - ax * 24 * u, py - ay * 14 * u + (ay > 0.5 ? -4 * u : 6 * u), c, 'center', sm);
+    ptx(count > 1 ? count + (H.osd ? 'X ' : 'x ') + lab : lab, px - ax * (gate ? 30 : 24) * u, py - ay * (gate ? 20 : 14) * u + (ay > 0.5 ? -4 * u : 6 * u), gate && H.osd ? H.col : c, 'center', gate ? Math.round(fs * 0.8) : sm);
   }
   /** Markers on a radar / scope disc (centre rx, ry, radius R). */
   function radarMarkers(pp, rx, ry, R, rightX, rightZ) {
@@ -919,20 +944,30 @@ export function createHud(game) {
     const st = game.settings || {};
     return (fl.mode || st.flightMode) === 'acro' || !!(fl.rigid || st.rigidCam);
   }
+  // live key names for the prompts (rebinding), rebuilt only when the bindings change
+  let kVer = -1; const KS = Object.create(null);
+  function ks(id, build) {
+    const v0 = getKeysVersion();
+    if (v0 !== kVer) { kVer = v0; for (const k in KS) delete KS[k]; }
+    let v = KS[id]; if (v === undefined) v = KS[id] = build();
+    return v;
+  }
+  const kn = a => { const c = keysOf(a)[0]; return c ? keyLabel(c).toUpperCase() : 'UNBOUND'; };
+  const pitStr = n => n + 'S LEFT';
   function liftHint(fl, pad) {
     const rate = rateLayout(fl);
     if (pad) return rate ? (game.settings && game.settings.throttleMode === 'stick' ? 'LEFT STICK UP TO LIFT OFF' : 'SQUEEZE  RT  TO LIFT OFF') : 'HOLD  A  TO LIFT OFF';
-    return rate ? 'RAISE THROTTLE  (W)' : 'HOLD  SPACE  TO LIFT OFF';
+    return rate ? ks('lr', () => 'RAISE THROTTLE  (' + kn('forward') + ')') : ks('la', () => 'HOLD  ' + kn('up') + '  TO LIFT OFF');
   }
   function liftSub(fl, pad) {
     const rate = rateLayout(fl);
     if (pad) return rate ? 'RIGHT STICK ROLL / PITCH  -  LEFT STICK YAW' : 'LEFT STICK MOVES  -  RIGHT STICK AIMS';
-    return rate ? 'A / D ROLL  -  ARROWS PITCH AND YAW' : 'W FORWARD  -  MOUSE STEERS';
+    return rate ? ks('sr', () => kn('left') + ' / ' + kn('right') + ' ROLL  -  ' + (kn('pitchU') === 'UP' && kn('yawL') === 'LEFT' ? 'ARROWS' : kn('pitchU') + ' ' + kn('pitchD') + ' ' + kn('yawL') + ' ' + kn('yawR')) + ' PITCH AND YAW') : ks('sa', () => kn('forward') + ' FORWARD  -  MOUSE STEERS');
   }
   function armHint(fl, pad) {
     const rate = rateLayout(fl);
     if (pad) return rate ? 'PRESS  BACK  TO ARM' : 'PRESS  A  TO ARM';
-    return rate ? 'PRESS  E  TO ARM' : 'PRESS  E  OR  SPACE  TO ARM';
+    return rate ? ks('ar', () => 'PRESS  ' + kn('arm') + '  TO ARM') : ks('aa', () => kn('arm') === 'SPACE' ? 'PRESS  SPACE  TO ARM' : 'PRESS  ' + kn('arm') + '  OR  SPACE  TO ARM');
   }
   function drawGroundPanel(pl, pstate) {
     const fl = pl.flight || {}, pad = deviceIsPad();
@@ -941,8 +976,8 @@ export function createHud(game) {
     if (!H.osd) { plain(); ctx.fillStyle = H.panel; ctx.fillRect(cx - 250 * u, yS - 30 * u, 500 * u, 162 * u); ctx.beginPath(); ctx.rect(cx - 250 * u, yS - 30 * u, 500 * u, 162 * u); stk(H.col, lwu()); }
     if (pstate === 'flipped') {
       if (blinkOn(1.5)) tx('TURTLE', cx, yS, H.hot, 'center', big);
-      tx(pad ? 'HOLD  BACK  TO FLIP OVER' : 'HOLD  E  TO FLIP OVER', cx, yS + 30 * u, H.hi, 'center', md);
-      tx(pad ? 'OR HOLD  Y  TO SELF-DESTRUCT' : 'OR HOLD  R  TO SELF-DESTRUCT', cx, yS + 52 * u, H.dim, 'center', sm);
+      tx(pad ? 'HOLD  BACK  TO FLIP OVER' : ks('fl', () => 'HOLD  ' + kn('arm') + '  TO FLIP OVER'), cx, yS + 30 * u, H.hi, 'center', md);
+      tx(pad ? 'OR HOLD  Y  TO SELF-DESTRUCT' : ks('sd', () => 'OR HOLD  ' + kn('selfDestruct') + '  TO SELF-DESTRUCT'), cx, yS + 52 * u, H.dim, 'center', sm);
       return;
     }
     if (pstate === 'ready') {
@@ -972,12 +1007,22 @@ export function createHud(game) {
       const full = bat > 0.985 && hull > 0.985;
       tx('LANDED' + (pn ? '  ' + pn : ''), cx, cy - 58 * u, H.col, 'center', md);
       if (clock - landT < 2.5) tx(landQ > 0.75 ? 'SOFT LANDING' : landQ > 0.4 ? 'FIRM LANDING' : 'HARD LANDING', cx, cy - 80 * u, landQ > 0.4 ? H.hi : H.hot, 'center', sm);
-      const st = charging ? (full ? 'CHARGED' : 'CHARGING') : full ? 'READY' : pl.onPad === null ? 'NOT ON A PAD' : 'ON PAD';
-      if (charging && !full) ga(0.55 + 0.45 * Math.abs(Math.sin(clock * 2.5))); tx(st, cx, yS, charging || full ? H.col : H.wrn, 'center', Math.round(fs * 1.5)); ga(1);
+      const svc = pl.pitProgress != null && pl.onPad != null, svcDone = svc && pl.pitProgress > 0.995;
+      const st = svc ? (svcDone ? 'READY' : 'SERVICING') : charging ? (full ? 'CHARGED' : 'CHARGING') : full ? 'READY' : pl.onPad === null ? 'NOT ON A PAD' : 'ON PAD';
+      if ((svc ? !svcDone : charging && !full) && !(game.settings && game.settings.flashes === 'reduced')) ga(0.55 + 0.45 * Math.abs(Math.sin(clock * 2.5))); tx(st, cx, yS, charging || full ? H.col : H.wrn, 'center', Math.round(fs * 1.5)); ga(1);
       const bw = 190 * u, bx = cx - bw / 2 + 16 * u;
-      tx('BATT', bx - 10 * u, yS + 30 * u, H.col, 'right', sm); segBar(bx, yS + 26 * u, bw, 9 * u, bat, 16, bat < 0.25 ? H.wrn : H.col, null); tx(Math.round(bat * 100) + '%', bx + bw + 8 * u, yS + 30 * u, H.col, 'left', sm);
-      tx('REPAIR', bx - 10 * u, yS + 50 * u, H.col, 'right', sm); segBar(bx, yS + 46 * u, bw, 9 * u, hull, 16, hull < 0.3 ? H.wrn : H.col, null); tx(Math.round(hull * 100) + '%', bx + bw + 8 * u, yS + 50 * u, H.col, 'left', sm);
-      tx(liftHint(fl, pad).replace(' TO LIFT OFF', ' TO TAKE OFF'), cx, cy + 162 * u, H.dim, 'center', sm);
+      const pp = pl.pitProgress, onPad = pl.onPad !== null && pl.onPad !== undefined;
+      if (pp != null && onPad) { // one SERVICE bar (battery swap and repair together) with the seconds left
+        const v = clamp01(pp), done = v > 0.995;
+        tx('SERVICE', bx - 10 * u, yS + 34 * u, H.col, 'right', sm); segBar(bx, yS + 30 * u, bw, 10 * u, v, 16, H.col, null);
+        tx(done ? 'DONE' : cf(596, Math.max(1, Math.ceil(pl.pitEta || 0)), pitStr), bx + bw + 8 * u, yS + 34 * u, H.col, 'left', sm);
+        if (done) tx(ks(pad ? 'rdp' : 'rdk', () => pad ? (rateLayout(fl) ? 'READY: SQUEEZE RT TO TAKE OFF' : 'READY: HOLD  A  TO TAKE OFF') : (rateLayout(fl) ? 'READY: RAISE THROTTLE (' + kn('forward') + ') TO TAKE OFF' : 'READY: HOLD  ' + kn('up') + '  TO TAKE OFF')), cx, yS + 60 * u, H.hi, 'center', md);
+        else tx(liftHint(fl, pad).replace(' TO LIFT OFF', ' TO TAKE OFF NOW'), cx, cy + 162 * u, H.dim, 'center', sm);
+      } else {
+        tx('BATT', bx - 10 * u, yS + 30 * u, H.col, 'right', sm); segBar(bx, yS + 26 * u, bw, 9 * u, bat, 16, bat < 0.25 ? H.wrn : H.col, null); tx(Math.round(bat * 100) + '%', bx + bw + 8 * u, yS + 30 * u, H.col, 'left', sm);
+        tx('REPAIR', bx - 10 * u, yS + 50 * u, H.col, 'right', sm); segBar(bx, yS + 46 * u, bw, 9 * u, hull, 16, hull < 0.3 ? H.wrn : H.col, null); tx(Math.round(hull * 100) + '%', bx + bw + 8 * u, yS + 50 * u, H.col, 'left', sm);
+        tx(liftHint(fl, pad).replace(' TO LIFT OFF', ' TO TAKE OFF'), cx, cy + 162 * u, H.dim, 'center', sm);
+      }
     }
   }
 
@@ -1767,7 +1812,7 @@ export function createHud(game) {
     lblAdd(W - 140 * u, Hh - 150 * u, 140 * u, 150 * u); // scope
     if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); drawEdges(); layer(1); if (piloting) drawFlightPath(); }
     if (live) { osdCross(); aimPoint(pl); }
-    captureHint(); centreCaptions(); breakCue();
+    captureHint(); centreCaptions(); breakCue(); ramPopup();
     const yObj = osdLinkBlock(pl, sys, mx, my, hasPl);
     layer(0.75);
     layer(1); // pending objectives: OSD white with the full dark edge (done ones are dimmed in drawObjectives)
@@ -1841,7 +1886,7 @@ export function createHud(game) {
       for (let i = 0; i < pads.length; i++) {
         const pp = pads[i] && (pads[i].pos || pads[i]); if (!pp) continue;
         const dh = Math.hypot(plh.pos.x - pp.x, plh.pos.z - pp.z), up = plh.pos.y - (pp.y || 0);
-        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { tx(deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : 'HOLD  C  TO DESCEND AND LAND', cx, cy + 190 * u, H.osd ? H.col : H.hi, 'center', Math.round(fs * 1.05)); break; }
+        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { tx(deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : ks('dl', () => 'HOLD  ' + kn('down') + '  TO DESCEND AND LAND'), cx, cy + 190 * u, H.osd ? H.col : H.hi, 'center', Math.round(fs * 1.05)); break; }
       }
     }
   }

@@ -78,53 +78,86 @@ function broadleaf(wood, seed, { lobes, R, ratio = 1.05, trunkF = 0.27, spread =
       return tint * (0.34 + 0.7 * Math.pow(up, 0.75)) * (0.72 + 0.36 * out);
     }, x, y, z, 0, rng() * 6, 0));
   });
-  const cg = merge(crown); softNormals(cg, lean, cy0, leanZ, -1e9, 0.25);
+  const cards = [];
+  // broken edge up close: small tilted leaf-clump cards scattered over the lump surfaces (near mesh only)
+  if (detail >= 2 || bush) {
+    centres.forEach(([x, y, z, r], k) => {
+      const nC = bush ? 5 : (k < 2 ? 22 : 12);
+      for (let c = 0; c < nC; c++) {
+        let dx = rng() * 2 - 1, dy = rng() * 1.6 - 0.45, dz = rng() * 2 - 1; const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+        const sz = r * (0.3 + rng() * 0.18), g = new THREE.CircleGeometry(sz * 0.5, 5);
+        g.rotateZ(rng() * 6.28); g.rotateX(-Math.asin(Math.max(-1, Math.min(1, dy))) + (rng() - 0.5) * 0.9); g.rotateY(Math.atan2(dx, dz));
+        const up = Math.min(1, Math.max(0, (y + dy * r - yLo) / (yHi - yLo))), sh = (0.5 + 0.7 * Math.pow(up, 0.7)) * (0.95 + rng() * 0.2);
+        cards.push(part(g, '#ffffff', () => sh * (0.9 + rng() * 0.22), x + dx * r * (1.06 + rng() * 0.2), y + dy * r * (1.04 + rng() * 0.14), z + dz * r * (1.06 + rng() * 0.2)));
+      }
+    });
+  }
+  const cg = merge(cards.length ? [...crown, ...cards] : crown); softNormals(cg, lean, cy0, leanZ, -1e9, 0.35);
   list.push(cg);
   return merge(list);
 }
 
-/** conifer: a visible trunk and ragged, drooping tiers with closed undersides */
-function conifer(wood, seed, { tiers, H, R, narrow = 1 }) {
-  const rng = mulberry32(seed), list = [], SEG = 12, base = H * 0.14;
-  list.push(part(bar([0, -0.4, 0], [0, H * 0.75, 0], 0.32 * R / 3, 0.1, 7), wood, (x, y) => 1.9 + 0.3 * Math.min(1, y / H)));
+/** conifer: a visible trunk and 5-7 overlapping tiers, each a ring of 7-9 drooping bough lobes whose
+ *  ragged lower edge curls down and out, then back in to the trunk (no flat undersides). Tiers are
+ *  rotated against each other and drift slightly off-axis; inside dark, tips light. */
+function conifer(wood, seed, { tiers, H, R, narrow = 1, seg = 14 }) {
+  const rng = mulberry32(seed), list = [], SEG = seg, base = H * 0.16;
+  list.push(part(bar([0, -0.4, 0], [0, H * 0.8, 0], 0.3 * R / 3, 0.08, 7), wood, (x, y) => 1.8 + 0.3 * Math.min(1, y / H)));
+  let ox = 0, oz = 0; const lx = (rng() - 0.5) * 0.06, lz = (rng() - 0.5) * 0.06;
   for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1), y = base + f * (H - base) * 0.86, r = (R * Math.pow(1 - f * 0.86, 0.95) + 0.25) * narrow, h = (H - base) / tiers * 1.9;
-    const g = new THREE.ConeGeometry(r, h, SEG, 1, true), p = g.attributes.position, rot = rng() * 6.28;
-    const rag = []; for (let i = 0; i <= SEG; i++) rag.push(0.78 + rng() * 0.42); rag[SEG] = rag[0];
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) > 0) continue;
-      const a = Math.atan2(p.getZ(i), p.getX(i)), si = Math.round(((a / (Math.PI * 2)) + 1) % 1 * SEG) % SEG, k = rag[si];
-      p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, p.getY(i) - r * 0.22 * k);   // droop at the tips
+    const f = t / (tiers - 1), y = base + f * (H - base) * 0.82, r = (R * Math.pow(1 - f * 0.9, 1.05) + 0.25) * narrow, h = (H - base) / tiers * 2.3;   // tiers overlap by about half
+    ox += lx * h; oz += lz * h;
+    const lobes = 7 + Math.floor(rng() * 3), ph = rng() * 6.28, rag = [], rr = [], ll = []; for (let l = 0; l < 9; l++) ll.push(0.6 + rng() * 0.7);   // unequal bough lengths
+    for (let i = 0; i < 27; i++) rr.push(0.7 + rng() * 0.45); for (let i = 0; i < SEG; i++) rag.push(rr[Math.floor(i * 27 / SEG)]);   // same draws at any segment count (near and mid match)
+    // profile (radius fraction, height): crown point, mid bough, drooping tip, curled-under edge, back to the trunk
+    const prof = [[0.04, h * 0.55], [0.55, h * 0.02], [0.92, -h * 0.3], [1.0, -h * 0.22]];   // undersides hidden by the overlap
+    const pos = [], col = [], idx = [];
+    for (let i = 0; i < SEG; i++) {
+      const a = i / SEG * Math.PI * 2, lp = (a + ph) / (Math.PI * 2) * lobes, li = ((Math.round(lp) % lobes) + lobes) % lobes, lob = Math.pow(Math.abs(Math.cos(lp * Math.PI)), 0.7), k = (0.55 + 0.45 * lob * ll[li]) * rag[i] * 1.05;
+      for (let j = 0; j < prof.length; j++) {
+        const [pr, py] = prof[j], rr = r * pr * (j ? k : 1), droop = j >= 2 ? -h * 0.12 * lob * rag[i] : 0;
+        pos.push(Math.cos(a) * rr, py + droop, Math.sin(a) * rr);
+        const sh = j === 0 ? 0.62 : j === 1 ? 0.8 : j === 2 ? 1.0 + 0.25 * lob : j === 3 ? 1.15 + 0.3 * lob * rag[i] : 0.35;
+        const c = sh * (0.84 + 0.26 * f); col.push(c, c, c);
+      }
     }
+    const P = prof.length;
+    for (let i = 0; i < SEG; i++) { const i2 = (i + 1) % SEG; for (let j = 0; j < P - 1; j++) { const a = i * P + j, b = i2 * P + j; idx.push(a, b, a + 1, b, b + 1, a + 1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
     g.computeVertexNormals();
-    const shade = (px, py) => (0.46 + 0.42 * Math.min(1, Math.max(0, (py - (y - h / 2)) / h))) * (0.82 + 0.3 * f);
-    list.push(part(g, '#ffffff', shade, 0, y + h / 2, 0, 0, rot, 0));
-    // underside: a shallow inverted cone from the rim back to the trunk, dark
-    const u = new THREE.ConeGeometry(r * 0.92, h * 0.35, SEG, 1, true); u.rotateX(Math.PI);
-    const up = u.attributes.position; for (let i = 0; i < up.count; i++) { if (up.getY(i) > 0) { const a = Math.atan2(up.getZ(i), up.getX(i)), si = Math.round(((a / (Math.PI * 2)) + 1) % 1 * SEG) % SEG, k = rag[si]; up.setX(i, up.getX(i) * k); up.setZ(i, up.getZ(i) * k); } }
-    u.computeVertexNormals();
-    list.push(part(u, '#ffffff', () => 0.34, 0, y + h * 0.5 - r * 0.2 - h * 0.15, 0, 0, rot, 0));
+    const ng = g.toNonIndexed(); g.dispose();
+    // colours: part() would overwrite, so set them directly
+    const cn = new THREE.BufferGeometry(); cn.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cn.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); cn.setIndex(idx);
+    const cc = cn.toNonIndexed().attributes.color; ng.setAttribute('color', cc);
+    ng.rotateY(rng() * 6.28); ng.translate(ox + (rng() - 0.5) * 0.15, y + h * 0.3, oz + (rng() - 0.5) * 0.15);
+    list.push(ng);
   }
-  { const sp = new THREE.ConeGeometry(0.32 * narrow, H * 0.2, 6, 1, true); list.push(part(sp, '#ffffff', (x, y) => 0.6 + 0.25 * (y / (H * 0.1)), 0, H * 0.93, 0)); }   // narrow spire leader
-  // soften: normals of the tier surfaces lean outward from the axis
+  { const sp = new THREE.ConeGeometry(0.22 * narrow, H * 0.16, 6, 1, true); list.push(part(sp, '#ffffff', (x, yy) => 0.7 + 0.25 * (yy / (H * 0.1)), ox, H * 0.93, oz)); }   // narrow spire leader
+  for (const g of list) for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
   const g = merge(list), p = g.attributes.position, n = g.attributes.normal;
-  for (let i = 0; i < p.count; i++) { if (p.getY(i) < base) continue; const x = p.getX(i), z = p.getZ(i), l = Math.hypot(x, z) || 1; _v.set(n.getX(i) + x / l * 0.5, n.getY(i) + 0.15, n.getZ(i) + z / l * 0.5).normalize(); n.setXYZ(i, _v.x, _v.y, _v.z); }
+  // soften: bough normals lean outward from the axis
+  for (let i = 0; i < p.count; i++) { if (p.getY(i) < base) continue; const x = p.getX(i), z = p.getZ(i), l = Math.hypot(x, z) || 1; _v.set(n.getX(i) + x / l * 0.6, n.getY(i) + 0.2, n.getZ(i) + z / l * 0.6).normalize(); n.setXYZ(i, _v.x, _v.y, _v.z); }
   return g;
 }
 
 /** very low far-field versions, same silhouette and average colour, about 30 triangles */
 function farBroad(wood, R, ratio, trunkF = 0.27, spread = 1) {
   const ch = 2 * R * ratio, tt = ch * trunkF / (1 - trunkF), cy = tt + ch * 0.5;
-  const a = new THREE.OctahedronGeometry(1, 0); a.rotateY(0.4); a.scale(R * 1.02 * spread, ch * 0.46, R * 1.02 * spread);
-  const b = new THREE.OctahedronGeometry(1, 0); b.scale(R * 0.6, ch * 0.3, R * 0.55);
+  // rounded crowns with a flattened underside: octahedra read as dark diamonds and inverted triangles on a far hill
+  const dome = (g, k) => { const q = g.attributes.position; for (let i = 0; i < q.count; i++) if (q.getY(i) < 0) q.setY(i, q.getY(i) * k); g.computeVertexNormals(); return g; };
+  const a = dome(new THREE.IcosahedronGeometry(1, 0), 0.45); a.rotateY(0.4); a.scale(R * 1.02 * spread, ch * 0.5, R * 1.02 * spread);
+  const b = dome(new THREE.IcosahedronGeometry(1, 0), 0.5); b.scale(R * 0.62, ch * 0.32, R * 0.58);
   const tr = new THREE.PlaneGeometry(0.5, tt + 0.6); tr.translate(0, (tt + 0.6) / 2 - 0.4, 0);
-  const sh = (x, y) => 0.6 + 0.22 * Math.max(-1, Math.min(1, y / (ch * 0.4)));
+  const sh = (x, y) => 0.68 + 0.2 * Math.max(-1, Math.min(1, y / (ch * 0.4)));
   return merge([part(tr, wood, () => 1.6), part(a, '#ffffff', sh, 0, cy - ch * 0.04, 0), part(b, '#ffffff', (x, y) => 0.78, R * 0.25, cy + ch * 0.22, 0)]);
 }
 function farCone(wood, R, H) {
+  // one tapered irregular cone (no stacked discs), slightly flared and ragged at the foot
+  const c = new THREE.CylinderGeometry(0.05, R * 0.95, H * 0.86, 5, 1, true), p = c.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i), a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.12 * Math.sin(a * 3 + y * 1.7) + (y < -H * 0.3 ? 0.08 : 0); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); if (y < -H * 0.42) p.setY(i, y - 0.4 * Math.abs(Math.sin(a * 4))); }
+  c.computeVertexNormals();
   return merge([part(new THREE.CylinderGeometry(0.12, 0.25, H * 0.2, 3, 1, true), wood, () => 1.9, 0, H * 0.1 - 0.4, 0),
-    part(new THREE.ConeGeometry(R * 0.95, H * 0.55, 5, 1, true), '#ffffff', () => 0.55, 0, H * 0.14 + H * 0.27, 0),
-    part(new THREE.ConeGeometry(R * 0.62, H * 0.6, 5, 1, true), '#ffffff', () => 0.7, 0, H * 0.52 + H * 0.18, 0)]);
+    part(c, '#ffffff', (x, y) => 0.5 + 0.28 * Math.min(1, Math.max(0, y / (H * 0.86) + 0.5)), 0, H * 0.14 + H * 0.43, 0)]);
 }
 
 export function createTrees(game, theme, plan, foliage, opts = {}) {
@@ -135,9 +168,9 @@ export function createTrees(game, theme, plan, foliage, opts = {}) {
   const det = flat || theme.toon ? 1 : 2;
   // species and variants: hi geometry, far geometry key
   const V = {
-    con0: { hi: conifer(wood, 3, { tiers: 6, H: 13, R: 3.3 }), far: 'cone' },
-    con1: { hi: conifer(wood, 7, { tiers: 5, H: 10.5, R: 3.6, narrow: 1.05 }), far: 'cone' },
-    con2: { hi: conifer(wood, 11, { tiers: 7, H: 16, R: 2.6, narrow: 0.9 }), far: 'cone' },
+    con0: { hi: conifer(wood, 3, { tiers: 9, H: 13, R: 3.2 }), mid: conifer(wood, 3, { tiers: 9, H: 13, R: 3.2, seg: 8 }), far: 'cone' },
+    con1: { hi: conifer(wood, 7, { tiers: 8, H: 10.5, R: 2.8, narrow: 1.0 }), mid: conifer(wood, 7, { tiers: 8, H: 10.5, R: 2.8, narrow: 1.0, seg: 8 }), far: 'cone' },
+    con2: { hi: conifer(wood, 11, { tiers: 11, H: 16, R: 3.8, narrow: 0.95 }), mid: conifer(wood, 11, { tiers: 11, H: 16, R: 3.8, narrow: 0.95, seg: 8 }), far: 'cone' },
     bush0: { hi: broadleaf(wood, 21, { lobes: 3, R: 1.15, ratio: 0.8, spread: 1.1, detail: 1, bush: true }), far: 'bush' },
     bush1: { hi: broadleaf(wood, 23, { lobes: 3, R: 1.0, ratio: 0.9, detail: 1, bush: true }), far: 'bush' },
   };
@@ -230,7 +263,7 @@ export function createTrees(game, theme, plan, foliage, opts = {}) {
   function update() {
     const cam = game.camera; if (!cam) return;
     const low = game.settings?.quality === 'low';
-    const R0 = low ? 110 : (opts.r0 || 210), R1 = low ? 150 : (opts.r1 || 270);
+    const R0 = low ? 110 : (opts.r0 || 190), R1 = low ? 150 : (opts.r1 || 245);
     U.uR0.value = R0; U.uR1.value = R1;
     const p = cam.position;
     if (Math.hypot(p.x - last.x, p.z - last.z) > 20 || R1 !== lastR) { rebuild(p.x, p.z, R1); last.copy(p); lastR = R1; }

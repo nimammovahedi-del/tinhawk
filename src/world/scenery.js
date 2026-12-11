@@ -160,7 +160,7 @@ export function createScenery(game, theme, mat, plan) {
     const hedgeCol = C(theme.tree[1 % theme.tree.length]).lerp(C(theme.grass[1]), 0.25);
     chunked('hedges', hg, foliageMat, plan.veg.hedges, (it, i) => {
       Q.setFromAxisAngle(UP, it[3]); S3.set(it[4], it[5], 1); P3.set(it[0], it[1] - 0.1, it[2]); M.compose(P3, Q, S3); COL.copy(hedgeCol).multiplyScalar(0.85 + (i % 7) * 0.05);
-    }, 640, null, false, 700);
+    }, 640, null, false, 520);
     // fences: 3.2 m panels
     const fb = new Builder();
     fb.add(box(3.2, 0.09, 0.05), wood, 0, 0.5, 0); fb.add(box(3.2, 0.09, 0.05), wood, 0, 0.95, 0); fb.add(box(0.11, 1.2, 0.11), wood, -1.6, 0.6, 0);
@@ -169,7 +169,14 @@ export function createScenery(game, theme, mat, plan) {
       const n = Math.max(1, Math.round(f[4] / 3.2)), cs = Math.cos(f[3]), sn = Math.sin(f[3]);
       for (let k = 0; k < n; k++) { const o = (k + 0.5 - n / 2) * 3.2, x = f[0] + cs * o, z = f[2] - sn * o; panels.push([x, heightAt(x, z), z, f[3]]); }
     }
-    chunked('fences', fenceGeo, plainMat, panels, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); }, 640, null, true, 650);
+    // dry-stone walls: a lumpy, tapering stone bank in segments that follow the ground
+    if (plan.veg.walls?.length) {
+      const wg = new THREE.BoxGeometry(1, 1, 1, 3, 1, 1), wp = wg.attributes.position;
+      for (let i = 0; i < wp.count; i++) { const x = wp.getX(i), y = wp.getY(i) + 0.5, z = wp.getZ(i), j = Math.sin(x * 17.1 + y * 9.3 + z * 5.7) * 0.5 + 0.5; wp.setXYZ(i, x * 1.04, y * (0.92 + j * 0.16), z * (1 - y * 0.35) * (0.9 + j * 0.2)); }
+      const wgeo = paint(wg, mixHex(theme.rock, '#26261f', 0.45), (x, y) => 0.62 + 0.4 * y + 0.12 * Math.sin(x * 23.0 + y * 11.0)); wgeo.computeVertexNormals();
+      chunked('walls', wgeo, plainMat, plan.veg.walls, (it, i) => { Q.setFromAxisAngle(UP, it[3]); S3.set(it[4], 1.15 + (i % 4) * 0.06, 0.8); P3.set(it[0], it[1] - 0.15, it[2]); M.compose(P3, Q, S3); COL.setScalar(0.85 + (i % 7) * 0.04); }, 640, null, true, 700);
+    }
+    chunked('fences', fenceGeo, plainMat, panels, it => { Q.setFromAxisAngle(UP, it[3]); S3.set(1, 1, 1); P3.set(it[0], it[1], it[2]); M.compose(P3, Q, S3); COL.setRGB(1, 1, 1); }, 640, null, true, 480);
     // rocks
     const rock = paint(lump(1, 0, 13, 0.5), theme.rock, (x, y) => 0.75 + 0.3 * (y + 1) / 2); rock.computeVertexNormals();
     chunked('rocks', rock, plainMat, plan.veg.rocks, (it, i) => {
@@ -193,7 +200,7 @@ export function createScenery(game, theme, mat, plan) {
       const ogLo = paint(g0, '#ffffff', (x, y) => 0.7 + 0.4 * (y + 1) / 2); ogLo.computeVertexNormals();
       const tintR = C(theme.rock), tintB = C(theme.rock).lerp(C(theme.fields[2]), 0.35), E = new THREE.Euler();
       chunked('outcrops', og, plainMat, plan.veg.outcrops, (it, i) => {
-        Q.setFromEuler(E.set(it[6] * (i % 2 ? 1 : -1), it[4], it[6] * 0.6)); S3.set(it[3], it[3] * (0.55 + (i % 3) * 0.18), it[3]); P3.set(it[0], it[1] - it[3] * 0.45, it[2]); M.compose(P3, Q, S3);
+        Q.setFromEuler(E.set(it[6] * (i % 2 ? 1 : -1), it[4], it[6] * 0.6)); S3.set(it[3], it[3] * (it[7] ? 1.05 + (i % 3) * 0.15 : 0.55 + (i % 3) * 0.18), it[3]); P3.set(it[0], it[1] - it[3] * (it[7] ? 0.2 : 0.45), it[2]); M.compose(P3, Q, S3);
         COL.copy(tintR).lerp(tintB, it[5] * 0.6).multiplyScalar(0.78 + it[5] * 0.4);
       }, 640, ogLo);
     }
@@ -207,6 +214,9 @@ export function createScenery(game, theme, mat, plan) {
         b3.add(g, '#ffffff', x, y, z, 0, seed, 0, canopyShade(r * 1.4));
       };
       crown(3.4, 0, 5.6, 0, 3); crown(2.6, 2.2, 4.8, 1.2, 7); crown(2.5, -2.0, 4.9, -1.0, 11);
+      // hanging fronds round the rim break the smooth outline (thin three-sided spikes pointing down)
+      for (let k = 0; k < 22; k++) { const an = k / 22 * 6.2832 + Math.sin(k * 7.1) * 0.2, rr = 3.0 + Math.sin(k * 3.3) * 0.6, L = 2.2 + (Math.sin(k * 5.7) * 0.5 + 0.5) * 1.6;
+        const g = new THREE.ConeGeometry(0.3, L, 3, 1, true); g.rotateX(Math.PI); b3.add(g, '#ffffff', Math.cos(an) * rr, 4.9 - L * 0.45, Math.sin(an) * rr, Math.sin(an) * 0.15, an, -Math.cos(an) * 0.15, () => 0.75); }
       const willow = b3.build(false);
       const wCol = theme.tree.map(t => C(t).lerp(C(theme.fields[1]), 0.45).lerp(C('#a8a878'), 0.12));
       chunked('willows', willow, foliageMat, plan.veg.willows, (it, i) => {

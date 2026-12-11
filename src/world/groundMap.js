@@ -384,6 +384,13 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
   for (const b of plan.veg.bushes) disc(b[0], b[2], 1.2 * b[3]);
   shadowOff();
 
+  // ---------- relay compound: gravel apron and cable trench scars ----------
+  if (plan.relay && !theme.toon) {
+    const R = plan.relay;
+    ctx.fillStyle = 'rgba(132,128,118,0.82)'; ctx.beginPath(); ctx.ellipse(R.x, R.z, 17, 14, 0.5, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = 'rgba(70,58,44,0.7)'; ctx.lineWidth = 0.8;
+    for (const [dx, dz] of [[13, 10], [-14, 6], [6, -15]]) { ctx.beginPath(); ctx.moveTo(R.x, R.z); ctx.lineTo(R.x + dx * 0.5 + 2, R.z + dz * 0.5 - 1); ctx.lineTo(R.x + dx, R.z + dz); ctx.stroke(); }
+  }
   // ---------- village road furniture: drain covers and worn patches at the kerbs ----------
   if (!theme.toon) {
     const V = plan.village;
@@ -456,6 +463,7 @@ export function paintClassMap(plan, targets, pads, S = 2048, maxAniso = 8) {
   for (const y of plan.yards) { ctx.save(); ctx.translate(y.x, y.z); ctx.rotate(-y.rot); if (y.kind === 2) rr(-y.hw, -y.hd, y.hw * 2, y.hd * 2); ctx.restore(); }
   for (const s of plan.steads) { ctx.save(); ctx.translate(s.x, s.z); ctx.rotate(FIELD.angle); rr(-s.half[0] * 0.72, -s.half[1] * 0.62, s.half[0] * 1.44, s.half[1] * 1.24); ctx.restore(); }
   if (plan.sites?.post) { ctx.beginPath(); ctx.ellipse(plan.sites.post.x, plan.sites.post.z, 30, 27, 0.3, 0, 6.2832); ctx.fill(); }
+  if (plan.relay) { ctx.beginPath(); ctx.ellipse(plan.relay.x, plan.relay.z, 17, 14, 0.5, 0, 6.2832); ctx.fill(); }   // relay compound gravel
   if (plan.sites?.lakeside) { ctx.beginPath(); ctx.ellipse(plan.sites.lakeside.x - 12, plan.sites.lakeside.z, 34, 30, 0, 0, 6.2832); ctx.fill(); }
   const ch = targets.find(t => t.kind === 'church');
   ctx.fillStyle = 'rgb(0,255,0)';

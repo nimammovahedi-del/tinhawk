@@ -271,7 +271,9 @@ function frame(nowMs) {
   if (game.autopilot.enabled) game.autopilot.apply(controls, real);
   if (game.scriptControls) game.scriptControls(controls, real);        // test / judge hook: a function that edits the controls each frame
   if (controls.debug) game.debugPanel.toggle();
-  if (controls.pause) { if (game.state === 'playing') pause(); else if (game.state === 'paused') resume(); }
+  // the pause key resumes only from the pause menu itself: on a page opened from it (Controls, Settings) Esc goes back, and it never fires while a key is being rebound
+  if (controls.pause) { if (game.state === 'playing') pause(); else if (game.state === 'paused' && game.menus.current === 'pause' && !game.menus.keyHeldAt) resume(); }
+  if (game.menus.keyHeldAt && nowMs - game.menus.keyHeldAt > 250) game.menus.keyHeldAt = 0;
   if (controls.lockLost && game.state === 'playing' && !game.bot) pause();
 
   let simDt = 0;

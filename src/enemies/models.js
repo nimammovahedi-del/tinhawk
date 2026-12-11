@@ -569,10 +569,10 @@ const CORE_HDR = 1.8;   // the frame is tone-mapped in the output pass: push the
 /** Pattern per type: a = core colour, b = alternate colour or null, pair = two wingtip beacons. */
 export const BEACONS = {
   scout:      { a: '#ffe000', b: null, pattern: 'steady' },          // yellow (white had no contrast on haze)
-  kamikaze:   { a: '#ff1a0a', b: null, pattern: 'fast' },
+  kamikaze:   { a: '#ff0000', b: null, pattern: 'fast', hdr: 1.0 },   // deep red: less push, so tone mapping keeps it red, not orange
   bomber:     { a: '#ff9000', b: null, pattern: 'slow', pair: 1.6 },
   splitter:   { a: '#20ff40', b: null, pattern: 'double' },
-  swarmlet:   { a: '#b8ff20', b: null, pattern: 'steady', size: 0.7 },
+  swarmlet:   { a: '#60ff90', b: null, pattern: 'steady', size: 0.7 },   // mint, apart from the scout's yellow
   hunter:     { a: '#ff10d0', b: null, pattern: 'double2' },       // magenta fast double strobe (unique at night)
   courier:    { a: '#1a6bff', b: null, pattern: 'steady' },
   heavy:      { a: '#ff4000', b: null, pattern: 'slowpulse', size: 1.2 },
@@ -665,7 +665,7 @@ function addBeacons(g, typeId, model, body) {
       if (sp.material.map !== map) sp.material.map = map;
       sp.scale.set(world, world, 1);
       sp.position.y = top + world * 0.4;   // sit above the hull, do not cover it
-      sp.material.color.copy(col).multiplyScalar(CORE_HDR * lv);
+      sp.material.color.copy(col).multiplyScalar((B.hdr ?? CORE_HDR) * lv);
       sp.material.opacity = 1;
     }
   };

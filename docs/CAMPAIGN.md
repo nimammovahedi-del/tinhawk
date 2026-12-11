@@ -265,6 +265,21 @@ enemy counts and site damage, capped at silver. `record()` ignores skipped runs.
 
 Plus `endless` ("Long Watch"): the existing wave mode, with the new enemy types mixed into later waves.
 
+**Round 3.** M8: the carrier launches far less often (dive drones 3x, packs 3x, hunters 4x the type interval),
+so stripping pods in the river phase is the job. Its bombardment starts 9 s after it parks and ramps from one
+bomb every 9 s to one every 5 s, and every core hit stops it for 15 s, which the radio says.
+Long Watch: the carrier's launch cadence is 2.5x slower in the first loop of ten waves (0.5 less each loop,
+`waves.carrierSlow`). Each standing building gets 8 % of max hp back when a wave is cleared
+(`waves.clearRepair`). Harness: `runOne('endless', pilot, seed)` plays Long Watch in endless mode until
+`game:over` and reports the wave, deaths and site damage by source.
+Pilot model (`tests/pilot-ai.mjs`):
+- Caution (average pilot): it does not follow a target below roof height plus 10 m near buildings.
+- Perception (all pilots, `perception: false` turns it off):
+  - Contacts are always known from the radar; one out of sight takes longer to pick out.
+  - Sight range is 1100 m, scaled by weather visibility and rain, 0.7 at night.
+  - Under heavy jamming only contacts within 250 m (or marked) can be worked.
+- The terrain margin grows only in steep dives.
+
 **Dynamic director**: track pressure (site integrity, kills per minute, airframes lost) and adapt spawn
 timing and counts within bounds; pick attack axes, routes and event timings with a per-run seed so no
 two attempts play the same; fire `mission:event`s; give bonus objectives.

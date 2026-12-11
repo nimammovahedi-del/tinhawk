@@ -149,6 +149,10 @@ const PRESETS = {
   const b = document.createElement('button'); b.textContent = 'hunter lock on / off';
   let locked = false;
   b.onclick = () => { audio.unlock(); locked = !locked; game.events.emit(locked ? 'enemy:lockon' : 'enemy:lockoff', { enemy: fakeEnemies[5] }); };
+  // solid hunter tone: the attack run is armed with 1.5 s to impact
+  const sb = document.createElement('button'); sb.textContent = 'hunter run armed (solid tone) on / off';
+  sb.onclick = () => { audio.unlock(); const e = fakeEnemies[5]; const on = !e.runArmed; if (on) enemyShow.add(e.type); e.runArmed = on; e.attackEta = on ? 1.5 : -1; sb.style.background = on ? '#3a6a3a' : ''; };
+  document.getElementById('oneshots').after(sb);
   box.appendChild(b);
 })();
 window.showEnemies = types => { enemyShow = new Set(types); };
@@ -232,6 +236,14 @@ function buttons() {
     ['mission:event', () => ({ id: 'reinforcements' }), ' reinforcements'],
     ['skill:bonus', () => ({ kind: 'lowpass', points: 100 }), ' (100)'], ['skill:bonus', () => ({ kind: 'underbridge', points: 600 }), ' (600)'],
     ['weather:lightning', () => ({ pos: evPos(), distance: 340 }), ' (1 s away)'], ['weather:lightning', () => ({ pos: evPos(), distance: 2400 }), ' (far)'],
+    ['enemy:telegraph', () => ({ id: 1, type: 'bombrun', enemy: { pos: evPos() }, time: 2 }), ' (bombrun whistle)'],
+    ['enemy:telegraph', () => ({ id: 1, type: 'split', enemy: { pos: evPos() }, time: 1 }), ' (split chirp)'],
+    ['enemy:telegraph', () => ({ id: 1, type: 'hunter-raid', enemy: { pos: evPos() }, time: 2 }), ' (raid snarl)'],
+    ['heavy:hint', () => ({ enemy: { pos: evPos() }, need: 2, have: 1, weak: 'rear', rearNeed: 1 }), ' (heavy clank)'],
+    ['mission:event', () => ({ id: 'lightning-warning', pos: evPos(), seconds: 2 }), ' (charge crackle)'],
+    ['mission:event', () => ({ id: 'lightning-hit' }), ' (lightning hit)'],
+    ['mission:event', () => ({ id: 'elite', n: 1 }), ' (elite sting)'],
+    ['player:boundary', () => ({ distance: 900, over: 60, limit: 1000, inside: false }), ' (boundary beeps)'],
     ['enemy:lockon', () => ({ enemy: fakeEnemies[5] })], ['enemy:lockoff', () => ({ enemy: fakeEnemies[5] })],
     ['enemy:escaped', () => ({ enemy: fakeEnemies[6] })],
     ['ram:deflect', () => ({ enemy: { pos: evPos() }, speed: 25, need: 42 })],
