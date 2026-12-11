@@ -52,6 +52,9 @@ export function createAutopilot(game) {
     if (!list || !P.attack) return null;
     const range = sightRange(), jammed = (game.systems?.signal?.jammed || 0) > 0.5;
     const podsAlive = list.some(e => (e.type === 'carrierPod' || e.type === 'pod') && e.alive);
+    // a pilot who listens to the radio works the mission's marked objective (and the pods on it) first
+    let objE = null; const ms = game.mission?.markers;
+    if (P.listen !== false && ms) for (let i = 0; i < ms.length; i++) if (ms[i]?.kind === 'objective' && ms[i].follow?.alive) { objE = ms[i].follow; break; }
     for (const e of list) {
       if (!e.alive || e.invulnerable) continue;
       if (e.isBoss && podsAlive && e.type === 'carrier') continue;      // core is immune until pods die
@@ -64,6 +67,8 @@ export function createAutopilot(game) {
       if (P.pick === 'nearest') s = dp;
       else if (P.pick === 'priority') s = dp + dt * 0.8 + armour - (P.prio?.[e.type] || 0) * 250 + (ap.target === e ? -150 : 0);
       else s = dp + dt * 1.2 + armour + (ap.target === e ? -120 : 0);
+      if (objE && P.pick !== 'nearest' && (e === objE || e.parent === objE)) s -= 300;
+      if (e.tag === 'teach' && !P.smart) s += 600;     // the radio calls it optional: only a confident pilot goes for it
       if (s < bestS) { bestS = s; best = e; }
     }
     return best;

@@ -120,6 +120,8 @@ export function createMissionDirector(game) {
     get time() { return mission.time; }, get flightTime() { return mission.flightTime; },
     get phaseTime() { return R ? mission.time - R.phaseStart : 0; },
     get adapt() { return mission.adapt; }, get losses() { return mission.losses; },
+    /** Reduced-threat retry: missions ease the rule that actually loses them (leaks, speeds, bombardment). */
+    get assist() { return !!R?.assist; },
     /** The mission's markers, clock, sites and running events (safe when the game has no mission slot). */
     get markers() { return mission.markers; }, get clock() { return mission.timer; }, get sites() { return mission.sites; }, get active() { return mission.active; },
     rng: () => R.rng(),
@@ -512,7 +514,7 @@ export function createMissionDirector(game) {
   // ------------------------------------------------------------------ events
   const LISTEN = ['player:armed', 'player:takeoff', 'player:launch', 'player:landed', 'player:destroyed', 'player:out', 'player:recharge',
     'enemy:killed', 'enemy:escaped', 'enemy:lockon', 'target:damaged', 'target:destroyed', 'skill:bonus', 'ram', 'ram:deflect',
-    'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'boss:exposed', 'battery:low', 'site:critical'];
+    'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'wave:milestone', 'boss:exposed', 'battery:low', 'site:critical'];
   for (const name of LISTEN) E.on(name, p => onEvent(name, p));
   // children of a mission enemy belong to the mission: split swarmlets carry their splitter's tag (so a raid
   // is not "cleared" with its swarmlets still inbound); carrier launches are tracked as 'launched'
@@ -1033,8 +1035,9 @@ export function createMissionDirector(game) {
     const total = Math.max(0, score() - R.startScore);
     const sc = game.systems?.score;
     const rating = rate(def, success);
-    let medal = success ? medalFor(rating.total, def.medals) : null;
+    let medal = success ? (medalFor(rating.total, def.medals) || 'bronze') : null;     // bronze is finishing
     if (R.assist && medal === 'gold') medal = 'silver';
+    if (R.skipped) medal = null;                 // a run walked with skipPhase earns no medal
     const result = {
       missionId: def.id, name: def.name, success, reason, reasonText: text || (success ? 'Mission complete.' : 'Mission failed.'),
       score: total, rating: rating.total, ratingParts: rating.parts, medal, medals: def.medals, par: def.par,

@@ -81,6 +81,8 @@ export function createDefense(game) {
     if (game.state !== 'playing') return false;
     if (!target || !target.alive || !(amount > 0)) return false;
     amount *= defense.damageScale;           // reduced-threat retries (the director sets it per run)
+    const st = source && source.type && defense.sourceScale[source.type];
+    if (st != null) amount *= st;            // per enemy type (Long Watch softens dive drones on sites)
     const applied = Math.min(amount, target.hp);
     target.hp = Math.max(0, target.hp - amount);
     const p = pos || target.pos;
@@ -170,6 +172,8 @@ export function createDefense(game) {
     sites, underAttack: false,
     /** Multiplier on all damage to defended targets (1; 0.75 on a reduced-threat campaign retry). */
     damageScale: 1,
+    /** Per enemy type multipliers on site damage ({ kamikaze: 0.6 }); the wave director sets it for Long Watch. */
+    sourceScale: {},
     damageTarget, damageArea, integrity, update, reset, refresh: refreshAll, addTarget, removeTarget,
     /** Site ids with at least one defended target this run (base sites first). */
     get siteIds() { return ids.filter(id => sites[id].total > 0); },

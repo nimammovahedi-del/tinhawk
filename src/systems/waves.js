@@ -17,7 +17,10 @@ const T = registerTuning('waves', {
   loopScale: 0.3,         // extra count fraction per full loop of 10 waves
   seed: 7141,
   minJitter: 6,           // m, spacing jitter for multi-enemy groups
-  clearRepair: 0.08,      // fraction of max hp each standing building gets back when a wave is cleared
+  clearRepair: 0.5,       // max fraction of max hp each standing building gets back when a wave is cleared,
+                          // scaled by the share of that wave's enemies the pilot destroyed
+  kamikazeSite: 0.8,      // dive-drone damage to sites in Long Watch (defense.sourceScale)
+  milestoneEvery: 3,      // a wave:milestone (and a radio call) every this many waves held
   carrierSlow: 2.5,       // carrier launch intervals x this in the first loop (0.5 less each loop, at least 1)
 }, {
   firstCountdown: { min: 0, max: 30, step: 0.5 },
@@ -28,6 +31,8 @@ const T = registerTuning('waves', {
   seed: { min: 1, max: 99999, step: 1 },
   minJitter: { min: 0, max: 30, step: 1 },
   clearRepair: { min: 0, max: 0.5, step: 0.01 },
+  kamikazeSite: { min: 0, max: 1, step: 0.05 },
+  milestoneEvery: { min: 1, max: 10, step: 1 },
   carrierSlow: { min: 1, max: 5, step: 0.1 },
 });
 
@@ -130,8 +135,12 @@ export function createWaves(game) {
 
   const waves = {
     index: 0, state: 'idle', countdown: 0, remaining: 0, current: null, next: null,
+    kills: 0, killsThis: 0, spawnedThis: 0, lastShare: 0,     // pilot kills (run, this wave), enemies met this wave
     start, update, reset, skip,
   };
+  // the share of a wave's enemies the pilot destroyed drives the repair at its clear (Long Watch only runs waves)
+  game.events.on('enemy:spawn', p => { if (waves.state === 'active' && p?.enemy && !p.enemy.def?.attached) waves.spawnedThis++; });
+  game.events.on('enemy:killed', p => { if (waves.state !== 'idle' && p?.byPlayer) { waves.killsThis++; waves.kills++; } });
 
   function aliveCount() { return game.enemies ? game.enemies.aliveCount || 0 : 0; }
 
@@ -177,6 +186,8 @@ export function createWaves(game) {
     waves.countdown = 0;
     pending = buildPending(def);
     waveTime = 0; lastSpawnAt = 0;
+    waves.killsThis = 0; waves.spawnedThis = 0;
+    if (n === 1 && game.systems?.defense) game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite };
     waves.remaining = pending.length + aliveCount();
     game.events.emit('wave:start', { index: n, name: def.name, boss: def.boss, count: waveEnemyCount(def) });
     spawnDue();
@@ -217,12 +228,15 @@ export function createWaves(game) {
   // simply add up wave after wave: the watch is lost to a bad wave, not to the sum of good ones
   function repairSites() {
     const ts = game.world && game.world.targets;
-    if (!ts || !(T.clearRepair > 0)) return;
-    for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * T.clearRepair);
+    const share = waves.spawnedThis > 0 ? Math.min(1, waves.killsThis / waves.spawnedThis) : 0;
+    waves.lastShare = share;
+    if (!ts || !(T.clearRepair > 0) || !(share > 0)) return;
+    for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * T.clearRepair * share);
   }
 
   function finishWave() {
     repairSites();
+    if (T.milestoneEvery > 0 && waves.index % T.milestoneEvery === 0) game.events.emit('wave:milestone', { index: waves.index, kills: waves.kills, share: waves.lastShare });
     waves.remaining = 0;
     waves.state = 'clear';
     clearHold = T.clearHold;
@@ -275,6 +289,8 @@ export function createWaves(game) {
     pending = []; waveTime = 0; lastSpawnAt = 0; clearHold = 0;
     waves.index = 0; waves.state = 'idle'; waves.countdown = 0; waves.remaining = 0;
     waves.current = null; waves.next = null;
+    waves.kills = 0; waves.killsThis = 0; waves.spawnedThis = 0; waves.lastShare = 0;
+    if (game.systems?.defense) game.systems.defense.sourceScale = {};
   }
 
   return waves;

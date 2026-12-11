@@ -62,7 +62,8 @@ test('the game reacts to the pilot: strong pilots meet more (elite groups), stru
   assert.ok(log('strong', 'elite') > log('weak', 'elite'), `elite strong ${log('strong', 'elite')} weak ${log('weak', 'elite')}`);
   // same missions, same seeds: what each pilot met differs (adaptive group sizes, reinforcements, elites, breathers)
   const total = pilot => allRuns.filter(r => r.pilot === pilot && r.seed === seeds[0]).reduce((a, r) => a + r.spawned, 0);
-  const differs = ids.filter(id => { const s = cell(id, 'strong').runs, w = cell(id, 'weak').runs; return w.some((r, i) => r.spawned !== s[i].spawned); });
+  // weak plays one seed here: a mission counts when the strong run met a different set than the weak or the average one
+  const differs = ids.filter(id => { const s = cell(id, 'strong').runs, w = cell(id, 'weak').runs, a = cell(id, 'average').runs; return w.some((r, i) => r.spawned !== s[i].spawned || a[i].spawned !== s[i].spawned); });
   assert.notEqual(total('strong'), total('weak'), `spawn totals strong ${total('strong')} weak ${total('weak')}`);
   assert.ok(differs.length >= 5, `spawn totals differ in ${differs.join(',')} (per minute strong ${rate('strong').toFixed(2)} weak ${rate('weak').toFixed(2)})`);
   assert.ok(log('weak', 'breather') + log('average', 'breather') + log('strong', 'breather') >= 1, 'a breather was given somewhere');

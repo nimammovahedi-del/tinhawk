@@ -280,6 +280,28 @@ Pilot model (`tests/pilot-ai.mjs`):
   - Under heavy jamming only contacts within 250 m (or marked) can be worked.
 - The terrain margin grows only in steep dives.
 
+**Round 4.**
+- `M.assist` (reduced-threat retry) now eases each mission's losing rule:
+  - M6: runners are 15 % slower.
+  - M7: five leaks allowed; heavies are 15 % slower and need 80 % of the armour speed.
+  - M8: bombardment gap 2x; siege drone waves every 60 s, at most 2.
+  - Every mission keeps the earlier 0.75x counts and site damage.
+- M8 siege:
+  - Parked, the carrier sends no hunters.
+  - The siege hunter only comes for a pilot doing well.
+  - Stripping a pod silences the guns for 20 s.
+  - Low adaptation gives 1.5x the gap between bombs.
+  - Every 20 s without progress Hearth names what is wrong (pods still on it, or the core not being hit, with the site's percentage).
+- M1: ring two is a boost beat (bonus: pass it above 140 km/h).
+- M4: an optional slow heavy (1 hp, 11 m/s, marked DIVE ON IT, bonus `dive`) crosses south of Relay Hill and leaves after 150 s.
+- M3: two raiders downed is a bonus.
+- A skipPhase run shows no medal.
+- Medals: any win is at least bronze. Silver and gold are fixed points per mission (`MEDAL_POINTS`): silver above the best weak-pilot win, gold for the strong pilot's good runs.
+- Long Watch:
+  - Each cleared wave repairs standing buildings by `clearRepair` (0.5) x the share of that wave's enemies the pilot destroyed.
+  - Dive-drone site damage is `kamikazeSite` (0.8), through `defense.sourceScale`.
+  - `wave:milestone` fires every 3 waves, with a radio call.
+
 **Dynamic director**: track pressure (site integrity, kills per minute, airframes lost) and adapt spawn
 timing and counts within bounds; pick attack axes, routes and event timings with a per-run seed so no
 two attempts play the same; fire `mission:event`s; give bonus objectives.

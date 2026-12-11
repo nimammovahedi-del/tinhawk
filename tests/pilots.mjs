@@ -102,6 +102,7 @@ export function runOne(id, pilot, seed, o = {}) {
   E.on('game:over', p => { over = p; log(`GAMEOVER ${p.reason} wave=${game.systems.waves.index}`); });
   E.on('wave:start', p => log(`WAVE ${p.index} ${p.name}${p.boss ? ' boss' : ''}`));
   E.on('target:damaged', p => { const k = p.source?.type || (typeof p.source === 'string' ? p.source : '?'); siteBy[k] = (siteBy[k] || 0) + (p.amount || 0); });
+  if (o.assist) { if (game.campaign) game.campaign.assist = true; else game.campaign = { assist: true }; }
   mission.start(id, { seed });
   pl.beginRun({ select: false });
   // camper: the first defended site of the mission, else the launch pad
@@ -167,7 +168,7 @@ if (process.argv[1]?.replace(/\\/g, '/').endsWith('tests/pilots.mjs')) {
   const pilots = pA === 'all' ? Object.keys(POLICIES) : pA.split(',');
   for (const id of ids) for (const p of pilots) {
     const seeds = SEEDS(Number(nA));
-    const runs = seeds.map(s => { const r = runOne(id, p, s, { timeline: !!tlA, sample: tlA ? 30 : 0 }); if (tlA) console.log(r.timeline.join('\n')); return r; });
+    const runs = seeds.map(s => { const r = runOne(id, p, s, { timeline: !!tlA && tlA !== 'assist', sample: tlA && tlA !== 'assist' ? 30 : 0, assist: tlA === 'assist' || process.env.ASSIST === '1' }); if (tlA && tlA !== 'assist') console.log(r.timeline.join('\n')); return r; });
     const w = runs.filter(r => r.state === 'complete');
     const reasons = {}; for (const r of runs) { const k = r.state === 'complete' ? 'WIN' : r.state === 'failed' ? r.reason : r.state + '@' + r.phase; reasons[k] = (reasons[k] || 0) + 1; }
     const med = {}; for (const r of w) med[r.medal || 'none'] = (med[r.medal || 'none'] || 0) + 1;
