@@ -98,8 +98,8 @@ export function createWorld(game, themeId) {
   world.setMood = (which, seconds) => { conditions = null; world.sky.setMood(which, seconds); };
   /** Mission weather: pick the theme's closest mood and ease world.weather towards the conditions. */
   world.setConditions = (id, seconds = 6) => {
-    const c = CONDITIONS[id] || CONDITIONS.day;
-    conditions = { id: CONDITIONS[id] ? id : 'day', ...c, ease: Math.max(0.001, seconds) };
+    const known = typeof id === 'string' && Object.hasOwn(CONDITIONS, id), c = known ? CONDITIONS[id] : CONDITIONS.day;
+    conditions = { id: known ? id : 'day', ...c, ease: Math.max(0.001, seconds) };
     const have = world.sky.moods.map(m => m.id), pick = c.moods.find(m => have.includes(m));
     world.sky.setMood(pick ?? 0, seconds);
     if (seconds <= 0) { Object.assign(world.weather, { id: conditions.id, rain: c.rain, lightning: c.lightning, gust: c.gust, wind: c.wind, vis: c.vis }); world.sky.setVisibility(c.vis); }

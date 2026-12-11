@@ -653,6 +653,7 @@ test('escalation: never in timed phases or under a mission clock, only when the 
   for (let i = 0; i < 2000 && b.mission.phase?.id !== 'raid1'; i++) b.mission.update(0.1);
   b.mission.script.vars.noEnd = true;
   const ph = b.mission.def.phases[0]; const keep = ph.done; ph.done = () => false;
+  b.game.player.state = 'landed';                   // not engaging: sat on a pad
   for (let i = 0; i < 1900; i++) b.mission.update(0.1);
   const idle = b.mission.events.filter(e => e.id === 'escalation').length;
   ph.done = keep;
@@ -756,4 +757,14 @@ test('the pass gate carries a permanent repeater in every mission and in Long Wa
     if (!game.world.landmarks?.passGate) continue;
     assert.ok(names.includes('Pass repeater'), `${id}: ${names.join(', ')}`);
   }
+});
+
+test('campaign: a damaged save entry (not an object) does not crash record() or list()', () => {
+  const store = new Map([['k', JSON.stringify({ m1: 'x', m2: 7, m3: null })]]);
+  const c = createCampaign({ key: 'k', storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+  assert.doesNotThrow(() => c.list());
+  const r = c.record({ missionId: 'm1', success: true, medal: 'bronze', rating: 5000, score: 1 });
+  assert.ok(r !== undefined);
+  assert.equal(c.attempts('m1'), 1);
+  assert.doesNotThrow(() => c.record({ missionId: 'm2', success: false, medal: 'none', rating: 0, score: 0 }));
 });

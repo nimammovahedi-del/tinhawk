@@ -114,6 +114,8 @@ export function createMissionDirector(game) {
       return R.plan.axes[name];
     },
     say(text, kind = 'info', from = CONTROL) { if (R && text) queueComms(from, text, kind); },
+    /** Say it now, ahead of anything queued (time-critical calls only). */
+    sayNow(text, kind = 'warn', from = CONTROL) { if (R && text) priorityComms(from, text, kind); },
     spawn: g => schedule(g),
     spawnNow(type, pos, opts = {}) { return spawnOne({ type, ...opts }, pos); },
     alive: tag => countAlive(tag),
@@ -135,7 +137,8 @@ export function createMissionDirector(game) {
       const p = total > 0 ? clamp01(n / total) : clamp01(n);
       const count = total > 0 ? `${Math.min(n, total)}/${total}` : null;
       if (o.state === 'hidden') o.state = 'active';
-      if (o.progress !== p || o.count !== count) { o.progress = p; o.count = count; E.emit('mission:objective', { objective: o }); }
+      if (o.count !== count || Math.abs((o.shown ?? -1) - p) >= 0.01 || (p >= 1 && o.shown !== p)) { o.shown = p; o.count = count; o.progress = p; E.emit('mission:objective', { objective: o }); }
+      else o.progress = p;                       // fine-grained progress is kept, the event fires per 1 percent
       if (total > 0 && n >= total) setObj(id, 'done');
     },
     done(id) { setObj(id, 'done'); },
@@ -211,6 +214,13 @@ export function createMissionDirector(game) {
   function queueComms(from, text, kind) {
     R.queue.push({ from, text, kind, pre: mission.state === 'prelaunch' });
     if (R.queue.length > 5) { const i = R.queue.findIndex(q => q.kind === 'info'); R.queue.splice(i >= 0 ? i : 0, 1); }
+  }
+  /** A priority line: skips the queue and the gap (lightning calls must land on time). */
+  function priorityComms(from, text, kind) {
+    R.lastComms = mission.time;
+    mission.comms.push({ from, text, kind, t: mission.time, priority: true });
+    if (mission.comms.length > COMMS_KEEP) mission.comms.shift();
+    E.emit('mission:comms', { from, text, kind, priority: true });
   }
   function flushComms() {
     if (!R.queue.length || mission.time - R.lastComms < COMMS_GAP) return;
@@ -811,8 +821,7 @@ export function createMissionDirector(game) {
     if (w) {
       w.setActivePads?.(def.pads || null);
       for (const s of [...(def.sites || []), ...(def.enable || [])]) if (w.layout?.sites?.[s]?.extra) w.enableSite?.(s, true);
-      if (def === ENDLESS) { if (w.sky) w.setMood?.(w.sky.moodIndex ?? 0, 0); }
-      else w.setConditions?.(def.conditions || 'day', 0);
+      w.setConditions?.(def.conditions || 'day', 0);        // endless too: it must not inherit the last mission's night or rain
       R.baseWind = w.weather?.wind ?? 6;
     }
     game.systems?.defense?.refresh?.();
@@ -893,6 +902,16 @@ export function createMissionDirector(game) {
    * and no objective progress since the last check, pressure rises (phase.escalate / def.escalate, else a
    * dive-drone wave on a defended site picked at random). escalate: false on a phase or mission turns it off.
    */
+  /** The pilot is in the fight: flying within 600 m of an objective marker, a live enemy or a defended site. */
+  function engaging() {
+    const p = game.player;
+    if (!p || p.state !== 'flying' || p.alive === false || !p.pos) return false;
+    const near = (q, r = 600) => q && Math.abs(q.x - p.pos.x) < r && Math.abs(q.z - p.pos.z) < r && Math.hypot(q.x - p.pos.x, q.z - p.pos.z) < r;
+    for (const m of mission.markers) if (m && m.pos && m.kind !== 'land' && near(m.pos)) return true;
+    for (const e of game.enemies?.list || []) if (e.alive && near(e.pos)) return true;
+    for (const t of game.world?.targets || []) if (t.alive !== false && t.site && near(t.pos)) return true;
+    return false;
+  }
   function stepEscalation(ph) {
     if (mission.state !== 'active') return;
     const lim = R.def.limit;
@@ -918,6 +937,8 @@ export function createMissionDirector(game) {
     const moved = mark - R.escMark >= 2;
     R.escMark = mark;
     if (moved) return;                       // the pilot is getting somewhere: no escalation this round
+    // a pilot who is trying and failing is not stalling: only push one who is also not engaging
+    if (mission.adapt < -0.2 || engaging()) return;
     R.escN++;
     const fn = ph.escalate || R.def.escalate || defaultEscalate;
     try { fn(M, R.escN); } catch (err) { console.error('[mission] escalate', err); }

@@ -102,7 +102,7 @@ export function createHud(game) {
 
   // ---- dynamic state ----
   let clock = 0;
-  let redFlash = 0, whiteFlash = 0;
+  let redFlash = 0, whiteFlash = 0, flashWarm = 4;
   let lastCause = '';
   let nextBoss = false;
   let altitude = 0, pullUp = false, outOfBounds = false;
@@ -171,7 +171,7 @@ export function createHud(game) {
   const offs = [];
   const on = (n, f) => { if (game.events) offs.push(game.events.on(n, f)); };
   on('player:damaged', e => { redFlash = clamp01(Math.max(redFlash, 0.45 + (e && e.amount ? e.amount / 40 : 0))); });
-  on('ram', () => { whiteFlash = 0.55; });
+  on('ram', () => { whiteFlash = 0.32; });
   on('player:destroyed', e => { lastCause = (e && e.cause) || ''; });
   on('player:launch', () => { lastCause = ''; flyTime = 0; mah = 0; lastBat = -1; });
   on('wave:countdown', e => { nextBoss = !!(e && e.boss); });
@@ -403,12 +403,12 @@ export function createHud(game) {
     W = window.innerWidth || 1280; Hh = window.innerHeight || 720;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(Hh * dpr);
-    hudScale = (game.settings && +game.settings.hudScale) || 1;
+    hudScale = clamp((game.settings && +game.settings.hudScale) || 1, 0.6, 1.6);
     // narrow windows shrink the layout, but not below the point where 12 px text stops fitting its rows
     u = clamp(Math.min(Hh / 720, W / 1100), 0.88, 2.4) * hudScale;
     cx = W / 2; cy = Hh / 2; fs = Math.max(11, Math.round(16 * u));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    flashRed = edgeGradient('255,40,30'); flashWhite = edgeGradient('255,255,255');
+    flashRed = edgeGradient('255,40,30'); flashWhite = edgeGradient('255,255,255'); flashWarm = 4;
     lastFontKey = '';
   }
   function edgeGradient(rgb) {
@@ -594,6 +594,8 @@ export function createHud(game) {
     const lay = (game.settings && game.settings.hudLayout) || 'full';
     showGame = lay !== 'osd'; showObj = tabHeld || lay === 'full';
 
+    // the first frames draw both edge flashes almost invisibly, so the browser builds their gradient fill now and not on the first ram
+    if (flashWarm > 0) { flashWarm--; ga(0.012); ctx.fillStyle = flashWhite; ctx.fillRect(0, 0, W, Hh); ctx.fillStyle = flashRed; ctx.fillRect(0, 0, W, Hh); ga(1); }
     if (whiteFlash > 0.01) { ga(whiteFlash); ctx.fillStyle = flashWhite; ctx.fillRect(0, 0, W, Hh); ga(1); }
     if (redFlash > 0.01) { ga(Math.min(1, redFlash)); ctx.fillStyle = flashRed; ctx.fillRect(0, 0, W, Hh); ga(1); }
 
@@ -1832,9 +1834,15 @@ export function createHud(game) {
       y += ls.length * px * 1.3 + 6 * u;
     }
     if (raidT > 0) { tx(raidStr, cx, y, H.osd ? H.col : H.warn, 'center', px); }
-    if (fwdOnlyT > 1.5) {
-      const ps = game.player && game.player.state;
-      if (ps === 'ready' || ps === 'landed') tx(deviceIsPad() ? 'HOLD  A  TO LIFT OFF' : 'HOLD  SPACE  TO LIFT OFF', cx, cy + 190 * u, H.osd ? OSD_HOT : H.warn, 'center', Math.round(fs * 1.2));
+    // slow and close over a pad: say which key sets the drone down (nothing else in flight names it)
+    const plh = game.player, pads = game.world && game.world.pads;
+    if (plh && plh.state === 'flying' && pads && plh.pos && !rateLayout(plh.flight)) {
+      const v = plh.vel || (plh.flight && plh.flight.vel), sp = v ? Math.hypot(v.x, v.z) : 0;
+      for (let i = 0; i < pads.length; i++) {
+        const pp = pads[i] && (pads[i].pos || pads[i]); if (!pp) continue;
+        const dh = Math.hypot(plh.pos.x - pp.x, plh.pos.z - pp.z), up = plh.pos.y - (pp.y || 0);
+        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { tx(deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : 'HOLD  C  TO DESCEND AND LAND', cx, cy + 190 * u, H.osd ? H.col : H.hi, 'center', Math.round(fs * 1.05)); break; }
+      }
     }
   }
   /** Hunter attack run: brackets close on the crosshair with attackEta (6 s .. 0); below 2.2 s a solid BREAK box. */
@@ -2222,7 +2230,7 @@ export function createHud(game) {
     ot(strS[18], xr, y + 21 * u, H.col, 'right', sm);
     // crash damage: a small line, only once the frame has taken hits
     const hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;
-    if (hull < 0.995) { ga(hull < 0.3 && !on ? 0.35 : 1); ot('ARM DMG ' + Math.round((1 - hull) * 100) + '%', xr, y + 40 * u, hull < 0.3 ? OSD_HOT : H.col, 'right', sm); ga(1); }
+    if (hull < 0.995) { ga(hull < 0.3 && !on ? 0.35 : 1); ot('HULL ' + Math.round(hull * 100) + '%', xr, y + 40 * u, hull < 0.3 ? OSD_HOT : H.col, 'right', sm); ga(1); }
     const af = pl.airframes;
     if (af != null && af !== Infinity) {
       ga(af <= 1 && !on ? 0.4 : 1);
@@ -2405,7 +2413,7 @@ export function createHud(game) {
       addWarn('RXLOSS', 'FAILSAFE IN ' + Math.max(0, lim - sg.lostFor).toFixed(1) + 'S', OSD_HOT, true);
     }
     if (piloting && bat < 0.1) addWarn('LAND NOW', 'LAND ON A PAD TO RECHARGE', OSD_HOT, true);
-    else if (piloting && bat < 0.25) addWarn('BATT LOW', '', OSD_HOT, false);
+    else if (piloting && bat < 0.25) addWarn('BATT LOW', 'LAND ON A PAD TO RECHARGE', OSD_HOT, false);
     if (piloting && pullUp) addWarn('PULL UP', '', OSD_HOT, true);
     if (pl && pl.alive !== false && anyHunter()) addWarn('HUNTER LOCK', 'BREAK - DRAG IT INTO TERRAIN', OSD_HOT, true);
     if (piloting && jamLevel() > 0.4) addWarn('JAMMED', 'RAM THE JAMMER', OSD_HOT, true);

@@ -33,24 +33,25 @@ const removed = (M, tag) => M.spawned(tag) - M.alive(tag);
 const notKill = p => p.cause === 'impact' || p.cause === 'escape' || p.cause === 'despawn';
 const lightningNear = (M, r = 260) => { const p = M.player.pos; const a = M.rng() * Math.PI * 2, d = 30 + M.rng() * r; return above(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 0); };
 /**
- * Storm lightning, telegraphed: a STRIKE marker and a crackle on the radio 2 s ahead, then the bolt. A drone
- * flying high in the open (45 m+ over the ground, nothing taller within 60 m) near the bolt takes 20 damage
+ * Storm lightning, telegraphed: a STRIKE marker and a priority radio call 2 s ahead of every bolt. A drone
+ * flying high in the open (45 m+ over the ground, 70 m+ over the lake, nothing taller within 60 m) near the bolt takes 20 damage
  * and a second of static on the feed; low over the ground, in a trench or beside a mast it is safe.
  */
 function strike(M, r) {
   const at = lightningNear(M, r);
   const id = `bolt${M.vars.bolts = (M.vars.bolts || 0) + 1}`;
   M.marker(id, 'threat', v(at.x, at.y + 60, at.z), 'STRIKE', { radius: 80 });
-  if (!M.vars.boltSaid || M.rng() < 0.3) { M.vars.boltSaid = true; M.say(M.pick(BOLT_LINES), 'warn'); }
+  // every bolt is called, ahead of the queue: the first with the full line, then short
+  if (!M.vars.boltSaid) { M.vars.boltSaid = true; (M.sayNow || M.say)(M.pick(BOLT_LINES), 'warn'); } else (M.sayNow || M.say)('Lightning!', 'warn');
   M.event('lightning-warning', { pos: at.clone(), seconds: 2 });
   M.after(2, M2 => {
     M2.unmark(id);
     M2.lightning(at);
     const p = M2.player;
     if (p && p.alive !== false && p.state === 'flying') {
-      const agl = p.pos.y - Math.max(heightAt(p.pos.x, p.pos.z), WATER_LEVEL);
+      const ground = heightAt(p.pos.x, p.pos.z), agl = p.pos.y - Math.max(ground, WATER_LEVEL);
       const near = Math.hypot(p.pos.x - at.x, p.pos.z - at.z) < 110;
-      const sheltered = agl < 45;
+      const sheltered = agl < (ground < WATER_LEVEL ? 70 : 45);     // over the lake there is room to climb for a dive
       if (near && !sheltered && !tallNear(M2, p.pos, 60)) {
         p.damage?.(20, 'lightning');
         M2.game.systems?.signal?.interfere?.(1.2);
@@ -156,8 +157,8 @@ const m1 = {
   escalate: false,           // the tutorial keeps its own gentle drip of scouts
   par: { time: 240 },
   limit: 720, limitWarn: 120,   // a generous 12 minutes, its clock shown for the last two
-  // player-driven, not a clock: scouts brought down for scouts sent (no penalty for a slow, careful course)
-  rateTime: M => ({ label: 'Intercepts', frac: Math.min(1, M.killed('scout') / Math.max(4, M.spawned('scout'))), tip: 'Fewer misses: line up behind a scout and close on it steadily, then ram.' }),
+  // the ring course against a par of 150 s (full marks), nothing at 300 s: the medal has to be flown for
+  rateTime: M => ({ label: 'Course', frac: M.vars.courseT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.courseT - 150) / 150)), tip: 'Fly the rings faster: carry speed through each one and line up the next before you reach it.' }),
   tips: {
     time: 'Scouts jink when you are close and slow: line up from further out, keep your speed and ram straight through.',
     airframes: 'Keep above the trees between rings and slow down before the trench: the walls are close.',
@@ -180,17 +181,17 @@ const m1 = {
   outro: 'Wheels down, Needle. Nice first shift.',
   prelaunch(M) {
     M.say('Needle, Hearth. Morning. You are on PAD A, motors cold.');
-    M.say('Arm when ready, then throttle up and lift off.');
+    M.say('Arm when ready, then lift off. The prompt on your goggles has the keys.');
   },
   setup(M) { M.axis('scouts', ['N', 'NW', 'W', 'SW', 'NE']); M.axis('scouts2', ['E', 'SE', 'S', 'NE']); },
   on: {
-    'player:armed': M => { if (!M.vars.armed) { M.vars.armed = true; M.say('Motors spinning. Throttle up, smooth.', 'good'); } },
+    'player:armed': M => { if (!M.vars.armed) { M.vars.armed = true; if (M.player?.state === 'flying') return; M.say('Motors spinning. Up you go, smooth.', 'good'); } },
     takeoff: M => M.say('Clean lift. Gates are up over the fields, follow the rings.', 'good'),
     underbridge: M => { if (M.isOpen('bridge')) { M.done('bridge'); M.say('Under the bridge! Show-off. I like it.', 'good'); } },
     'player:destroyed': M => M.say('Lost that one. Spare airframe on the pad, go again.', 'warn'),
   },
   phases: [
-    { id: 'course', name: 'Gate course',
+    { id: 'course', name: 'Gate course', straggle: false,
       enter(M) {
         m1Course(M).forEach((g, i) => M.gate(`gate${i + 1}`, g.pos, { radius: g.radius, yaw: g.yaw, label: `${i + 1} ${g.label}`, index: i, ordered: true }));
         M.plan.course = M.vars.course = mission1Labels;
@@ -200,6 +201,7 @@ const m1 = {
         gate(M) {
           const n = (M.vars.gates = (M.vars.gates || 0) + 1);
           M.progress('gates', n, M1_GATES);
+          if (n === M1_GATES) M.vars.courseT = M.phaseTime;
           const say = M1_SAY[n];
           if (say) M.say(say);
           // two light set pieces: a scout pair slipping past high after ring two, a puff of wind off the weir
@@ -210,9 +212,29 @@ const m1 = {
           }
           if (n === 3) M.after(4, M2 => { M2.gust(5, 1.35); M2.say('Wind spilling off the weir. Expect a shove.', 'warn'); });
         },
-        'enemy:killed'(M, p) { if (p.enemy?.tag === 'stray' && !notKill(p) && !M.vars.straySaid) { M.vars.straySaid = true; M.say('Took a stray on the way. Greedy. Good.', 'good'); } },
+        'enemy:killed'(M, p) {
+          if (p.enemy?.tag === 'stray' && !notKill(p) && !M.vars.straySaid) { M.vars.straySaid = true; M.say('Took a stray on the way. Greedy. Good.', 'good'); }
+          if (p.enemy?.tag === 'scout' && !notKill(p)) M.progress('scouts', M.killed('scout'), 4);
+        },
       },
-      update(M) { if (M.phaseTime > 150 && !M.vars.hint) { M.vars.hint = true; M.say('Gate markers are on your screen, Needle. Take your time.'); } },
+      update(M) {
+        // lost on the course: from 150 s a hint every 60 s with range and bearing to the lit ring; from 240 s the
+        // first two scouts come anyway (the rings still have to be flown, and they count toward the four)
+        if (M.phaseTime > 150 && M.phaseTime - (M.vars.hintT ?? -99) >= 60) {
+          M.vars.hintT = M.phaseTime;
+          const g = M.markers.find(m => m.kind === 'gate'), p = M.player?.pos;
+          if (g && p) {
+            const dx = g.pos.x - p.x, dz = g.pos.z - p.z, d = Math.hypot(dx, dz);
+            const dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360) / 45) % 8];
+            M.say(`Lit ring is ${Math.round(d / 10) * 10} m ${dir} of you, Needle. Take your time.`);
+          } else M.say('Gate markers are on your screen, Needle. Take your time.');
+        }
+        if (M.phaseTime > 240 && !M.vars.earlyScouts) {
+          M.vars.earlyScouts = true;
+          M.say(`Two scouts low from ${dirName(M.plan.axes.scouts)}. Take them when you can, rings after.`, 'warn');
+          M.spawn({ type: 'scout', count: 2, sector: 'scouts', target: 'village', tag: 'scout', delay: 3, interval: 2, alt: [40, 70], fixed: true, mark: 'SCOUT', onSpawn: gentleScout });
+        }
+      },
       done: M => M.isDone('gates'),
     },
     { id: 'contact', name: 'First contact', straggle: false,
@@ -546,8 +568,8 @@ const m4 = {
   par: { time: 330 },
   limit: 480,
   tips: {
-    'site:relay': 'Swarm packs hit the hill every 45 s: between emitters, sweep the hill once, then go back to the hunt.',
-    relay: 'Swarm packs hit the hill every 45 s: between emitters, sweep the hill once, then go back to the hunt.',
+    'site:relay': 'Swarm packs hit the hill about once a minute: between emitters, sweep the hill once, then go back to the hunt.',
+    relay: 'Swarm packs hit the hill about once a minute: between emitters, sweep the hill once, then go back to the hunt.',
     time: 'Fly straight at the centre of each emitter circle: it tightens every few seconds and is 30 m wide after 90 s.',
   },
   rules: { win: 'silence every jammer, hold Relay Hill while the link reboots, clear the hill', lose: ['the relay mast is destroyed', 'all five airframes lost'], length: '4 to 6 minutes' },
@@ -577,8 +599,8 @@ const m4 = {
         M.progress('jammers', M.killed('jammer'), 5);
         M.say(`Another emitter just lit up. ${5 - Math.min(4, M.killed('jammer'))} on the list now.`, 'warn');
       } },
-    // the swarm clock: a pack of swarmlets on the hill every 45 s until the link is back
-    { id: 'swarmclock', at: [50, 55], repeat: [55, 55], max: 12, phases: ['sweep', 'surge'],
+    // the swarm clock: a pack of swarmlets on the hill about once a minute (55 s, six at most) until the link is back
+    { id: 'swarmclock', at: [50, 55], repeat: [55, 55], max: 6, phases: ['sweep', 'surge'],
       run(M, d) { M.spawn({ type: 'swarmlet', count: 3, sector: d.count % 2 ? 'swarm' : 'swarm2', target: 'relay', tag: 'sw', spread: 30 }); if (d.count === 1) M.say('Swarm on the hill. They will keep coming every minute or so.', 'warn'); } },
   ],
   on: {
@@ -1007,7 +1029,8 @@ function lakeWave(M, i, n, o = {}) {
   return route;
 }
 const HEAVIES = 9, LEAK = 3;
-const LEAK_DAMAGE = 14;      // hp off the relay mast (about 6 % of Relay Hill) for each heavy that gets through
+const LAKE_NEAR = { x: 70, z: 730 };   // the relay-side shore of the lake routes (their fourth point)
+const LEAK_DAMAGE = 10;      // hp off the relay mast (about 4 % of Relay Hill) for each heavy that gets through
 /**
  * Leak rule: a heavy that reaches the end of its lake route has got through. It fires one salvo at the
  * mast (a fixed, modest hit), pulls out over the hills (enemy:escaped, then gone) and counts toward LEAK.
@@ -1026,11 +1049,14 @@ function heavyLeaks(M) {
 }
 const m7 = {
   id: 'm7', index: 7, name: 'Storm Front', tagline: 'Armoured raiders come in low over the lake',
-  conditions: 'storm', pads: ['pad-f', 'pad-c'], sites: ['relay'], airframes: 4, grace: 6, skill: 0.55,
-  siteDamage: 0.6,
+  conditions: 'storm', pads: ['pad-f', 'pad-c'], sites: ['relay'], airframes: 5, grace: 6, skill: 0.55,
+  siteDamage: 0.4,
+  medalFrac: { bronze: 0.45, silver: 0.6, gold: 0.74 },   // its three bonuses (all nine, all in the lake, no bounce) are hard
   par: { time: 240 },
+  // player-driven, not a clock: the waves come on their own schedule, so rate the heavies stopped
+  rateTime: M => ({ label: 'Heavies stopped', frac: Math.min(1, M.killed('heavy') / HEAVIES), tip: 'Stop more heavies: be over the lake, high, before each wave arrives, and dive on them one at a time.' }),
   limit: 370,
-  rules: { win: 'ride out five waves of armoured raiders with no more than three of them getting through', lose: ['a fourth heavy gets through', 'the relay mast is destroyed', 'all four airframes lost'], length: '3 to 5 minutes' },
+  rules: { win: 'ride out five waves of armoured raiders with no more than three of them getting through', lose: ['a fourth heavy gets through', 'the relay mast is destroyed', 'all five airframes lost'], length: '3 to 5 minutes' },
   briefing: [
     'A storm line is crossing from the south-east and armoured raiders are coming in under it, low across Lake Marrow, for Relay Hill. You launch from LAKESIDE on the shore: meet them over the water, before they climb to the hill.',
     'Heavies shrug off a soft hit: a ram only counts above about 150 km/h of your own speed, so climb above them and dive on them. Their rear and top are thinner: from behind or above, about 100 km/h does it. One clean hit brings one down. Anything slower bounces you off and costs hull.',
@@ -1047,12 +1073,12 @@ const m7 = {
   setup(M) { M.vars.bearings = [0, 1, 2, 3].map(() => M.range(105, 165)); M.plan.bearings = M.vars.bearings.map(Math.round); M.axis('high', ['E', 'S', 'SE']); },
   update: heavyLeaks,
   tips: {
-    heavies: 'Never ram a heavy level: climb 40 m above its line over the lake, then dive on it from behind.',
+    heavies: 'Never ram a heavy level: climb for the dive between strikes, then dive on it from behind.',
     relay: 'Heavies that reach the hill hit the mast: catch them over the water, and take the dive drones on the hill.',
     'site:relay': 'Heavies that reach the hill hit the mast: catch them over the water, and take the dive drones on the hill.',
     airframes: 'Stay low when a strike is called, and pull out of each dive by 15 m over the water.',
   },
-  prelaunch(M) { M.say('Needle, Hearth. It is ugly out there. Four airframes. Make them count.'); },
+  prelaunch(M) { M.say('Needle, Hearth. It is ugly out there. Five airframes. Make them count.'); },
   events: [
     { id: 'lightning-strike', at: [12, 25], repeat: [14, 30], max: 20, run(M) { strike(M, 300); } },
     { id: 'gustfront', at: [50, 80], repeat: [60, 90], max: 4, run(M) { M.gust(12, 1.3); M.say('Squall coming through!', 'warn'); } },
@@ -1070,7 +1096,11 @@ const m7 = {
       if (p.enemy?.tag !== 'heavy') return;
       M.progress('heavies', M.killed('heavy'), HEAVIES);
       if (p.byPlayer || p.cause === 'ram') {
-        const over = lakeField(p.enemy.pos.x, p.enemy.pos.z) < 1.6;
+        // the bonus is about not letting them reach the relay side: anything downed over the water or before
+        // the near shore (the far rim where they form up included) counts
+        const relay = M.targets('relay')[0]?.pos, q = p.enemy.pos;
+        const shoreD = relay ? Math.hypot(LAKE_NEAR.x - relay.x, LAKE_NEAR.z - relay.z) : 0;
+        const over = lakeField(q.x, q.z) < 1.6 || !relay || Math.hypot(q.x - relay.x, q.z - relay.z) > shoreD;
         if (!over && M.isOpen('lake')) M.failObjective('lake');
         M.say(over ? 'Heavy down in the lake.' : 'Heavy is down. Over land, but down.', 'good');
       }
@@ -1100,7 +1130,7 @@ const m7 = {
       exit(M) { M.unmark('low'); },
       done: M => removed(M, 'heavy') >= 3,
     },
-    { id: 'lull1', name: 'Regroup', until: { time: 15 }, enter(M) { M.unmark('lake'); M.say('Next pair is forming on the far shore. Get altitude for the dive.'); } },
+    { id: 'lull1', name: 'Regroup', until: { time: 15 }, enter(M) { M.unmark('lake'); M.say('Next pair is forming on the far shore. Climb for the dive between strikes.'); } },
     { id: 'squall', name: 'Squall line', intensity: 0.1,
       enter(M) {
         M.gust(14, 1.3);
@@ -1150,7 +1180,7 @@ const m7 = {
  *           (a courier that gets through spots for the bombardment), and the first assault hits the sites
  *   river   on the bridge approach the shield fails: strip the pods while heavies and bombers press in;
  *           the core stays closed until that escort is cleared
- *   siege   parked over a site, it bombards; dive-drone waves every 30 s until the core (five hits) is down
+ *   siege   parked over a site, it bombards; dive-drone waves (up to 3) every 40 s until the core (five hits) is down
  */
 const CARRIER_HP = 5, POD_HP = 1, CARRIER_SPEED = 6, CARRIER_SLOW = 4, SHIELD_OFF = 450;
 const m8 = {
@@ -1222,7 +1252,7 @@ const m8 = {
       M.say('A courier got through. They have the range now: the bombardment will be heavier.', 'bad');
     },
     'enemy:immune'(M, p) {
-      if (M.vars.shield && (p.enemy === M.vars.carrier || p.enemy?.parent === M.vars.carrier) && M.flightTime - (M.vars.immuneSaid ?? -99) > 15) {
+      if ((p.enemy === M.vars.carrier || p.enemy?.parent === M.vars.carrier) && M.flightTime - (M.vars.immuneSaid ?? -99) > 15) {
         M.vars.immuneSaid = M.flightTime;
         M.say(M.vars.shield ? 'It is shielded in the gorge. Nothing gets through yet. Work its escort.' : 'Pods first, the core is closed while they turn.', 'warn');
       }
@@ -1231,7 +1261,7 @@ const m8 = {
     'boss:exposed': M => {
       if (M.vars.carrier?.podsAlive > 0) return;
       M.say('Pods are gone. The core is open. Five hits. Hit it!', 'good');
-      if (!M.vars.overBridge) M.done('pods'); else M.failObjective('pods');
+      if (M.isOpen('pods')) { if (!M.vars.overBridge) M.done('pods'); else M.failObjective('pods'); }
     },
     'site:critical': (M, p) => M.say(`${({ village: 'Brindle Hollow', plant: 'Kessler', relay: 'Relay Hill' })[p.site] || p.site} is in trouble.`, 'bad'),
     arrive(M, e) {
@@ -1264,9 +1294,14 @@ const m8 = {
       M.vars.gateSaid = true;
       M.say('Pods are gone but the core is still shielded. Clear its escort!', 'warn');
     }
+    // the bonus is the four real pods before the bridge (the escort is a separate gate for the core)
+    if (M.isOpen('pods') && !M.vars.overBridge && (c.children || []).filter(k => k.def?.attached).length >= 1 && (c.children || []).every(k => !k.def?.attached || !k.alive)) M.done('pods');
     if (d && !M.vars.overBridge && d.s >= M.vars.bridgeS) { M.vars.overBridge = true; if (M.isOpen('pods')) M.failObjective('pods'); M.say('Carrier is over the bridge.', 'warn'); }
     if (M.vars.parked) {
       c.pos.copy(M.vars.hold); c.vel?.set?.(0, 0, 0);
+      // each core hit staggers it: no bombardment for 10 s after a hit
+      if (M.vars.coreHp != null && c.hp < M.vars.coreHp) M.vars.bomb = Math.max(M.vars.bomb || 0, 10);
+      M.vars.coreHp = c.hp;
       M.vars.bomb = (M.vars.bomb || 0) - dt;
       if (M.vars.bomb <= 0) {
         M.vars.bomb = Math.max(4, 6 - (M.vars.spotted || 0));
@@ -1337,10 +1372,10 @@ const m8 = {
         if (!M.vars.carrier?.alive) return;
         M.vars.wave = (M.vars.wave ?? 20) - dt;
         if (M.vars.wave <= 0) {
-          M.vars.wave = 30;
+          M.vars.wave = 40;
           M.vars.waves = (M.vars.waves || 0) + 1;
-          M.spawn({ type: 'kamikaze', count: Math.min(4, 1 + M.vars.waves), sector: M.pick(['a', 'b', 'c']), target: M.vars.end, tag: 'siege', interval: 2, fixed: true });
-          if (M.vars.waves === 1) M.say('Dive drones coming off it in waves. Every thirty seconds.', 'warn');
+          M.spawn({ type: 'kamikaze', count: Math.min(3, 1 + M.vars.waves), sector: M.pick(['a', 'b', 'c']), target: M.vars.end, tag: 'siege', interval: 2, fixed: true });
+          if (M.vars.waves === 1) M.say('Dive drones coming off it in waves. Every forty seconds.', 'warn');
         }
       },
       done: M => M.isDone('carrier'),
@@ -1361,7 +1396,7 @@ function shieldCarrier(c, on) {
   if (on && c.def.launchDelay !== Infinity) { c.__def = c.__def || c.def; c.def = { ...c.__def, launchDelay: Infinity }; }
   if (!on && c.def.launchDelay === Infinity) {
     const d = c.__def || c.def;
-    c.def = { ...d, launchDelay: (c.age || 0) + 15, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 1.8, launchPackEvery: (d.launchPackEvery || 14) * 2, packSize: Math.min(4, d.packSize || 4), launchHunterEvery: (d.launchHunterEvery || 18) * 2 };
+    c.def = { ...d, launchDelay: (c.age || 0) + 15, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 1.8, launchPackEvery: (d.launchPackEvery || 14) * 3, packSize: Math.min(4, d.packSize || 4), launchHunterEvery: (d.launchHunterEvery || 18) * 2 };
   }
   for (const pod of c.children || []) {
     if (!pod.alive) continue;
@@ -1379,7 +1414,8 @@ for (const m of MISSIONS) {
   const prim = m.objectives.filter(o => o.kind === 'primary' && !o.hidden).length, bonus = m.objectives.filter(o => o.kind === 'bonus').length;
   const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
   const r = x => Math.round(max * x / 50) * 50;
-  m.medals = { bronze: r(0.5), silver: r(0.66), gold: r(0.78) };   // round 2: gold within reach of a strong honest run
+  const mf = m.medalFrac || {};       // a mission with very hard bonuses may lower its bars (M7)
+  m.medals = { bronze: r(mf.bronze ?? 0.5), silver: r(mf.silver ?? 0.66), gold: r(mf.gold ?? 0.78) };   // round 2: gold within reach of a strong honest run
   m.par.score = m.medals.silver;
   m.ratingMax = max;
   // every mission has a hard limit (escalation makes it rare): it is part of the stated rules

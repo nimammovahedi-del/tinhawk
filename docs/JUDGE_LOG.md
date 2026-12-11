@@ -45,3 +45,21 @@ One row per review. Scores are out of 10. Fix rounds list what was changed in re
 | 2 | Missions fix round 2 (goes to the final panel) | - | - | - | - | 22 of 23 findings done, couriers partly (slower runners than briefed so an honest pilot can catch them). Honest-pilot win table over 6 seeds: idle, sitter and rusher 0 of 144; weak pilot wins M1 6/6 and M2 5/6; average M1 to M3 18/18, M4 to M6 15/18, M7 4/6, M8 0/6; strong M1 to M6 33/36, M7 3/6, M8 4/6. Known: M8 is very hard for an average pilot (assist offered after 3 fails) |
 | 3 | Audio addendum | - | - | - | - | Solid lock tone in the last 2.2 s of a hunter run, raid snarl, heavy clank (not triggered in a live game by the builder) |
 | 3 | Piloting fix round 3 and UI additions (after the final pilot and combat judges) | - | - | - | - | Piloting, all 9: full mouse input kept (instant 90 degree flick: path 20 to 90 degrees, overshoot 0.2), sensitivity independent of the speed FOV, radio mapping in angle mode, fresh key press needed after a briefing, pit stop 3.5 to 7 s, high-g bonus needs speed or a real turn, acro sub-stepped, ceiling push capped. HUD: hunter BREAK countdown, armour bar and hint, mute (N), lift-off hint, pending-turn chevrons. 344 of 344 unit tests pass |
+| 3 (final) | The campaign: eight missions and endless (own runs of the pilot harness with own pilot variants, two missions watched live) | Mission and encounter designer (fresh judge) | 6 | PASS WITH FIXES | Variety 8, no free wins, harness mostly honest. Mission 7 gives no medal to an average win and is harder for a strong pilot; mission 8 is strong-only; stall escalation punishes struggling pilots; lightning warning arrives late through the radio queue; several small text and bonus mismatches | 12 findings to the missions builder for a last fix round |
+| 3 | Missions fix round 3 (after the final missions judge) | - | - | - | - | All 12 worked through: lightning warning now a priority line 2 s ahead for every bolt, escalation only when the pilot is not engaging, mission 8 eased (average 1/3, strong 3/3 over 3 seeds), mission 7 rating part and lower medal bars, mission 1 ring hints with bearing, save entry crash fixed, bonus and text mismatches fixed. Not met: mission 7 strong pilot 0/3 in the harness (dies in dives), mission 1 gold still easy |
+| 3 (final) | The integrated game as shipped (own soak, hostile input, performance and hygiene checks) | QA lead / performance engineer (fresh judge) | 7 | PASS WITH FIXES | Stability 8. Geometry leak on every mission start; one bad saved setting froze the game; 110 to 200 ms frame on the first ram; hostile URL values; no message without WebGL; endless inherits the last weather | Lead fixed all of these and checked: geometries flat over 5 starts, hostile values sanitised and not saved, first ram frame 133 to 17 ms (the HUD flash gradient is now drawn once at load) |
+| 3 (final) | First 15 minutes with real input events, all window sizes | First-time player advocate / UX (fresh judge) | 7.5 | PASS WITH FIXES | First five minutes 8, HUD 8, menus 8. Ram flash whited out the frame; nothing named the landing key; radio said "throttle up" in angle mode; "ARM DMG" label unclear; pit stop not taught in mission 1 | Lead fixed: ram flash halved (checked in a frame), "HOLD C TO DESCEND AND LAND" near a pad, radio wording, HULL percent readout, battery-low line, debrief wording, assist pointer on a failed debrief |
+
+## Final scores (round 3, seven fresh blind judges)
+
+| Lens | Round 1 | Round 2 | Final |
+|---|---|---|---|
+| First-time player | 7 (menus and HUD) | 6 | 7.5 |
+| Sound | 5 | 6.5 | 7 |
+| Bugs and performance | - | 6.5 | 7 |
+| Combat and enemies | 6 | 5 | 6.5 |
+| Pilot and flight feel | 6.5 | 6 | 6.5 |
+| Missions | 5 | 6 | 6 |
+| Visuals | 6 | 6 | 6 |
+
+The fixes made after each final judge reported were not re-judged.

@@ -39,5 +39,11 @@ module.exports = { start };
 if (require.main === module) {
   start(Number(process.argv[2] || process.env.PORT || 8080)).then(({ port }) => {
     console.log(`FPV Interceptor running at http://localhost:${port}/  (Ctrl+C to stop)`);
+    // --open: show the game in the default browser once the server is really listening (Windows, macOS, Linux)
+    if (process.argv.includes('--open')) {
+      const url = `http://localhost:${port}/`, { spawn } = require('child_process');
+      const cmd = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+      try { spawn(cmd[0], cmd[1], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); } catch { /* open it by hand */ }
+    }
   }).catch(e => { console.error('Could not start server:', e.message); process.exit(1); });
 }

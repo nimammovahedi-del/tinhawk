@@ -23,7 +23,8 @@ export function createCampaign(opts = {}) {
   try { data = (storage && JSON.parse(storage.getItem(key) || '{}')) || {}; } catch { data = {}; }
   if (typeof data !== 'object' || Array.isArray(data)) data = {};
   const save = () => { try { storage?.setItem(key, JSON.stringify(data)); } catch { /* private mode or full */ } };
-  const entry = id => data[id] || null;
+  // a damaged save (an entry that is not an object) reads as no entry
+  const entry = id => (data[id] && typeof data[id] === 'object' ? data[id] : null);
   const indexOf = id => MISSIONS.findIndex(m => m.id === id);
 
   function isUnlocked(id) {
@@ -56,7 +57,8 @@ export function createCampaign(opts = {}) {
     record(r) {
       if (!r || !r.missionId || indexOf(r.missionId) < 0) return null;
       if (r.skipped) { c.assist = false; return null; }      // a debug walk (skipPhase) never counts
-      const d = data[r.missionId] || (data[r.missionId] = {});
+      if (typeof data[r.missionId] !== 'object' || !data[r.missionId]) data[r.missionId] = {};
+      const d = data[r.missionId];
       d.attempts = (d.attempts || 0) + 1;
       if (!r.success) d.fails = (d.fails || 0) + 1;
       c.assist = false;                         // reduced threat is chosen per retry

@@ -17,7 +17,7 @@
   function __report(msg) {
     window.__errors.push(String(msg));
     var el = document.getElementById('fatal');
-    if (el) { el.style.display = 'block'; el.textContent = window.__errors.slice(-4).join('\n'); }
+    if (el && !window.__noWebgl) { el.style.display = 'block'; el.textContent = window.__errors.slice(-4).join('\n'); }
   }
   window.addEventListener('error', function (e) { __report(e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
   window.addEventListener('unhandledrejection', function (e) { __report('Unhandled promise: ' + (e.reason && e.reason.message || e.reason)); });

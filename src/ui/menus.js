@@ -127,7 +127,7 @@ export function createMenus(game) {
   function themeId() { return (game.theme && game.theme.id) || window.__themeId || 'A'; }
   function setting(k, d) { const s = game.settings; return s && s[k] !== undefined ? s[k] : d; }
   function medal(m, big) {
-    if (!m) return `<span class="fm-medal fm-none${big ? ' fm-bigmedal' : ''}" title="No medal">-</span>`;
+    if (!m) return `<span class="fm-medal fm-none${big ? ' fm-bigmedal' : ''}" title="No medal"></span>`;
     return `<span class="fm-medal fm-${m}${big ? ' fm-bigmedal' : ''}" title="${esc(m)}">${esc(m[0].toUpperCase())}</span>`;
   }
   const btn = (label, act, extra = '') => `<button class="fm-btn fm-nav" data-act="${act}" ${extra}>${label}</button>`;
@@ -332,9 +332,10 @@ export function createMenus(game) {
             <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
             <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? 'Mission complete' : 'Mission failed'}</h1>
             ${assist ? '<span class="fm-tagbox">Reduced threat</span>' : ''}
-            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - rating ${fmt(d.medals[medalNext])} for ${medalNext}` : '') : esc(reason)}</p>
+            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - ${medalNext} at ${fmt(d.medals[medalNext])} (you: ${fmt(r.rating != null ? r.rating : r.score || 0)})` : '') : esc(reason)}</p>
             ${r.tip ? `<p class="fm-tip">${esc(r.tip)}</p>` : ''}
-            ${missed.length ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
+            ${!ok && assistOffered(r.missionId) ? '<p class="fm-tip">Struggling? Open the briefing for this mission and switch on Reduced threat.</p>' : ''}
+            ${missed.length && ok ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
           </div>
         </div>
         <div class="fm-stats">

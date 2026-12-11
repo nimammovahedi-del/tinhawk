@@ -36,7 +36,14 @@ const G = registerTuning('game', {
 
 // ------------------------------------------------------------ renderer / scene
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); }
+catch (err) {
+  window.__noWebgl = true;
+  const b = document.getElementById('boot');
+  if (b) b.innerHTML = '<b>FPV INTERCEPTOR</b><span style="letter-spacing:.05em;max-width:520px;text-align:center;line-height:1.6">This game needs WebGL 2. Turn on hardware acceleration in your browser settings, or try a current version of Edge, Chrome or Firefox.</span>';
+  throw new Error('WebGL is not available');
+}
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.info.autoReset = false;
 const scene = new THREE.Scene();
@@ -58,10 +65,25 @@ const game = {
   settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false,
     shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1 },   // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
 };
-try { Object.assign(game.settings, JSON.parse(store.get('fpv-interceptor-settings', '{}')) || {}); } catch { /* corrupt settings */ }
+// every setting is checked against its default's type and a range or list, so a bad saved or URL value cannot break a frame
+const SETTING_DEFAULTS = { ...game.settings };
+const SETTING_RANGE = { sensitivity: [0.1, 5], volume: [0, 1], assist: [0, 1], uptilt: [0, 60], expo: [0, 1], rates: [0.3, 3], shake: [0, 1], hudScale: [0.6, 1.6], fov: [60, 120] };
+const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'] };
+function saneSetting(k, v) {
+  const d = SETTING_DEFAULTS[k];
+  if (SETTING_ENUM[k]) return SETTING_ENUM[k].includes(v) ? v : d;
+  if (SETTING_RANGE[k]) { const n = Number(v); return Number.isFinite(n) && typeof v !== 'boolean' && v !== null && v !== '' ? Math.min(SETTING_RANGE[k][1], Math.max(SETTING_RANGE[k][0], n)) : d; }
+  if (typeof d === 'boolean') return typeof v === 'boolean' ? v : d;
+  if (typeof d === 'number') return Number.isFinite(v) ? v : d;
+  if (typeof d === 'string') return typeof v === 'string' && v.length < 40 ? v : d;
+  return v;                                            // settings with no default here (pad mapping and the like) pass through
+}
+const savedSettings = {};                              // what is persisted: never the URL overrides
+try { const raw = JSON.parse(store.get('fpv-interceptor-settings', '{}')); if (raw && typeof raw === 'object' && !Array.isArray(raw)) for (const k of Object.keys(raw)) { if (k === '__proto__' || k === 'constructor') continue; savedSettings[k] = saneSetting(k, raw[k]); } } catch { /* corrupt settings */ }
+Object.assign(game.settings, savedSettings);
 // a system that asks for reduced motion gets gentler defaults (the player can still change them)
 try { if (!store.get('fpv-interceptor-settings', '') && matchMedia('(prefers-reduced-motion: reduce)').matches) Object.assign(game.settings, { shake: 0.3, flashes: 'reduced' }); } catch { /* no matchMedia */ }
-for (const k of Object.keys(game.settings)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v); }
+for (const k of Object.keys(SETTING_DEFAULTS)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = saneSetting(k, v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v)); }
 window.__game = game;
 
 const themeId = (Q.get('theme') || store.get('fpv-interceptor-look', DEFAULT_THEME)).toUpperCase();
@@ -114,7 +136,7 @@ camera.add(rotors);
 // ------------------------------------------------------------ sizing
 function resize() {
   const qpr = Number(Q.get('pr'));
-  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = Math.min(devicePixelRatio || 1, qpr > 0 ? Math.min(3, Math.max(0.25, qpr)) : G.pixelRatioCap);
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = Math.min(devicePixelRatio || 1, qpr > 0 ? Math.min(3, Math.max(0.25, qpr)) : game.settings.quality === 'low' ? Math.min(1, G.pixelRatioCap) : G.pixelRatioCap);
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   game.post.resize(w, h, pr);
@@ -190,7 +212,7 @@ E.on('settings:changed', p => {
 });
 E.on('theme:changed', applyComfort);
 applyComfort();
-E.on('ui:setting', p => { if (!p || !(p.key in game.settings)) return; game.settings[p.key] = p.value; store.set('fpv-interceptor-settings', JSON.stringify(game.settings)); E.emit('settings:changed', { key: p.key, value: p.value }); });
+E.on('ui:setting', p => { if (!p || !(p.key in game.settings)) return; const v = saneSetting(p.key, p.value); game.settings[p.key] = v; savedSettings[p.key] = v; store.set('fpv-interceptor-settings', JSON.stringify(savedSettings)); E.emit('settings:changed', { key: p.key, value: p.value }); });
 E.on('ui:resume', resume);
 E.on('ui:theme', p => {
   // the look can only change between missions: a rebuild would drop the mission's vehicles and props
@@ -240,7 +262,7 @@ function overviewCamera(dt, low) {
 }
 
 // ------------------------------------------------------------ main loop
-let last = performance.now(), perfAcc = 0, perfFrames = 0, perfWorst = 0, hudCleared = false;
+let last = performance.now(), perfAcc = 0, perfFrames = 0, perfWorst = 0, hudCleared = false, hudFault = false;
 function frame(nowMs) {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, Math.max(0.0001, (nowMs - last) / 1000)); last = nowMs;
@@ -291,7 +313,8 @@ function frame(nowMs) {
   game.fx.update(real, game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real));            // after the camera, so rain and halos do not lag a frame
 
   game.audio.update(real);
-  game.hud.update(real); if (!game.hideHud) game.hud.draw(); else if (!hudCleared) { game.hud.clear?.(); hudCleared = true; }
+  try { game.hud.update(real); if (!game.hideHud) game.hud.draw(); } catch (err) { if (!hudFault) { hudFault = true; console.error('HUD draw failed', err); } }
+  if (game.hideHud && !hudCleared) { game.hud.clear?.(); hudCleared = true; }
   renderer.info.reset();
   game.debugPanel.update?.(real);
   game.post.render(real, game.time.real);
@@ -314,9 +337,9 @@ document.getElementById('boot')?.remove();
 toMenu();
 if (Q.get('mission')) startMission(Q.get('mission'));
 else if (Q.get('autostart') === '1' || game.bot) startRun();
-if (Q.get('wave')) { const n = Number(Q.get('wave')); for (let i = 1; i < n; i++) game.systems.waves.skip?.(); }
+if (Q.get('wave')) { const n = Math.min(50, Math.max(1, Math.floor(Number(Q.get('wave')) || 1))); for (let i = 1; i < n; i++) game.systems.waves.skip?.(); }
 // ?cam=x,y,z,yaw,pitch[,fov] parks a free camera there (yaw 0 looks north / -Z, positive yaw turns left); ?hud=0 hides the HUD
-if (Q.get('cam')) { const [x, y, z, yaw, pitch, fov] = Q.get('cam').split(',').map(v => { const n = Number(v); return Number.isFinite(n) ? n : 0; }); game.freeCam = { x: x || 0, y: y ?? 60, z: z || 0, yaw: yaw || 0, pitch: pitch || 0, fov: Math.min(150, Math.max(10, fov || 82)) }; }
+if (Q.get('cam')) { const [x, y, z, yaw, pitch, fov] = Q.get('cam').split(',').map((v, i) => { const n = Number(v), lim = i < 3 ? 5000 : 1000; return Number.isFinite(n) ? Math.min(lim, Math.max(-lim, n)) : 0; }); game.freeCam = { x: x || 0, y: y ?? 60, z: z || 0, yaw: yaw || 0, pitch: pitch || 0, fov: Math.min(150, Math.max(10, fov || 82)) }; }
 if (Q.get('hud') === '0') { game.hideHud = true; if (game.menus.root) game.menus.root.style.display = 'none'; for (const c of document.querySelectorAll('canvas')) if (c !== canvas) c.style.display = 'none'; }
 if (Q.get('conditions')) world.setConditions(Q.get('conditions'), 0);
 requestAnimationFrame(frame);

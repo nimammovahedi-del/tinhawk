@@ -510,7 +510,7 @@ export function createFx(game) {
   function ramBurst(pos, killed, boosted, enemy) {
     const pv = game.player?.vel, sp = pv ? pv.length() : 20;
     _v2.copy(pv || _v.set(0, 0, -1)).normalize();
-    flash(pos, killed ? 9 + (boosted ? 4 : 0) : 4, killed ? 0.13 : 0.08, killed ? 1.4 : 0.7);
+    flash(pos, killed ? 5 + (boosted ? 2 : 0) : 3, killed ? 0.11 : 0.08, killed ? 0.75 : 0.5);   // at the camera: a bigger one whites out the whole feed
     ring(pos, killed ? 12 : 6, 0.18, hdr(fireHot, 0.8), 0.3);
     // white-hot shower thrown forward along the pilot's line, plus a wider burst
     sparkBurst(pos, killed ? 70 : 24, 10 + sp * 0.35, pv, { bias: 0.7, life: 0.9, dir: _v2, dirK: 0.6, size: 0.09 });
@@ -693,7 +693,8 @@ export function createFx(game) {
   // Everything created late (wrecks, every enemy and bomb model, the bolt, decals, debris, each sprite pool)
   // is drawn once, far under the terrain, for the first two frames, so its programs (and the shadow depth
   // programs) compile at load instead of hitching the first kill or the first lightning strike.
-  let warm = null, warmFrames = 0;
+  let warm = null, warmFrames = 0, warmedOnce = false;
+  game.events?.on?.('theme:changed', () => { warmedOnce = false; });
   function warmUp() {
     warm = new THREE.Group(); warm.name = 'fx-warmup'; warm.position.set(0, -600, 0);
     for (const t of MODEL_TYPES) {
@@ -712,14 +713,15 @@ export function createFx(game) {
   /** Compile everything fx can draw now (call behind a fade: briefing, mission start). Safe to call repeatedly. */
   fx.prewarm = () => {
     if (!game.scene) return;
-    if (!warm) { warmUp(); warmFrames = 1; }          // removed again two frames later by update()
+    if (!warm && !warmedOnce) { warmUp(); warmFrames = 1; warmedOnce = true; }   // once per look; removed again two frames later by update()
     try { if (game.renderer && game.camera) game.renderer.compile(game.scene, game.camera); } catch (err) { /* compile is best effort */ }
   };
   function warmDone() {
     // keep the wreck hulls: they become the first entries of the wreck pool
     for (let i = warm.children.length - 1; i >= 0; i--) {
       const o = warm.children[i];
-      if (o.name.startsWith('wreck:')) { o.frustumCulled = true; o.removeFromParent(); wreckPool.get(o.name.slice(6)).push(o); }
+      if (o.name.startsWith('wreck:') && wreckPool.get(o.name.slice(6)).length < 2) { o.frustumCulled = true; o.removeFromParent(); wreckPool.get(o.name.slice(6)).push(o); }
+      else if (o.name.startsWith('wreck:')) o.removeFromParent();
     }
     warm.removeFromParent(); warm = null; weather.warm?.(false);
   }
