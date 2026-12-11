@@ -37,7 +37,7 @@ Keep each file under about 180 KB. A missing file shows as an empty dark box: th
 ## Brand and social tags
 
 Each page uses `brand/favicon.svg` as its icon and shows `brand/tinhawk-mark.svg` beside the name in the
-header. Both live in the project's `brand/` folder, which the build copies to `dist/brand/` (Markdown notes
+header. Both live in the project's `brand/` folder, which the build copies to `dist/brand/` and `dist/play/brand/` (the game page loads it too; Markdown notes
 left out). Opened straight from `site/` the mark is missing: its `<img>` has an empty alt and the CSS hides
 any alt text, so only a small blank space shows, never a broken-image icon or text.
 

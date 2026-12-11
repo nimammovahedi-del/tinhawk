@@ -5,7 +5,8 @@
 //
 //   dist/                 the site pages: index.html, how-to-play.html, ... , style.css, img/
 //   dist/play/            the game: index.html, src/, vendor/  (exactly what the game loads at runtime)
-//   dist/brand/           the logo files from brand/ (favicon and header mark), when that folder exists
+//   dist/brand/           the logo files from brand/ (favicon and header mark), when that folder exists;
+//                         also copied to dist/play/brand/, which the game's index.html loads
 //
 // The site folder is copied whole except build.cjs and README.md. The game list below is everything the
 // game's index.html pulls in: ./src/main.js and its static and dynamic imports (all under src/, including
@@ -59,7 +60,11 @@ for (const name of fs.readdirSync(SITE)) {
   copy(path.join(SITE, name), path.join(OUT, name));
 }
 if (fs.existsSync(BRAND)) {
-  for (const name of fs.readdirSync(BRAND)) if (!/\.md$/i.test(name)) copy(path.join(BRAND, name), path.join(OUT, 'brand', name));
+  for (const name of fs.readdirSync(BRAND)) {
+    if (/\.md$/i.test(name)) continue;
+    copy(path.join(BRAND, name), path.join(OUT, 'brand', name));          // the site pages' icon and mark
+    copy(path.join(BRAND, name), path.join(OUT, 'play', 'brand', name));  // the game page loads ./brand/ too
+  }
 } else console.warn('build: no brand/ folder, the pages will have no favicon or header mark');
 for (const g of GAME) {
   const src = path.join(ROOT, g);
