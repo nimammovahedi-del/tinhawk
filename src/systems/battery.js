@@ -114,6 +114,7 @@ export function createBattery(game) {
     const air = f && typeof f.airspeed === 'number' ? f.airspeed : (f?.speed ?? p.speed ?? 0);
     let amps = T.idleAmps + (T.fullAmps - T.idleAmps) * Math.pow(thr, 1.5) + T.airAmps * Math.pow(air / 40, 3);
     if (p.boosting && !(f && typeof f.thrustAccel === 'number')) amps *= 1.6;   // stand-ins without a thrust model
+    if (f && typeof f.drainMul === 'number' && f.drainMul !== 1) amps *= f.drainMul;   // airframe trait: a flying wing glides (or wallows)
     battery.amps = amps;
     const usedFrac = (amps * dt / 3.6) / battery.capacity;
     battery.drainRate = usedFrac / dt;

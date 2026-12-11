@@ -1805,6 +1805,9 @@ export function createHud(game) {
       const bat = pl.battery == null ? 1 : pl.battery;
       if (bat < 0.1) addWarn('BATTERY CRITICAL', 'LAND ON A PAD TO RECHARGE', H.enemy, true);
       else if (bat < 0.25) addWarn('LOW BATTERY', '', H.warn, false);
+      // airframe traits (src/player/traits.js): a flying wing wallowing below its transition speed, a hexacopter limping
+      if (pl.flight && pl.flight.wallow > 0.6) addWarn('STALL', 'GAIN SPEED: HOVER IS FOR TAKE-OFF AND LANDING', H.warn, true);
+      if (pl.limp != null && pl.limp < 1) addWarn(pl.limp < 0.7 ? 'TWO MOTORS LOST' : 'MOTOR LOST', 'LIMPING: PIT ON A PAD TO REPAIR', H.warn, false);
       const sg = sys.signal, q = pl.signal == null ? 1 : pl.signal;
       if (sg && sg.lostFor > 0) {
         const lim = sg.lostLimit || sg.maxLost || sg.lostTimeout || 4;

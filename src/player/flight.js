@@ -36,6 +36,7 @@ import * as THREE from 'three';
 import { registerTuning } from '../config.js';
 import { clamp, clamp01, lerp, smoothstep, DEG, TAU } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
+import { TRAITS } from './traits.js';
 
 export const PHYS = registerTuning('physics', {
   gravity: 9.81,
@@ -287,6 +288,9 @@ export function createFlight({ heightAt } = {}) {
     camTiltDeg: null,                       // game.settings.uptilt (null = ACRO.camTiltDeg)
     boosting: false, boostCharge: 1, boostLocked: false,
     groundHit: null, authority: 1, power: 1,
+    limp: 1,                                // airframe trait 'limp': top speed and agility factor (set by the player)
+    drainMul: 1,                            // airframe trait 'wing': battery drain factor (glide / wallow), read by the battery
+    wallow: 0,                              // airframe trait 'wing': 0..1 how deep below the transition speed it is
     aimDir: new THREE.Vector3(0, 0, -1),    // world-space aim direction (angle mode: the aim reticle; else = forward)
     aimLead: 0,                             // rad between the aim and the nose
     climbOut: false,                        // the post-launch climb-out hold is active
@@ -407,9 +411,10 @@ export function createFlight({ heightAt } = {}) {
       const tMaxStatic = P.thrustToWeight * g * (f.boosting ? P.boostThrust : 1);
       // spinning up: the props only reach idle; full thrust once spooled
       const tIdle = f.armed ? P.idleThrust * P.thrustToWeight * g * spool : 0;
-      const tAvail = f.armed ? (spool >= 1 ? tMaxStatic * power * fade : tIdle) : 0;
+      let tAvail = f.armed ? (spool >= 1 ? tMaxStatic * power * fade : tIdle) : 0;
       const floorY = floorAt(f.pos.x, f.pos.z);
       const agl = f.pos.y - floorY;
+      if (TRAITS.wing) tAvail = wingStep(tAvail, agl); else { f.drainMul = 1; f.wallow = 0; }
 
       let thrustCmd;
       if (style === 0) {
@@ -508,6 +513,16 @@ export function createFlight({ heightAt } = {}) {
     }
   }
 
+  // airframe trait 'wing' (flying wing tailsitter): glide above the transition speed, wallow below it in the air
+  function wingStep(tAvail, agl) {
+    const W = TRAITS.wing, hs = Math.hypot(f.vel.x, f.vel.z);
+    const glide = smoothstep(W.transition, W.transition * 1.25, f.airspeed);
+    const wal = f.grounded || f.climbOut ? 0 : (1 - smoothstep(W.transition * 0.6, W.transition, hs)) * smoothstep(W.hoverAgl, W.hoverAgl * 1.6, agl);
+    f.wallow = wal;
+    f.drainMul = lerp(lerp(1, W.glideDrain, glide), W.wallowDrain, wal);
+    return tAvail * lerp(1, W.wallowThrust, wal);
+  }
+
   function onStyleChange() {
     f.rates.set(0, 0, 0);
     if (f.mode === 'angle' && !f.rigid) {
@@ -537,7 +552,10 @@ export function createFlight({ heightAt } = {}) {
     f.aimPitch = clamp(f.wantPitch, f.pitch - T.maxAimLead, f.pitch + T.maxAimLead);
     // the nose (and the frame's heading) follows the aim, rate limited
     const prevYaw = f.yaw;
-    const ks = kRate(dt, T.steerResponse * authK), ry = T.maxYawRate * dt, rp = T.maxPitchRate * dt;
+    // airframe traits: poor authority at low speed ('lowSpeed'), motor loss ('limp'); both 1 when off
+    const LS = TRAITS.lowSpeed;
+    const agil = (LS ? lerp(LS.min, 1, smoothstep(LS.speed * 0.5, LS.speed, Math.hypot(f.vel.x, f.vel.z))) : 1) * f.limp;
+    const ks = kRate(dt, T.steerResponse * authK * agil), ry = T.maxYawRate * dt, rp = T.maxPitchRate * dt;
     f.yaw += clamp((f.aimYaw - f.yaw) * ks, -ry, ry);
     f.pitch += clamp((f.aimPitch - f.pitch) * ks, -rp, rp);
     // the nose may not run away from the flight path: at speed it leads the path by at most
@@ -573,7 +591,7 @@ export function createFlight({ heightAt } = {}) {
     _vdes.set(0, 0, 0);
     // a sagging pack is felt: lower speeds and a softer punch
     const pk = Math.max(0.3, 1 - T.powerSpeedShare * (1 - f.power));
-    let vTop = (f.boosting ? T.boostSpeed : T.cruiseSpeed) * pk;
+    let vTop = (f.boosting ? T.boostSpeed : T.cruiseSpeed) * pk * f.limp;
     if (f.boosting && f.pitch < 0) vTop *= 1 + T.diveBoost * smoothstep(0.35, 1.1, -f.pitch);    // boost into a dive
     else if (f.pitch < 0) vTop *= 1 + T.diveSpeedup * smoothstep(0.2, 0.9, -f.pitch);           // a dive gathers speed
     if (fwd > 0) _vdes.copy(f.forward).multiplyScalar(fwd * vTop);
@@ -638,12 +656,12 @@ export function createFlight({ heightAt } = {}) {
 
     // ---- acceleration command
     _err.subVectors(_vdes, f.vel);
-    const gripScale = lerp(T.authorityGrip, 1, authK);
+    const gripScale = lerp(T.authorityGrip, 1, authK) * agil;
     const speed = f.vel.length();
     if (fwd === 0) {
-      const gainH = strafe !== 0 ? T.gripGain * gripScale : T.coastGain;
+      const gainH = strafe !== 0 ? T.gripGain * gripScale : T.coastGain * agil;
       _acmd.set(_err.x * gainH, 0, _err.z * gainH);
-      const capH = strafe !== 0 ? 1e9 : T.coastDecel, lh = Math.hypot(_acmd.x, _acmd.z);
+      const capH = strafe !== 0 ? 1e9 : T.coastDecel * agil, lh = Math.hypot(_acmd.x, _acmd.z);
       if (lh > capH) _acmd.multiplyScalar(capH / lh);
       _acmd.y = _err.y * T.vertGain;
     } else {
@@ -652,7 +670,7 @@ export function createFlight({ heightAt } = {}) {
       else _uref.copy(f.forward);
       const eA = _err.dot(_uref);
       _perp.copy(_err).addScaledVector(_uref, -eA);
-      const aA = eA * (fwd < 0 && eA < 0 ? T.brakeGain : T.accelGain * pk);
+      const aA = eA * (fwd < 0 && eA < 0 ? T.brakeGain * agil : T.accelGain * pk);
       _acmd.copy(_perp).multiplyScalar(T.gripGain * gripScale).addScaledVector(_uref, aA);
     }
     // aim assist bends the commanded acceleration (it goes through the same tilt and thrust limits)

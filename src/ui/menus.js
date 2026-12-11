@@ -205,31 +205,32 @@ export function createMenus(game) {
   }
   // ---- hangar (game.hangar from systems/hangar.js)
   const frameName = () => { try { return (game.hangar && game.hangar.current().name) || ''; } catch (e) { return ''; } };
-  function frameCard(a) {
-    const lock = !a.unlocked, sel = a.selected;
-    const th = hangarThumbs[a.id];
-    return `<button class="fm-card fm-frame fm-nav${lock ? ' fm-locked' : ''}${sel ? ' fm-sel' : ''}" data-act="${lock ? 'framelocked' : 'frame'}" data-id="${esc(a.id)}" ${lock ? 'aria-disabled="true"' : ''} aria-pressed="${sel}">
-      <span class="fm-thumb">${th ? `<img alt="" src="${th}">` : ''}</span>
-      <span class="fm-fhead"><span class="fm-cname">${esc(a.name)}</span><span class="fm-frole">${esc(a.role)}</span></span>
-      <span class="fm-bestfor"><b>Best for</b> ${esc(a.bestFor || '')}</span>
-      <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span><span class="fm-funlock">${esc(game.hangar.unlockRule)}</span>` : sel ? '<span class="fm-fsel">SELECTED</span>' : '<span class="fm-cbest">SELECT</span>'}</span>
-    </button>`;
+  // The hangar's selector IS the comparison: one row per airframe (thumbnail, name, role) with every stat in
+  // aligned columns (the unit in the header), a mini bar under each value, the best in each column marked,
+  // the selected airframe lit. Rows are the buttons that select (locked ones explain the rule).
+  const STAT_COLS = [['speed', 'Speed', 'km/h'], ['boost', 'Boost', 'km/h'], ['agility', 'Turn', 'g'], ['radius', 'Radius', 'm'], ['hull', 'Hull', ''],
+    ['ram', 'Ram', '% hull'], ['armour', 'Armour', 'km/h'], ['battery', 'Flight', 'min'], ['pit', 'Pit', 's']];
+  function frameRows(list) {
+    const cmp = game.hangar.compare ? game.hangar.compare() : [];
+    const col = {}; for (const r of cmp) col[r.key] = r;
+    const head = `<div class="fm-fhdr" aria-hidden="true"><span>Airframe</span>${STAT_COLS.map(([k, l, u]) => `<span title="${esc((col[k] && col[k].label) || l)}">${esc(l)}<small>${esc(u) || '&nbsp;'}</small></span>`).join('')}</div>`;
+    const rows = list.map(a => {
+      const lock = !a.unlocked, sel = a.selected, th = hangarThumbs[a.id];
+      const cells = STAT_COLS.map(([k]) => {
+        const r = col[k]; if (!r) return '<span></span>';
+        const c = r.cells.find(x => x.id === a.id) || {}, max = Math.max(...r.cells.map(x => x.rel));
+        const w = Math.max(6, Math.min(100, (c.rel || 0) / max * 100));
+        return `<span class="fm-fc${c.best ? ' fm-cbestv' : ''}"><em>${c.best ? '<span class="fm-star" title="Best">&#9670;</span>' : ''}${esc(c.short ?? c.text ?? '')}</em><i><b style="width:${w.toFixed(0)}%"></b></i></span>`;
+      }).join('');
+      return `<button class="fm-frame fm-frow fm-nav${lock ? ' fm-flocked' : ''}${sel ? ' fm-sel' : ''}" data-act="${lock ? 'framelocked' : 'frame'}" data-id="${esc(a.id)}" ${lock ? 'aria-disabled="true"' : ''} aria-pressed="${sel}">
+        <span class="fm-fid"><span class="fm-fthumb">${th ? `<img alt="" src="${th}">` : ''}</span><span class="fm-fname"><b>${esc(a.name)}</b><small>${esc(a.role)}</small></span><span class="fm-ftag">${lock ? 'LOCKED' : sel ? 'FLYING' : ''}</span></span>${cells}</button>`;
+    }).join('');
+    return `<div class="fm-ftable">${head}${rows}</div><p class="fm-cmpnote"><span class="fm-star">&#9670;</span> best in the column; longer bar is better; all measured in flight.</p>`;
   }
-  /** All four airframes against each other: one row per stat, real values, the best marked, the selected column lit. */
-  function compareTable(list) {
-    const rows = game.hangar.compare ? game.hangar.compare() : [];
-    const selId = (list.find(a => a.selected) || {}).id;
-    let h = `<table class="fm-cmp"><thead><tr><th></th>${list.map(a => `<th class="${a.id === selId ? 'fm-csel' : ''}">${esc(a.name)}</th>`).join('')}</tr></thead><tbody>`;
-    for (const r of rows) {
-      const max = Math.max(...r.cells.map(c => c.rel));
-      h += `<tr><td>${esc(r.label)}</td>`;
-      for (const c of r.cells) {
-        const w = Math.max(6, Math.min(100, c.rel / max * 100));
-        h += `<td class="${c.id === selId ? 'fm-csel' : ''}${c.best ? ' fm-cbestv' : ''}"><i><b style="width:${w.toFixed(0)}%"></b></i><em>${c.best ? '<span class="fm-star" title="Best">&#9670;</span>' : ''}${esc(c.text)}</em></td>`;
-      }
-      h += '</tr>';
-    }
-    return h + `</tbody></table><p class="fm-cmpnote"><span class="fm-star">&#9670;</span> best in each row. Longer bar is better.</p>`;
+  /** The left panel's text for one airframe (what the turntable shows). */
+  function frameInfo(a) {
+    if (!a) return '';
+    return `<p class="fm-turndesc">${esc(a.description || '')}</p><p class="fm-fbest"><b>Best for</b> ${esc(a.bestFor || '')}</p><p class="fm-fspecial"><b>Special</b> ${esc(a.special || '')}</p>${a.unlocked ? '' : `<p class="fm-fspecial fm-lockrule">Locked: ${esc(game.hangar.unlockRule)}</p>`}`;
   }
   // ---- hangar 3D view (src/ui/hangarView.js): one small separate renderer while the Hangar page is open
   let hangarView = null, hangarViewLoading = false;
@@ -247,7 +248,7 @@ export function createMenus(game) {
         hangarView = mod.createHangarView({ airframes: game.hangar.list().map(a => ({ id: a.id, look: a.look })) });
         if (!hangarView) return;
         Object.assign(hangarThumbs, hangarView.thumbs());
-        for (const img of root.querySelectorAll('.fm-frame')) { const t = hangarThumbs[img.dataset.id], s = img.querySelector('.fm-thumb'); if (t && s && !s.firstChild) s.innerHTML = `<img alt="" src="${t}">`; }
+        for (const img of root.querySelectorAll('.fm-frame')) { const t = hangarThumbs[img.dataset.id], s = img.querySelector('.fm-fthumb'); if (t && s && !s.firstChild) s.innerHTML = `<img alt="" src="${t}">`; }
         hangarViewSync();
       }).catch(() => { hangarViewLoading = false; });
       return;
@@ -258,7 +259,7 @@ export function createMenus(game) {
     const a = game.hangar.list().find(x => x.id === id);
     const nm = root.querySelector('[data-turnname]'), ds = root.querySelector('[data-turndesc]');
     if (a && nm) nm.innerHTML = `${esc(a.name)} <small>${esc(a.role)}</small>`;
-    if (a && ds) ds.textContent = a.description;
+    if (a && ds) ds.innerHTML = frameInfo(a);
   }
   const muteLabel = () => 'Sound: ' + (game.audio && game.audio.muted ? 'Muted' : 'On') + ' <small>N in flight</small>';
   const assistOffered = id => { try { return !!(game.campaign && game.campaign.offerAssist && game.campaign.offerAssist(id)); } catch (e) { return false; } };
@@ -625,14 +626,11 @@ export function createMenus(game) {
         <div class="fm-hgrid">
           <div class="fm-hleft">
             <div class="fm-turn" data-turn><span class="fm-turnname" data-turnname>${esc(cur.name || '')} <small>${esc(cur.role || '')}</small></span><span class="fm-turnhint">Drag to spin</span></div>
-            <p class="fm-turndesc" data-turndesc>${esc(cur.description || '')}</p>
+            <div class="fm-finfo" data-turndesc>${frameInfo(cur)}</div>
           </div>
-          <div class="fm-hright">
-            <div class="fm-frames">${list.map(frameCard).join('')}</div>
-            ${compareTable(list)}
-          </div>
+          <div class="fm-hright">${frameRows(list)}</div>
         </div>
-        <div class="fm-row">${btn(fromBrief ? 'Back to briefing' : 'Done', 'hangarback', 'data-back' + (launchable ? '' : ' data-primary'))}${launchable ? btn('Launch', 'launch', `data-primary data-id="${esc(data.id)}"`) : ''}<span class="fm-hint" data-msg>Flying: ${esc(cur.name || '')}${cur.role ? ' (' + esc(cur.role) + ')' : ''}. Select a card to change.</span></div>
+        <div class="fm-row">${btn(fromBrief ? 'Back to briefing' : 'Done', 'hangarback', 'data-back' + (launchable ? '' : ' data-primary'))}${launchable ? btn('Launch', 'launch', `data-primary data-id="${esc(data.id)}"`) : ''}<span class="fm-hint" data-msg>Flying: ${esc(cur.name || '')}${cur.role ? ' (' + esc(cur.role) + ')' : ''}. Select a row to fly it.</span></div>
       </div>${hints('back')}`;
     },
 

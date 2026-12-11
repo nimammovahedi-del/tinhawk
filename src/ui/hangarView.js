@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { buildDroneModel } from '../player/droneModels.js';
 
 const thumbCache = {};
+const TW = 256, TH = 152;   // thumbnail pixels
 
 export function createHangarView({ airframes = [] } = {}) {
   const canvas = document.createElement('canvas');
@@ -24,13 +25,14 @@ export function createHangarView({ airframes = [] } = {}) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 10);
-  scene.add(new THREE.HemisphereLight('#cfd8e4', '#20242a', 1.3));
-  const key = new THREE.DirectionalLight('#fff4e6', 2.6); key.position.set(-1.2, 2.2, -0.8); scene.add(key);
-  const rim = new THREE.DirectionalLight('#8fb4ff', 1.6); rim.position.set(1.5, 0.8, 1.6); scene.add(rim);
+  scene.add(new THREE.HemisphereLight('#e4ecf6', '#3a3f48', 2.2));
+  const key = new THREE.DirectionalLight('#fff4e6', 3.4); key.position.set(-1.2, 2.2, -0.8); scene.add(key);
+  const rim = new THREE.DirectionalLight('#8fb4ff', 2.2); rim.position.set(1.5, 0.8, 1.6); scene.add(rim);
+  const fill = new THREE.DirectionalLight('#ffffff', 1.4); camera.add(fill); fill.position.set(0, 0.3, 1); scene.add(camera);   // from the viewer: no black faces
   // turntable plate
-  const plateGeo = new THREE.CylinderGeometry(0.36, 0.38, 0.02, 40), plateMat = new THREE.MeshStandardMaterial({ color: '#15181c', roughness: 0.8, metalness: 0.2 });
+  const plateGeo = new THREE.CylinderGeometry(0.36, 0.38, 0.02, 40), plateMat = new THREE.MeshStandardMaterial({ color: '#0c0e11', roughness: 0.9, metalness: 0.1 });
   const plate = new THREE.Mesh(plateGeo, plateMat); plate.position.y = -0.09; scene.add(plate);
-  const ringGeo = new THREE.RingGeometry(0.345, 0.358, 48), ringMat = new THREE.MeshBasicMaterial({ color: '#8a929c', side: THREE.DoubleSide });
+  const ringGeo = new THREE.RingGeometry(0.345, 0.358, 48), ringMat = new THREE.MeshBasicMaterial({ color: '#c8d0da', side: THREE.DoubleSide });
   const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = -0.079; scene.add(ring);
 
   const pivot = new THREE.Group(); scene.add(pivot);
@@ -90,7 +92,7 @@ export function createHangarView({ airframes = [] } = {}) {
     const need = airframes.filter(a => !thumbCache[a.id]);
     if (need.length) {
       const prev = current, py = pivot.rotation.y, pw = canvas.width, ph = canvas.height, pr = renderer.getPixelRatio();
-      renderer.setPixelRatio(1); renderer.setSize(220, 150, false); frameCamera(220, 150, 0.3, 0.5);
+      renderer.setPixelRatio(1); renderer.setSize(TW, TH, false); frameCamera(TW, TH, 0.3, 0.5);
       plate.visible = ring.visible = false;
       for (const a of need) {
         if (current) pivot.remove(current);
@@ -98,7 +100,7 @@ export function createHangarView({ airframes = [] } = {}) {
         for (const p of current.userData.props) p.obj.rotation.y = 0.4;
         pivot.updateMatrixWorld(true);
         const sph = new THREE.Box3().setFromObject(current).getBoundingSphere(new THREE.Sphere());   // each thumbnail fills its frame
-        frameCamera(220, 150, sph.radius * 0.95, 0.5);
+        frameCamera(TW, TH, sph.radius * 0.72, 0.5);   // tight: the thumbnail is the airframe, not the space round it
         renderer.render(scene, camera);
         try { thumbCache[a.id] = canvas.toDataURL('image/png'); } catch (e) { thumbCache[a.id] = ''; }
       }

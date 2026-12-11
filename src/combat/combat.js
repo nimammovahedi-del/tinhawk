@@ -6,6 +6,7 @@ import { clamp, lerp } from '../core/math.js';
 import { heightAt as terrainHeight, WATER_LEVEL } from '../world/terrain.js';
 import { isAirborne } from '../enemies/ai.js';
 import { sweptSpheres, sweptSphereTarget, lerpPoint } from './collision.js';
+import { TRAITS } from '../player/traits.js';
 
 export const COMBAT_TUNING = registerTuning('combat', {
   ramMinSpeed: 20,        // ram if the player's speed OR the closing speed reaches this (m/s); else a bump
@@ -141,7 +142,7 @@ export function createCombat(game) {
   // ------------------------------------------------------------------ player vs enemy
   function playerVsEnemies(P, E) {
     const list = E.list;
-    const rP = (P.radius ?? 0.9) + T.hitBonus;
+    const rP = ((P.radius ?? 0.9) + T.hitBonus) * TRAITS.ramReach;   // airframe trait: a wide ram frame
     const p0 = P.prevPos || P.pos, p1 = P.pos;
     const pStep = p0.distanceTo(p1);
     for (let i = list.length - 1; i >= 0; i--) {
@@ -208,7 +209,10 @@ export function createCombat(game) {
       }
     }
     if (fast) {
-      const dmg = boosted ? T.boostRamDamage : T.ramDamage;
+      let dmg = boosted ? T.boostRamDamage : T.ramDamage;
+      const DR = TRAITS.diveRam;                                     // airframe traits: a dive ram hits harder,
+      if (DR && P.vel.y < -DR.sink) dmg += DR.damage;
+      if (TRAITS.ramDamageMax > 0) dmg = Math.min(dmg, TRAITS.ramDamageMax);   // a micro frame hits softer
       const killed = E.damage(e, dmg, 'ram', { byPlayer: true, boosted });
       stats.rams++;
       if (killed) {
@@ -226,7 +230,8 @@ export function createCombat(game) {
         const c0 = Math.max(closing, 0), rem = c0 * (1 - T.ramDeflect * Math.min(1, mass / (mass + 1))) - 2 - (c0 * 0.5) / mass;
         if (rem > -2) { _dv.copy(_n).multiplyScalar(-(rem + 2)); applyImpulse(P, _dv); }
       }
-      const hull = (def.ramHull || 0) * T.ramHullScale;
+      const HF = TRAITS.ramHullFalloff;                              // airframe trait: speed is armour
+      const hull = (def.ramHull || 0) * T.ramHullScale * (HF ? lerp(1, HF.min, Math.min(1, Math.max(0, (pSpeed - HF.from) / (HF.to - HF.from)))) : 1);
       emit('ram', { enemy: e, pos: _hitPos, speed: closing, damage: dmg, killed, boosted });
       const stop = killed ? (e.isBoss ? T.hitstopBoss : boosted ? T.hitstopBoost : T.hitstopKill) : T.hitstopRam;
       emit('fx:hitstop', { duration: stop });
@@ -267,7 +272,11 @@ export function createCombat(game) {
     const front = -(fx * n.x + fz * n.z);             // > 0: the player meets its nose
     out.weak = front < -0.3 || -n.y > 0.6;            // rear, or from above
     out.need = (def.armorSpeed || 0) * T.armorScale * (out.weak ? (def.weakSpot ?? 1) : 1);
+    const DR = TRAITS.diveRam;
+    if (DR && P.vel.y < -DR.sink) out.need *= DR.armour;           // airframe trait: a dive ram cracks armour sooner
     out.ok = !def.armorSpeed || out.have >= out.need;
+    if (def.armorSpeed && TRAITS.noArmourBreak) out.ok = false;    // airframe trait: a micro frame never breaks armour
+    else if (def.armorSpeed && TRAITS.armourBreak > 0 && pSpeed >= TRAITS.armourBreak) out.ok = true;   // a sprint frame at full speed always does
     return out;
   }
 

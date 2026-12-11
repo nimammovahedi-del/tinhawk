@@ -9,6 +9,9 @@ import { registerTuning, TUNING } from '../config.js';
 import { smoothstep, lerp, clamp01, DEG } from '../core/math.js';
 import { FLIGHT } from './flight.js';
 import { CAMERA } from './camera.js';
+import { TRAITS, limpFactor } from './traits.js';
+
+export const PLAYER_RADIUS = 0.9;   // m, the standard airframe's collision sphere (x the airframe trait 'signature')
 
 const T = registerTuning('player', {
   maxHull: 100,
@@ -240,6 +243,7 @@ export function createPlayer(game, flight) {
     _p.y = flight.floorAt(_p.x, _p.z) + 0.25; flight.pos.y = _p.y;   // the flight model's own gear height applies
     player.prevPos.copy(flight.pos);
     player.maxHull = T.maxHull; player.hull = T.maxHull;
+    player.radius = PLAYER_RADIUS * TRAITS.signature; player.limp = 1;
     player.state = 'ready'; player.alive = true; player.lastPad = i; player.deployed++;
     player.onPad = pad; player.padIndex = i; player.pitMult = 1; player.touch = null; player.landedT = 0;
     player.flippedT = 0; player.turtleT = 0; onRail = true;
@@ -332,6 +336,7 @@ export function createPlayer(game, flight) {
     if (inWater(flight.pos)) { player.destroy('water'); return; }
     if (player.state === 'launching') return;
     const sink = gh.speed, hs = Math.hypot(flight.vel.x, flight.vel.z), tilt = flight.tilt;
+    if (TRAITS.bounce && bounceOff(sink, hs, gh.normal, 'terrain')) return;
     if (!player.touch) {
       player.touch = { sink, speed: hs, tilt };
       if (sink >= T.crashSpeed) { player.destroy('terrain'); return; }
@@ -352,6 +357,20 @@ export function createPlayer(game, flight) {
       player.damage((hs - T.tipSpeed * 2) * T.skimDamage * dt, 'terrain');
     }
   }
+  // airframe trait 'bounce' (ducted micro): a contact slower than bounce.maxSpeed (into the surface, or a fast skim)
+  // springs it off the surface for bounce.hull damage instead of a crash, a tip-over or scrape damage.
+  // Gentle touches (a landing) are left to the normal rules. Returns true when it bounced.
+  let bounceCd = 0;
+  function bounceOff(into, along, n, cause) {
+    const B = TRAITS.bounce;
+    if (into >= B.maxSpeed || (into < T.butterSink * 1.6 && along < T.tipSpeed * 2)) return false;
+    if (n) flight.vel.addScaledVector(n, Math.max(0, -flight.vel.dot(n)) * 1.6 + 2);
+    flight.grounded = false;
+    if (bounceCd <= 0) { bounceCd = 0.3; if (B.hull > 0 && player.state !== 'launching') player.damage(B.hull, cause); emit('fx:shake', { amount: 0.2 }); emit('player:bounce', { speed: into, cause }); }
+    player.touch = null;
+    return true;
+  }
+
   function obstacles() {
     const ob = game.world.obstacles;
     if (!ob?.hit) return;
@@ -368,6 +387,13 @@ export function createPlayer(game, flight) {
       return;
     }
     const vn = n ? -flight.vel.dot(n) : flight.speed;
+    if (TRAITS.bounce && vn < TRAITS.bounce.maxSpeed) {
+      if (h.point) flight.pos.copy(h.point); else flight.pos.copy(player.prevPos);
+      if (n) flight.pos.addScaledVector(n, 0.05);
+      if (!n) flight.vel.multiplyScalar(-0.5);
+      else if (vn <= 0 || !bounceOff(Math.max(vn, T.butterSink * 1.7), 0, n, 'obstacle')) flight.vel.addScaledVector(n, Math.max(0, vn) * 1.6);
+      return;
+    }
     if (vn >= T.obstacleCrash && player.state !== 'launching') { emit('fx:shake', { amount: 1 }); player.destroy('obstacle'); return; }
     if (h.point) flight.pos.copy(h.point); else flight.pos.copy(player.prevPos);
     if (n) { flight.pos.addScaledVector(n, 0.05); if (vn > 0) flight.vel.addScaledVector(n, vn * 1.3); }
@@ -390,6 +416,13 @@ export function createPlayer(game, flight) {
     const bat = game.systems?.battery;
     env.power = typeof bat?.power === 'number' ? bat.power : (typeof bat?.sag === 'number' ? 1 - bat.sag : 1);
     env.launch = player.state === 'launching';
+    if (TRAITS.limp) {   // airframe trait: motors lost in steps as the hull drops (top speed and agility)
+      const k = limpFactor(player.maxHull > 0 ? player.hull / player.maxHull : 1);
+      if (k !== player.limp) emit('player:limp', { factor: k, from: player.limp });
+      player.limp = k;
+    } else player.limp = 1;
+    flight.limp = player.limp;
+    if (bounceCd > 0) bounceCd -= dt;
     flight.step(dt, c, env);
     player.speed = flight.speed; player.boost = flight.boostCharge; player.boosting = flight.boosting;
   }

@@ -25,13 +25,13 @@ function diff(a, b) {
 }
 
 test('every airframe is distinct, named, described and only touches numeric tuning values that exist', () => {
-  assert.equal(AIRFRAMES.length, 4);
+  assert.equal(AIRFRAMES.length, 8);
   assert.equal(AIRFRAMES[0].id, DEFAULT_AIRFRAME);
   assert.deepEqual(AIRFRAMES[0].mods, {}, 'the standard airframe has no multipliers');
   const names = new Set(AIRFRAMES.map(a => a.name));
-  assert.equal(names.size, 4);
+  assert.equal(names.size, 8);
   for (const a of AIRFRAMES) {
-    assert.ok(a.name && a.name.length <= 10 && a.description.length > 20 && a.description.length < 140, a.id);
+    assert.ok(a.name && a.name.length <= 10 && a.description.length > 20 && a.description.length < 150, a.id);
     for (const path in a.mods) {
       const [s, k] = path.split('.');
       assert.equal(typeof TUNING[s]?.[k], 'number', `${a.id}: ${path} is a tuning value`);
@@ -145,7 +145,7 @@ test('the speed, boost, turn and flight-time numbers on the cards match the flig
   const mk = () => { const f = createFlight({ heightAt: deep }); f.reset({ pos: new THREE.Vector3(0, 300, 0), yaw: 0, pitch: 0 }); return f; };
   function measure() {
     const P = TUNING.physics, B = TUNING.battery; let amps = 0, na = 0;
-    let f = mk(); for (let i = 0; i < 20 / dt; i++) { f.step(dt, { forward: 1 }, env); if (i > 10 / dt) { const thr = Math.max(0, f.thrustAccel / (P.thrustToWeight * P.gravity)); amps += B.idleAmps + (B.fullAmps - B.idleAmps) * thr ** 1.5 + B.airAmps * (f.airspeed / 40) ** 3; na++; } }
+    let f = mk(); for (let i = 0; i < 20 / dt; i++) { f.step(dt, { forward: 1 }, env); if (i > 10 / dt) { const thr = Math.max(0, f.thrustAccel / (P.thrustToWeight * P.gravity)); amps += (B.idleAmps + (B.fullAmps - B.idleAmps) * thr ** 1.5 + B.airAmps * (f.airspeed / 40) ** 3) * f.drainMul; na++; } }
     const cruise = Math.hypot(f.vel.x, f.vel.z), flightMin = 60 * B.capacityMah / 1000 / (amps / na);
     f = mk(); for (let i = 0; i < 20 / dt; i++) { f.boostCharge = 1; f.step(dt, { forward: 1, boost: true }, env); } const boost = Math.hypot(f.vel.x, f.vel.z);
     f = mk(); for (let i = 0; i < 15 / dt; i++) f.step(dt, { forward: 1 }, env);
@@ -175,17 +175,18 @@ test('the speed, boost, turn and flight-time numbers on the cards match the flig
   assert.equal(FLIGHT.cruiseSpeed, 38); assert.equal(FLIGHT.boostSpeed, 60); assert.equal(PHYS.boostPropSpeed, 125);
 });
 
-test('comparison view: every stat row has all four airframes with real units and a best mark', () => {
+test('comparison view: every stat row has all eight airframes with real units and a best mark', () => {
   const rows = compareAirframes();
-  assert.deepEqual(rows.map(r => r.key), ['speed', 'boost', 'agility', 'hull', 'ram', 'armour', 'battery', 'pit']);
+  assert.deepEqual(rows.map(r => r.key), ['speed', 'boost', 'agility', 'radius', 'hull', 'ram', 'armour', 'battery', 'pit', 'special']);
   for (const r of rows) {
-    assert.equal(r.cells.length, 4);
+    assert.equal(r.cells.length, 8);
+    if (r.key === 'special') { assert.ok(r.cells.every(c => !c.best && c.text.length > 4 && c.text.length < 48), 'special texts'); continue; }
     assert.ok(r.cells.some(c => c.best), r.key + ' has a best');
-    for (const c of r.cells) assert.ok(/\d/.test(c.text), r.key + ' ' + c.id + ' ' + c.text);
+    for (const c of r.cells) assert.ok(/\d|^never$/.test(c.text), r.key + ' ' + c.id + ' ' + c.text);
   }
   const best = k => rows.find(r => r.key === k).cells.filter(c => c.best).map(c => c.id);
-  assert.deepEqual(best('speed'), ['light']); assert.deepEqual(best('hull'), ['heavy']); assert.deepEqual(best('ram'), ['heavy']);
-  assert.deepEqual(best('armour'), ['heavy']); assert.deepEqual(best('battery'), ['endurance']); assert.deepEqual(best('pit'), ['endurance']);
+  assert.deepEqual(best('speed'), ['sprint']); assert.deepEqual(best('boost'), ['sprint']); assert.deepEqual(best('hull'), ['hex']); assert.deepEqual(best('ram'), ['heavy']);
+  assert.deepEqual(best('armour'), ['heavy']); assert.deepEqual(best('battery'), ['wing']); assert.deepEqual(best('pit'), ['endurance']); assert.deepEqual(best('radius'), ['micro']);
   for (const a of AIRFRAMES) assert.ok(a.bestFor && a.bestFor.length < 70, a.id + ' best-for line');
 });
 

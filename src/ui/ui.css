@@ -546,3 +546,64 @@ small, .fm-hint, .fm-tag, .fm-sub, .fm-sethelp, .fm-legend, .fm-controls td:firs
 @media (max-width: 900px) { .fm-hgrid { grid-template-columns: 1fr; } .fm-turn { min-height: 220px; } .fm-hangar .fm-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .fm-osd .fm-frame:focus .fm-frole, .fm-osd .fm-frame:hover .fm-frole, .fm-frame:focus .fm-frole { color: inherit; }
 .fm-hangar .fm-thumb { height: 56px; }
+
+/* hangar v3 (eight airframes): the selector is the comparison table; one row per airframe, a column per stat */
+.fm-hangar .fm-hgrid { grid-template-columns: minmax(0, 30fr) minmax(0, 70fr); }
+.fm-ftable { display: flex; flex-direction: column; gap: 3px; }
+.fm-fhdr, .fm-frow { display: grid; grid-template-columns: minmax(170px, 2.1fr) repeat(9, minmax(0, 1fr)); column-gap: 6px; align-items: center; }
+.fm-fhdr { padding: 0 8px 2px; font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
+.fm-fhdr small { display: block; font-size: .7rem; opacity: .7; letter-spacing: .04em; text-transform: none; }
+.fm-frow { position: relative; width: 100%; padding: 3px 8px; min-height: 0; text-align: left; font: inherit; color: inherit; background: rgba(0, 0, 0, .25);
+  border: 1.5px solid rgba(255, 255, 255, .22); cursor: pointer; text-transform: none; letter-spacing: 0; }
+.fm-frow::after { content: none !important; }
+.fm-frow:focus, .fm-frow:hover { outline: none; border-color: var(--accent); background: rgba(255, 255, 255, .12); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.fm-frow.fm-sel { border-color: var(--accent); background: rgba(255, 210, 74, .13); }
+.fm-frow.fm-sel .fm-ftag { background: var(--accent); color: #101418; }
+.fm-fid { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-width: 0; }
+.fm-fthumb { display: block; width: 64px; height: 38px; }
+.fm-fthumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.fm-fname { display: flex; flex-direction: column; min-width: 0; line-height: 1.1; }
+.fm-fname b { font-size: 1rem; letter-spacing: .06em; text-transform: uppercase; }
+.fm-fname small { font-size: .72rem; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fm-ftag { font-size: .66rem; letter-spacing: .1em; padding: 0 4px; font-weight: 700; }
+.fm-flocked .fm-ftag { border: 1px solid currentColor; color: var(--warn); }
+.fm-flocked { border-style: dashed; }
+.fm-flocked .fm-fname, .fm-flocked .fm-fc { opacity: .75; }
+.fm-flocked:focus .fm-fname, .fm-flocked:hover .fm-fname, .fm-flocked:focus .fm-fc, .fm-flocked:hover .fm-fc { opacity: 1; }
+.fm-fc { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fm-fc em { font-style: normal; font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.fm-fc i { display: block; height: 4px; background: rgba(255, 255, 255, .14); position: relative; }
+.fm-fc i b { position: absolute; left: 0; top: 0; bottom: 0; background: currentColor; opacity: .55; }
+.fm-fc.fm-cbestv em { color: var(--accent); font-weight: 800; }
+.fm-fc.fm-cbestv i b { background: var(--accent); opacity: 1; }
+.fm-finfo { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.fm-finfo p { margin: 0; font-size: .84rem; line-height: 1.32; text-transform: none; letter-spacing: .01em; }
+.fm-finfo b { font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; margin-right: 6px; opacity: .8; }
+.fm-finfo .fm-fspecial { color: var(--accent); }
+.fm-finfo .fm-lockrule { color: var(--warn); }
+.fm-hangar .fm-turn { min-height: 200px; }
+/* OSD theme: a focused row inverts (like the cards), and everything in it stays readable, locked or not */
+.fm-osd .fm-frow:focus, .fm-osd .fm-frow:hover { background: var(--col); color: #000; text-shadow: none; box-shadow: none; border-color: var(--col); }
+.fm-osd .fm-frow:focus .fm-fc i, .fm-osd .fm-frow:hover .fm-fc i { background: rgba(0, 0, 0, .18); }
+.fm-osd .fm-frow:focus .fm-fc i b, .fm-osd .fm-frow:hover .fm-fc i b, .fm-osd .fm-frow:focus .fm-cbestv i b, .fm-osd .fm-frow:hover .fm-cbestv i b { background: #000; }
+.fm-osd .fm-frow:focus .fm-cbestv em, .fm-osd .fm-frow:hover .fm-cbestv em, .fm-osd .fm-frow:focus .fm-star, .fm-osd .fm-frow:hover .fm-star, .fm-osd .fm-frow:focus .fm-ftag, .fm-osd .fm-frow:hover .fm-ftag { color: #000; }
+.fm-osd .fm-frow.fm-sel { background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 2px var(--col); }
+.fm-osd .fm-frow.fm-sel .fm-ftag { background: var(--col); color: #000; }
+.fm-osd .fm-frow.fm-sel:focus .fm-ftag { background: #000; color: var(--col); }
+.fm-osd .fm-fc.fm-cbestv em, .fm-osd .fm-fc.fm-cbestv i b, .fm-osd .fm-finfo .fm-fspecial { color: var(--col); }
+/* reported defect: a focused locked hangar card (?hangar=locked) showed empty bars and invisible values */
+.fm-card.fm-frame.fm-locked:focus .fm-fbar em, .fm-card.fm-frame.fm-locked:hover .fm-fbar em { color: var(--col) !important; }
+.fm-card.fm-frame.fm-locked:focus .fm-fbar i b, .fm-card.fm-frame.fm-locked:hover .fm-fbar i b { background: var(--col) !important; }
+@media (min-height: 1000px) { .fm-frow { padding: 6px 10px !important; } .fm-fthumb { width: 84px !important; height: 50px !important; } .fm-fid { grid-template-columns: 84px minmax(0, 1fr) !important; } .fm-fc em { font-size: .95rem; } .fm-finfo p { font-size: .92rem; } }
+@media (max-width: 900px) { .fm-hangar .fm-hgrid { grid-template-columns: 1fr; } .fm-hright { overflow-x: auto; } .fm-ftable { min-width: 760px; } }
+.fm-fhdr, .fm-frow { grid-template-columns: minmax(200px, 2.7fr) repeat(9, minmax(0, 1fr)); }
+.fm-frow { padding: 2px 8px; }
+.fm-fid { position: relative; grid-template-columns: 60px minmax(0, 1fr); }
+.fm-fthumb { width: 60px; height: 34px; }
+.fm-ftag { position: absolute; left: 0; bottom: -1px; font-size: .6rem; line-height: 1.2; }
+.fm-ftag:empty { display: none; }
+.fm-fname small { white-space: nowrap; }
+.fm-ftable { gap: 2px; }
+.fm-fhdr { padding-bottom: 0; }
+@media (min-height: 1000px) { .fm-fhdr, .fm-frow { grid-template-columns: minmax(250px, 3fr) repeat(9, minmax(0, 1fr)); } }
+.fm-cmpnote { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
