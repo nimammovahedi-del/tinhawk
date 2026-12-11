@@ -1529,7 +1529,7 @@ export function createHud(game) {
     }
     if (!line && misOn) {
       const ph = game.mission && game.mission.phase;
-      line = 'M' + (misDef.index || '') + '  ' + upper(misDef.name || '') + (ph && ph.name && ph.id !== 'prelaunch' ? '  /  ' + upper(ph.name) : '');
+      line = (misDef.kind === 'challenge' ? 'C' : 'M') + (misDef.index || '') + '  ' + upper(misDef.name || '') + (ph && ph.name && ph.id !== 'prelaunch' ? '  /  ' + upper(ph.name) : '');
     }
     if (line) text(line, cx, 22 * u, H.col, 'center', Math.round(fs * 1.1));
     let by = 50 * u;
@@ -2289,7 +2289,7 @@ export function createHud(game) {
     const wv = sys.waves;
     if (misOn) {
       const ph = game.mission && game.mission.phase;
-      ot('M' + (misDef.index || '') + ' ' + upper(misDef.name || ''), x, yy, H.col, 'left', px);
+      ot((misDef.kind === 'challenge' ? 'C' : 'M') + (misDef.index || '') + ' ' + upper(misDef.name || ''), x, yy, H.col, 'left', px);
       if (ph && ph.name && ph.id !== 'prelaunch') { ot(upper(ph.name), x, yy + lhP, OSD_DIM, 'left', sm); yEnd = yy + lhP + lhS; }
       else if (misDef.tagline && pl && pl.state === 'ready') {
         const tl = wrapText(misDef.tagline, clamp(Math.floor((cx - 150 * u - x) / (Math.max(12, sm) * 0.56)), 16, 40), 3); // clear of the centre timer

@@ -1065,7 +1065,7 @@ export function createMenus(game) {
   }
   /** Scroll both briefing columns (each clamped), so everything is reachable without a mouse. */
   function scrollBrief(dy) {
-    for (const c of root.querySelectorAll('.fm-bcol, .fm-bgrid')) c.scrollBy({ top: dy, behavior: Math.abs(dy) > 100 ? 'smooth' : 'auto' });
+    for (const c of root.querySelectorAll('.fm-bcol, .fm-bgrid, .fm-cbrief')) c.scrollBy({ top: dy, behavior: Math.abs(dy) > 100 ? 'smooth' : 'auto' });
   }
   function back() {
     if (api.current === 'pause') { emit('ui:resume'); return; }
