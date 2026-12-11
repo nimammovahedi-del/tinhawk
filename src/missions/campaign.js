@@ -6,17 +6,19 @@
 // retry can be flown with "Reduced threat": set campaign.assist = true before starting it (the director
 // reads it at mission start: enemy counts x0.75, site damage x0.75, medal capped at silver, stated in the
 // result as result.assist / result.assistText). record() clears assist after each run.
-import { MISSIONS, PACK2, CHALLENGES } from './missions.js';
+import { MISSIONS, PACK2, CHALLENGES, COAST } from './missions.js';
 import { betterMedal } from '../systems/score.js';
 import { unlockAllForTesting } from '../core/testing.js';
 
 const KEY = 'fpv-interceptor-campaign';
 const NET = 3;          // failed attempts before the next mission opens and reduced threat is offered
-const PACK2_AFTER = 'm4', CHALLENGES_AFTER = 'm1';   // pack 2 opens after Static, the challenge cards after First Light
+const PACK2_AFTER = 'm4', CHALLENGES_AFTER = 'm1', COAST_AFTER = 'm4';   // pack 2 opens after Static, the challenge cards after First Light
 
 function defaultStorage() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
 }
+
+const packList = pack => (pack === 2 ? PACK2 : pack === 'coast' || pack === 3 ? COAST : MISSIONS);
 
 export function createCampaign(opts = {}) {
   const storage = opts.storage !== undefined ? opts.storage : defaultStorage();
@@ -28,8 +30,8 @@ export function createCampaign(opts = {}) {
   // a damaged save (an entry that is not an object) reads as no entry
   const entry = id => (data[id] && typeof data[id] === 'object' ? data[id] : null);
   const indexOf = id => MISSIONS.findIndex(m => m.id === id);
-  const inPack2 = id => PACK2.some(m => m.id === id), isChallenge = id => CHALLENGES.some(m => m.id === id);
-  const known = id => indexOf(id) >= 0 || inPack2(id) || isChallenge(id);
+  const inPack2 = id => PACK2.some(m => m.id === id), isChallenge = id => CHALLENGES.some(m => m.id === id), inCoast = id => COAST.some(m => m.id === id);
+  const known = id => indexOf(id) >= 0 || inPack2(id) || isChallenge(id) || inCoast(id);
   const doneOf = id => !!entry(id)?.done;
   // pack 2 opens once Static (M4) is completed, every mission of it at once; challenges once First Light (M1) is
   // the testing switch (src/core/testing.js) opens everything for play; the real rules still decide ruleLocked and
@@ -37,12 +39,14 @@ export function createCampaign(opts = {}) {
   const testOpen = opts.unlockAll != null ? !!opts.unlockAll : unlockAllForTesting();
   const pack2Rule = () => !!data.__all || doneOf(PACK2_AFTER);
   const challengesRule = () => !!data.__all || doneOf(CHALLENGES_AFTER);
+  const coastRule = () => !!data.__all || doneOf(COAST_AFTER);
   const pack2Open = () => testOpen || pack2Rule();
   const challengesOpen = () => testOpen || challengesRule();
 
   function isUnlocked(id) { return ruleUnlocked(id) || (testOpen && known(id)); }
   function ruleUnlocked(id) {
     if (inPack2(id)) return pack2Rule();
+    if (inCoast(id)) return coastRule();
     if (isChallenge(id)) return challengesRule();
     if (data.__all) return indexOf(id) >= 0;
     const i = indexOf(id);
@@ -59,13 +63,22 @@ export function createCampaign(opts = {}) {
   const offerAssist = id => { const d = entry(id); return !!d && !d.done && (d.fails || 0) >= NET; };
 
   const c = {
-    /** The campaign (pack 1, M1 to M8); `list(2)` is mission pack 2 (M9 to M14), same row shape plus `pack`. */
-    list: (pack = 1) => (pack === 2 ? PACK2 : MISSIONS).map(m => row(m, pack)),
-    /** Mission packs for the menu tabs: [{ id, name, unlocked, lockText, total, done }]. */
+    /**
+     * A pack's missions: `list()` / `list(1)` the campaign (M1 to M8), `list(2)` pack 2 (M9 to M14), `list('coast')` the
+     * Coast pack (K1 to K6, map 'coast'). Same row shape, plus `pack` and `map`.
+     */
+    list: (pack = 1) => packList(pack).map(m => row(m, pack)),
+    /**
+     * Mission packs for the menu tabs, in order: [{ id, name, map, unlocked, ruleLocked, lockText, total, done }].
+     * `map` is the map the pack plays on ('valley', 'coast'): group the tabs by it (see packsByMap()).
+     */
     packs: () => [
-      { id: 1, name: 'Campaign', unlocked: true, lockText: null, total: MISSIONS.length, done: MISSIONS.filter(m => doneOf(m.id)).length },
-      { id: 2, name: 'Pack 2', unlocked: pack2Open(), ruleLocked: !pack2Rule(), lockText: pack2Rule() ? null : 'Complete Static (M4) to open', total: PACK2.length, done: PACK2.filter(m => doneOf(m.id)).length },
+      { id: 1, name: 'Campaign', map: 'valley', unlocked: true, ruleLocked: false, lockText: null, total: MISSIONS.length, done: MISSIONS.filter(m => doneOf(m.id)).length },
+      { id: 2, name: 'Pack 2', map: 'valley', unlocked: pack2Open(), ruleLocked: !pack2Rule(), lockText: pack2Rule() ? null : 'Complete Static (M4) to open', total: PACK2.length, done: PACK2.filter(m => doneOf(m.id)).length },
+      { id: 'coast', name: 'Coast', map: 'coast', unlocked: testOpen || coastRule(), ruleLocked: !coastRule(), lockText: coastRule() ? null : 'Complete Static (M4) to open', total: COAST.length, done: COAST.filter(m => doneOf(m.id)).length },
     ],
+    /** The packs grouped by map, maps in first-seen order: [{ map, packs: [pack, ...] }]. */
+    packsByMap: () => { const out = []; for (const p of c.packs()) { let g = out.find(x => x.map === p.map); if (!g) out.push(g = { map: p.map, packs: [] }); g.packs.push(p); } return out; },
     /**
      * Challenge cards: [{ id, name, rule, tagline, length, unlocked, lockText, medal, medals, best, bestRating, bestTime,
      * bestStat, attempts, done }]. `rule` is the card's one rule; `bestStat` the headline of the best run ("9 kills").
@@ -112,7 +125,8 @@ export function createCampaign(opts = {}) {
     /** Id of the mission after `id`, or null after the last one. */
     next(id) {
       const i = indexOf(id); if (i >= 0) return i + 1 < MISSIONS.length ? MISSIONS[i + 1].id : null;
-      const k = PACK2.findIndex(m => m.id === id); return k >= 0 && k + 1 < PACK2.length ? PACK2[k + 1].id : null;
+      for (const L of [PACK2, COAST]) { const k = L.findIndex(m => m.id === id); if (k >= 0) return k + 1 < L.length ? L[k + 1].id : null; }
+      return null;
     },
     /** Debug / demo: open every mission. */
     unlockAll() { data.__all = true; save(); },

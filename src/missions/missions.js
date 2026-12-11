@@ -13,7 +13,7 @@
 // Phases: { id, name, enter(M), update(M, dt), done(M) | until: trigger, exit(M), on {}, spawns[], comms[] }.
 import * as THREE from 'three';
 import { heightAt, lakeField, WATER_LEVEL } from '../world/terrain.js';
-import { LAYOUT } from '../world/layout.js';
+import { LAYOUT, MAP } from '../world/layout.js';
 import { ENEMY_TYPES } from '../enemies/types.js';
 
 export const CONTROL = 'HEARTH';      // the calm ground controller
@@ -1525,19 +1525,25 @@ export function prepareMission(m) {
 // the director imports both). MISSIONS stays the eight-mission campaign.
 export const PACK2 = [];
 export const CHALLENGES = [];
+/** The Coast pack (k1..k6, map: 'coast'), registered by coast.js. */
+export const COAST = [];
 /** Add definitions to a list (PACK2 or CHALLENGES); each is prepared (rating max, medal lines) once. */
 export function registerMissions(list, defs) { for (const d of defs) if (!list.includes(d)) list.push(prepareMission(d)); return list; }
 
+// Long Watch runs on whichever map is loaded: its texts take the names from that map (fixed for the page)
+const LW_AREA = MAP?.id && MAP.id !== 'valley' ? `the ${String(MAP.name || 'map').split(' ').pop().toLowerCase()}` : 'the valley';
+const LW_VILLAGE = LAYOUT.sites.village?.name || 'the village', LW_PLANT = LAYOUT.sites.plant?.name || 'the plant';
+const LW_PLANT_SHORT = MAP?.id && MAP.id !== 'valley' ? 'the terminal' : 'the power station';
 export const ENDLESS = {
-  id: 'endless', index: 0, name: 'Long Watch', tagline: 'Endless waves over the whole valley',
+  id: 'endless', index: 0, name: 'Long Watch', tagline: `Endless waves over the whole ${LW_AREA.slice(4)}`,
   conditions: 'day', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: Infinity, grace: 0,
   map: null,     // any map: Long Watch plays on whichever map is loaded, in that map's default weather (missions default to map: 'valley')
-  rules: { win: 'none: survive as long as you can', lose: ['Brindle Hollow or Kessler below 35%'], length: 'endless' },
+  rules: { win: 'none: survive as long as you can', lose: [`${LW_VILLAGE} or ${LW_PLANT} below 35%`], length: 'endless' },
   briefing: [
-    'Hold the valley for as long as you can. Each raid stays over the valley for about a minute: every raider you down is damage the sites never take, and crews repair more after a wave you fought hard.',
-    'From wave six hunters come for you, not the sites, with armoured raiders and jammers. Every ten waves the loop turns harder: night, then a gale, then a storm. The run ends when the village or the power station falls.',
+    `Hold ${LW_AREA} for as long as you can. Each raid stays over ${LW_AREA} for about a minute: every raider you down is damage the sites never take, and crews repair more after a wave you fought hard.`,
+    `From wave six hunters come for you, not the sites, with armoured raiders and jammers. Every ten waves the loop turns harder: night, then a gale, then a storm. The run ends when ${LW_VILLAGE} or ${LW_PLANT_SHORT} falls.`,
   ],
-  objectives: [{ id: 'watch', text: 'Hold the valley', kind: 'primary' }],
+  objectives: [{ id: 'watch', text: `Hold ${LW_AREA}`, kind: 'primary' }],
   siteFail: { village: null, plant: null, relay: null },
   phases: [{ id: 'watch', name: 'Long Watch' }],
   on: {
@@ -1551,10 +1557,10 @@ export const ENDLESS = {
     // a downed carrier is a big repair (waves.js carrierRepair); a stripped pod silences its bays for a while
     'enemy:killed': (M, p) => {
       if (!p?.byPlayer) return;
-      if (p.enemy?.type === 'carrier') M.say('Carrier down! Crews are out on every roof: big repairs across the valley.', 'good');
+      if (p.enemy?.type === 'carrier') M.say(`Carrier down! Crews are out on every roof: big repairs across ${LW_AREA}.`, 'good');
       else if (p.enemy?.type === 'carrierPod' && p.enemy.parent?.alive) M.say('Pod stripped. Its launch bays are quiet for a moment.', 'good');
     },
   },
 };
 
-export function missionById(id) { return id === 'endless' ? ENDLESS : MISSIONS.find(m => m.id === id) || PACK2.find(m => m.id === id) || CHALLENGES.find(m => m.id === id) || null; }
+export function missionById(id) { return id === 'endless' ? ENDLESS : MISSIONS.find(m => m.id === id) || PACK2.find(m => m.id === id) || CHALLENGES.find(m => m.id === id) || COAST.find(m => m.id === id) || null; }

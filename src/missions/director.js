@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { missionById, ENDLESS, CONTROL, PILOT, RATING, MISSIONS } from './missions.js';
 import './pack2.js';            // registers mission pack 2 (m9..m14)
+import './coast.js';            // registers the Coast pack (k1..k6, map 'coast')
 import './challenges.js';       // registers the challenge cards
 import { mulberry32, clamp, clamp01, damp } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
@@ -386,7 +387,7 @@ export function createMissionDirector(game) {
     // marker); the later rings are visible in the world
     const first = !(g.ordered && R.gates.some(x => x.ordered && !x.passed));
     if (g.ordered) g.actor?.setState?.(first ? 'next' : 'open');
-    if (first) M.marker(id, 'gate', g.pos, g.label, { radius: g.radius });
+    if (first && o.marker !== false) M.marker(id, 'gate', g.pos, g.label, { radius: g.radius });     // marker: false = an optional ring (no HUD marker, no autopilot pull)
     R.gates.push(g);
     return g;
   }

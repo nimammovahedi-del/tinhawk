@@ -395,6 +395,29 @@ Mode changes (`src/systems/waves.js`, tuning `waves.*`):
   - Skips a tether drone while `linked`.
   - Only the strong (smart) pilot takes a runner, and only head-on (inside 400 m, closing) or while it is slowed below 24 m/s. The others cannot see obstacles at that height and leave it.
 
+### The Coast pack and Long Watch on other maps
+
+- **Coast pack** (`src/missions/coast.js`, registered into `COAST`): k1 to k6, `map: 'coast'`, `pack: 'coast'`. Positions are computed at mission time from the loaded map (landmarks `arch`, `stack`, `breakwater`, `harbourMouth`, `lighthouse`, `plantGate`; routes `sea`, `convoy`, `river`; `plan.ship` and `plan.cranes`).
+  - k1 Harbour Lines: rings out of the basin, round the breakwater head, under the cliffs, round the sea stack, over Sallow Creek Bridge and up the creek, then three slow scouts. The sea arch and the gap under the bridge are optional rings (`gate(..., { marker: false })`: no HUD marker, no autopilot pull) worth bonuses.
+  - k2 Fog Watch: `seafog`, `radarDown`. Seven low raids from the sea arc; the Corran Light's beam (two arms, one turn every 12 s), the breakwater beacon (300 m) and Hearth's bearing calls (every 18 s) mark contacts.
+  - k3 Unloading: the freighter is a defended actor (fails below 40 %); four bomber runs from the sea or the moor with one decoy per bomber from run 2; two crane gaps are a bonus line.
+  - k4 Coast Road: four trucks from the east road past Creek End over the bridge to the terminal gate (M3 halt logic; runners, hunters and decoys do not halt the column). Two runners down the coast road from the west (bonus; none under reduced threat).
+  - k5 Lights Out: night, four jammers round Corran Head (three under reduced threat), restart the relay by landing 5 s on the Corran Head pad (3 s reduced), then hold the light for 2:00 against a raid with a tether pair.
+  - k6 Sea Carrier: a carrier on the `sea` route parks over the basin and bombards Gullhaven. Pods take two hits; a carrier with no pods turns for the sea (beaten). Raids from the sea for the town and the terminal come with it; a tether pair is a bonus.
+- **Campaign API:**
+  - `packs()` returns `[{ id, name, map, unlocked, ruleLocked, lockText, total, done }]`, ids `1`, `2`, `'coast'`.
+  - `packsByMap()` returns `[{ map, packs: [...] }]`.
+  - `list('coast')` returns the coast rows, with `map` and `pack`.
+  - `next('k1')` returns `'k2'`.
+  - The Coast pack opens when M4 is done.
+- **Director:** `gate(id, pos, { marker: false })` makes an optional ring.
+- **Long Watch on any map:**
+  - Its texts take the loaded map's names (`LW_AREA`, `LW_VILLAGE`, `LW_PLANT`).
+  - Carriers come in on `world.routes.sea` when the map has one.
+  - Runners use `routes.convoy`.
+  - Bests are kept per map: `score.longWatchBests(mapId = loaded map)`. The valley keeps the old key `fpv-interceptor-longwatch`; other maps use `fpv-interceptor-longwatch-<mapId>`. `recordLongWatch` stores under the loaded map and the `longwatch:record` event carries `map`.
+- **Harness:** run `TINHAWK_MAP=coast node tests/pilots.mjs k1,k2 weak,average,strong 6`, or `endless`. `tests/unit/helpers.js` publishes `world.map` like `world.js`. The pilot ignores Long Watch targets outside the radio link (88 % of the mast's or a repeater's range): on the coast the mast does not reach the north-east moor.
+
 ## Enemies and combat (enemy agent)
 
 Owns `src/enemies/types.js`, `ai.js`, `manager.js`, `src/combat/*`, `dev/enemies.html`, their unit tests.

@@ -110,5 +110,20 @@ export function addRealWorld(game) {
   w.obstacles = createObstacles(game, _plan);
   w.weather = w.weather || { wind: 6, dir: 0 };
   w.setWindDir = (a) => { w.weather.dir = a; w.windLog = (w.windLog || []).concat(a); };
+  w.map = mapInfo(w);
   return w;
+}
+// the active map as world.js publishes it (TINHAWK_MAP=coast picks the coast in Node; missions agent, additive)
+import { LAYOUT as _LAYOUT, MAP as _MAP } from '../../src/world/layout.js';
+import { heightAt as _heightAt } from '../../src/world/terrain.js';
+function mapInfo(w) {
+  return {
+    id: _MAP.id, name: _MAP.name, description: _MAP.description, conditions: _MAP.sky?.conditions || 'day', roles: _MAP.roles || {},
+    sites: Object.values(_LAYOUT.sites).map(s => ({ id: s.id, name: s.name, role: _MAP.roles?.[s.id] || s.id, extra: !!s.extra, radius: s.radius, pos: new THREE.Vector3(s.x, _heightAt(s.x, s.z), s.z) })),
+    pads: w.allPads.map(p => ({ id: p.id, name: p.name, label: p.label, forward: p.forward, pos: p.pos, yaw: p.yaw })),
+    get routes() { return w.routes || {}; },
+    get routeNames() { return Object.keys(w.routes || {}); },
+    routeInfo: _MAP.routes || {},
+    get landmarks() { return w.landmarks || {}; },
+  };
 }

@@ -49,15 +49,17 @@ function loadBest() {
 }
 const BESTS_KEY = 'fpv-interceptor-longwatch';
 const BESTS_KEEP = 5;
-function loadBests() {
+/** One table per map: the valley keeps the original key (old saves stay), other maps get '<key>-<mapId>'. */
+const bestsKey = mapId => (!mapId || mapId === 'valley' ? BESTS_KEY : `${BESTS_KEY}-${mapId}`);
+function loadBests(mapId) {
   try {
     const ls = typeof localStorage !== 'undefined' ? localStorage : null;
-    const a = ls ? JSON.parse(ls.getItem(BESTS_KEY) || '[]') : [];
+    const a = ls ? JSON.parse(ls.getItem(bestsKey(mapId)) || '[]') : [];
     return Array.isArray(a) ? a.filter(r => r && typeof r === 'object' && Number.isFinite(r.wave)) : [];
   } catch { return []; }
 }
-function saveBests(list) {
-  try { if (typeof localStorage !== 'undefined') localStorage.setItem(BESTS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+function saveBests(list, mapId) {
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(bestsKey(mapId), JSON.stringify(list)); } catch { /* ignore */ }
 }
 /** Long Watch table order: furthest wave first, then score, then the longer watch. */
 const byBest = (a, b) => (b.wave - a.wave) || (b.score - a.score) || (b.time - a.time);
@@ -72,19 +74,26 @@ export function createScore(game) {
   const score = {
     score: 0, combo: 1, comboTimer: 0, kills: 0, best: loadBest(), stats: newStats(),
     update, reset, save, award, medalFor, extendCombo,
-    /** Long Watch personal bests, top 5: [{ wave, score, time (s), kills, date (ISO) }], best first. */
-    longWatchBests: () => bests.map(r => ({ ...r })),
+    /**
+     * Long Watch personal bests for a map (default: the loaded map), top 5: [{ wave, score, time (s), kills, date (ISO),
+     * map }], best first. longWatchBests() on the valley reads the same table as before maps existed.
+     */
+    longWatchBests: (mapId = activeMap()) => tableOf(mapId).map(r => ({ ...r, map: mapId || 'valley' })),
     /** Record a finished Long Watch run; returns its place in the table (1..5) or 0. Called on game:over in endless. */
     recordLongWatch,
   };
-  let bests = loadBests().sort(byBest).slice(0, BESTS_KEEP);
+  const activeMap = () => game.world?.map?.id || 'valley';
+  const tables = {};
+  const tableOf = mapId => (tables[mapId || 'valley'] ||= loadBests(mapId).sort(byBest).slice(0, BESTS_KEEP));
   function recordLongWatch(run) {
     if (!run || !Number.isFinite(run.wave)) return 0;
+    const mapId = run.map || activeMap();
     const r = { wave: run.wave | 0, score: Math.round(run.score || 0), time: Math.round(run.time || 0), kills: run.kills | 0, date: run.date || new Date().toISOString() };
-    bests.push(r); bests.sort(byBest); bests = bests.slice(0, BESTS_KEEP);
-    saveBests(bests);
+    let bests = tableOf(mapId);
+    bests.push(r); bests.sort(byBest); bests = tables[mapId || 'valley'] = bests.slice(0, BESTS_KEEP);
+    saveBests(bests, mapId);
     const place = bests.indexOf(r) + 1;
-    game.events.emit('longwatch:record', { ...r, place });
+    game.events.emit('longwatch:record', { ...r, place, map: mapId });
     return place;
   }
   /** Skill reward (diveram, headon, highg, boostram): more time to chain the next kill. Only a live combo is extended. */

@@ -320,6 +320,7 @@ export function createWaves(game) {
       const p = pending.shift();
       lastSpawnAt = waveTime;
       if (p.type === 'runner') { spawnRunner(p); continue; }
+      if (p.type === 'carrier' && seaRoute()) { const c = spawnCarrierFromSea(p); if (c && c.def) tameCarrier(c); continue; }
       const e = safeSpawn(game, p.type, spawnPos(p), p.skill != null ? { skill: p.skill, tag: 'wave' } : {});
       if (e && e.type === 'carrier' && e.def) tameCarrier(e);
     }
@@ -334,6 +335,15 @@ export function createWaves(game) {
       packSize: Math.min(d.packSize || 5, 3 + loop), launchHunterEvery: (d.launchHunterEvery || 30) * k,
       // the first loop's carrier comes in slower: time to meet it on the way and strip a pod before the siege
       speed: (d.speed || 10) * (loop === 0 ? T.carrierApproach : 1) };
+  }
+
+  // A map with a sea approach (the coast: world.routes.sea) brings its carriers in from the sea: round the
+  // breakwater into the basin, then on to the sites. The valley has no such route and keeps the spawn ring.
+  function seaRoute() { const r = game.world?.routes?.sea; return r && r.length >= 2 ? r : null; }
+  function spawnCarrierFromSea(p) {
+    const route = seaRoute(), s = route[0], [a0, a1] = LAYOUT.spawnAltitude;
+    const y = Math.max(heightAt(s.x, s.z), 0) + a0 + p.alt * (a1 - a0) * 0.5;
+    return safeSpawn(game, 'carrier', new THREE.Vector3(s.x, y, s.z), { skill: p.skill ?? 0.5, tag: 'wave', route });
   }
 
   // A runner comes down the convoy road about 9 m over the surface (the road is its route). With no road

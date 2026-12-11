@@ -53,8 +53,20 @@ export function createAutopilot(game) {
   // valley while raiders are inbound (probe: average and strong spent 25-35 % of a run on hunter chases with no
   // kill). The weak pilot ('nearest') still chases whatever is closest.
   function endlessBias(e, dp) {
+    // a person watches the link quality: a raider out where the feed dies (beyond ~90 % of the relay's range,
+    // or behind the hill from it) is left for when it comes back in. Coast probe: 9-18 of the strong pilot's
+    // losses a run were signal losses chasing raiders over the north-east moor, 1500+ m from Corran Head.
+    if (outOfLink(e.pos)) return Infinity;
     if (P.pick === 'nearest' || !e.def?.huntsPlayer || dp < 150) return 0;
     return 700;
+  }
+  function outOfLink(q) {
+    const s = game.systems?.signal, top = s?.mastTop;
+    if (!s || !top || !(s.range > 0)) return false;
+    const reach = s.range * 0.88;
+    if (Math.hypot(q.x - top.x, q.z - top.z) <= reach) return false;
+    for (const r of s.sources || []) if (r.alive !== false && Math.hypot(q.x - r.pos.x, q.z - r.pos.z) <= r.range * 0.88) return false;
+    return true;
   }
   // decoys give themselves away up close (fast blink, no bomb bay): after one pass within 120 m, leave them
   const passedDecoy = new WeakSet();

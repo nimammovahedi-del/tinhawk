@@ -224,3 +224,20 @@ test('a carrier stripped of every pod stays on station past its raid time (expos
   run(game, 15, [w], 0.5);
   assert.ok(!c.alive, 'and leaves in the end');
 });
+
+test('a map with a sea approach (world.routes.sea) brings the carrier in along it; without one it uses the ring', () => {
+  const game = setup(), w = game.systems.waves;
+  game.world.routes = { sea: [{ x: -300, y: 30, z: 1250 }, { x: 0, y: 10, z: 560 }, { x: 120, y: 12, z: 170 }].map(p => pos(p)) };
+  for (let i = 0; i < 5; i++) w.skip();                     // wave 5: Carrier Inbound
+  assert.equal(w.index, 5);
+  run(game, 1, [w], 0.5);
+  const c = game.enemies.spawned.find(e => e.type === 'carrier');
+  assert.ok(c, 'carrier spawned');
+  assert.equal(c.opts.route, game.world.routes.sea);
+  assert.ok(c.pos.x === -300 && c.pos.z === 1250, 'at the start of the sea route');
+  const g2 = setup(), w2 = g2.systems.waves;
+  for (let i = 0; i < 5; i++) w2.skip();
+  run(g2, 1, [w2], 0.5);
+  const c2 = g2.enemies.spawned.find(e => e.type === 'carrier');
+  assert.ok(c2 && !c2.opts?.route, 'the valley keeps its spawn ring');
+});
