@@ -1809,6 +1809,17 @@ export function createHud(game) {
     ga(0.85);
     ctx.beginPath(); ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy); ctx.lineTo(sx, sy + r); ctx.lineTo(sx - r, sy); ctx.closePath();
     if (H.osd) ol(c, Math.max(1.2, 1.3 * u)); else stk(c, Math.max(1.2, 1.3 * u));
+    // more turn is queued than the marker can show: chevrons pointing further out, one per ~30 degrees pending
+    const pend = Math.abs(fl.aimPending || 0);
+    if (pend > 0.06) {
+      let ox = sx - cx, oy = sy - cy; const ol2 = Math.hypot(ox, oy) || 1; ox /= ol2; oy /= ol2;
+      const n = Math.min(3, 1 + Math.floor(pend / 0.52)), px2 = -oy, py2 = ox;
+      for (let k = 0; k < n; k++) {
+        const bx = sx + ox * (r * 1.9 + k * r * 0.9), by = sy + oy * (r * 1.9 + k * r * 0.9);
+        ctx.beginPath(); ctx.moveTo(bx - ox * r * 0.5 + px2 * r * 0.7, by - oy * r * 0.5 + py2 * r * 0.7); ctx.lineTo(bx + ox * r * 0.3, by + oy * r * 0.3); ctx.lineTo(bx - ox * r * 0.5 - px2 * r * 0.7, by - oy * r * 0.5 - py2 * r * 0.7);
+        if (H.osd) ol(c, Math.max(1.2, 1.3 * u)); else stk(c, Math.max(1.2, 1.3 * u));
+      }
+    }
     ga(1); plain();
   }
   /** One-off captions: armour lesson (heavy:hint), hunter raid call-out, pad launch help. */
