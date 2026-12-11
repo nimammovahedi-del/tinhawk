@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPV Interceptor</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d12; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; color: #e8e8ee; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+  #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; letter-spacing: .2em; font-size: 14px; color: #9aa0b0; z-index: 50; background: #0b0d12; }
+  #boot b { color: #fff; font-size: 22px; letter-spacing: .3em; }
+  #fatal { position: fixed; left: 12px; bottom: 12px; max-width: 70vw; padding: 10px 14px; background: rgba(120, 20, 20, .92); color: #fff; font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; border-radius: 6px; z-index: 100; display: none; }
+</style>
+<script>
+  // Collect errors early so the headless bot test and the on-screen box can report them.
+  window.__errors = [];
+  function __report(msg) {
+    window.__errors.push(String(msg));
+    var el = document.getElementById('fatal');
+    if (el) { el.style.display = 'block'; el.textContent = window.__errors.slice(-4).join('\n'); }
+  }
+  window.addEventListener('error', function (e) { __report(e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); });
+  window.addEventListener('unhandledrejection', function (e) { __report('Unhandled promise: ' + (e.reason && e.reason.message || e.reason)); });
+</script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<div id="boot"><b>FPV INTERCEPTOR</b><span>LOADING</span></div>
+<div id="fatal"></div>
+<noscript>This game needs JavaScript.</noscript>
+<script>
+  if (location.protocol === 'file:') {
+    document.getElementById('boot').innerHTML = '<b>FPV INTERCEPTOR</b><span style="letter-spacing:.05em;max-width:520px;text-align:center;line-height:1.6">Browsers block game modules when opened straight from a file. Double-click <u>start.bat</u> in this folder (or run <u>npm start</u>) and the game opens at http://localhost:8080</span>';
+  }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

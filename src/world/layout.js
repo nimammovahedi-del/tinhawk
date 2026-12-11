@@ -16,6 +16,6 @@ export const LAYOUT = {
   pads: [
     { id: 'pad-a', name: 'PAD A', label: 'Village', x: -110, z: 30, yaw: Math.PI * 0.75 },
     { id: 'pad-b', name: 'PAD B', label: 'Plant', x: 150, z: -40, yaw: -Math.PI * 0.25 },
-    { id: 'pad-c', name: 'PAD C', label: 'Relay Hill', x: 62, z: 384, yaw: Math.PI },
+    { id: 'pad-c', name: 'PAD C', label: 'Relay Hill', x: 62, z: 384, yaw: 0 },
   ],
 };

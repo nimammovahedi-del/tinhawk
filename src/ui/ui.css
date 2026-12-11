@@ -22,7 +22,7 @@
 .fm-panel {
   position: relative; box-sizing: border-box; width: min(960px, 94vw); max-height: 96vh; overflow: auto;
   padding: clamp(18px, 3.4vh, 38px) clamp(20px, 3.4vw, 44px);
-  background: var(--panel); backdrop-filter: blur(6px) saturate(1.1);
+  background: linear-gradient(var(--panel), var(--panel)), rgba(8, 12, 18, .86); backdrop-filter: blur(8px) saturate(1.1);
   border: var(--lw) solid var(--col); border-radius: var(--radius);
   box-shadow: 0 10px 50px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .06);
 }

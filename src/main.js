@@ -1,0 +1,228 @@
+// FPV Interceptor: boot, game state machine and the main loop.
+import * as THREE from 'three';
+import { TUNING, registerTuning } from './config.js';
+import { createEvents } from './core/events.js';
+import { createInput } from './core/input.js';
+import { createWorld } from './world/world.js';
+import { DEFAULT_THEME, THEMES } from './world/theme.js';
+import { createFlight } from './player/flight.js';
+import { createCameraRig } from './player/camera.js';
+import { createPlayer } from './player/player.js';
+import { createAutopilot } from './player/autopilot.js';
+import { createEnemyManager } from './enemies/manager.js';
+import { createCombat } from './combat/combat.js';
+import { createDefense } from './systems/defense.js';
+import { createWaves } from './systems/waves.js';
+import { createBattery } from './systems/battery.js';
+import { createSignal } from './systems/signal.js';
+import { createScore } from './systems/score.js';
+import { createFx } from './fx/effects.js';
+import { createPost } from './fx/post.js';
+import { createAudio } from './audio/audio.js';
+import { createHud } from './ui/hud.js';
+import { createMenus } from './ui/menus.js';
+import { createDebugPanel } from './ui/debugPanel.js';
+
+const Q = new URLSearchParams(location.search);
+const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
+
+const G = registerTuning('game', {
+  pixelRatioCap: 1.5, simStep: 1 / 90, overviewHeight: 430, overviewRadius: 760, overviewSpeed: 0.05,
+}, { pixelRatioCap: { min: 0.5, max: 3, step: 0.25 }, simStep: { min: 1 / 240, max: 1 / 30, step: 0.001 }, overviewHeight: { min: 100, max: 900, step: 10 }, overviewRadius: { min: 200, max: 1500, step: 10 }, overviewSpeed: { min: 0, max: 0.5, step: 0.01 } });
+
+// ------------------------------------------------------------ renderer / scene
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.info.autoReset = false;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(82, innerWidth / innerHeight, 0.3, 12000);
+scene.add(camera);
+
+const game = {
+  scene, camera, renderer, canvas,
+  events: createEvents(),
+  time: { now: 0, dt: 0, real: 0, scale: 1 },
+  state: 'menu',
+  systems: {},
+  tuning: TUNING,
+  perf: { fps: 0, ms: 0, worst: 0, frames: 0, log: [] },
+  bot: Q.get('bot') === '1',
+};
+window.__game = game;
+
+const themeId = (Q.get('theme') || store.get('fpv-interceptor-theme', DEFAULT_THEME)).toUpperCase();
+const world = createWorld(game, THEMES[themeId] ? themeId : DEFAULT_THEME);
+if (Q.get('mood')) world.setMood(Q.get('mood'), 0);
+
+const flight = createFlight({ heightAt: world.heightAt });
+game.player = createPlayer(game, flight);
+game.enemies = createEnemyManager(game);
+game.combat = createCombat(game);
+game.systems.defense = createDefense(game);
+game.systems.waves = createWaves(game);
+game.systems.battery = createBattery(game);
+game.systems.signal = createSignal(game);
+game.systems.score = createScore(game);
+game.fx = createFx(game);
+game.post = createPost(game);
+const rig = createCameraRig(camera);
+game.input = createInput(canvas);
+game.autopilot = createAutopilot(game);
+game.autopilot.enabled = game.bot || Q.get('demo') === '1';
+game.audio = createAudio(game);
+game.hud = createHud(game);
+game.menus = createMenus(game);
+game.debugPanel = createDebugPanel(game);
+
+// The interceptor's own rotors peek into the top corners of the frame, like a real FPV camera.
+const rotorMat = new THREE.MeshBasicMaterial({ color: '#101216', transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
+const rotors = new THREE.Group();
+for (const s of [-1, 1]) {
+  const d = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), rotorMat);
+  d.position.set(s * 0.33, 0.215, -0.42); d.rotation.set(-1.32, 0, s * 0.18); d.renderOrder = 999; rotors.add(d);
+}
+camera.add(rotors);
+
+// ------------------------------------------------------------ sizing
+function resize() {
+  const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio || 1, Number(Q.get('pr')) || G.pixelRatioCap);
+  renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  game.post.resize(w, h, pr);
+  game.hud.resize?.();
+}
+addEventListener('resize', resize);
+resize();
+
+// ------------------------------------------------------------ state machine
+const E = game.events;
+function startRun() {
+  world.reset();
+  game.enemies.clear();
+  for (const s of Object.values(game.systems)) s.reset?.();
+  game.fx.reset();
+  game.time.now = 0; game.time.scale = 1;
+  game.state = 'playing';
+  world.setMood(0, 0);
+  game.menus.hide();
+  E.emit('game:start', {});
+  game.player.beginRun();
+  game.systems.waves.start();
+  if (!game.bot) game.input.requestPointerLock();
+}
+function pause() {
+  if (game.state !== 'playing') return;
+  game.state = 'paused'; game.input.exitPointerLock?.(); game.menus.show('pause'); E.emit('game:pause', {});
+}
+function resume() {
+  if (game.state !== 'paused') return;
+  game.state = 'playing'; game.menus.hide(); E.emit('game:resume', {});
+  if (!game.bot) game.input.requestPointerLock();
+}
+function toMenu() { game.state = 'menu'; game.player.idle(); game.menus.show('title'); }
+
+E.on('ui:start', () => { game.audio.unlock(); startRun(); });
+E.on('ui:restart', () => { game.audio.unlock(); startRun(); });
+E.on('ui:resume', resume);
+E.on('ui:theme', p => { if (p && THEMES[p.id]) { world.setTheme(p.id); store.set('fpv-interceptor-theme', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
+E.on('ui:volume', p => game.audio.setVolume?.(p?.value ?? 0.8));
+let lastMenuData;
+E.on('game:over', p => {
+  if (game.state !== 'playing') return;
+  game.state = 'gameover';
+  const sc = game.systems.score; sc.save?.();
+  const stats = { ...(sc.stats || {}), score: sc.score, best: sc.best, wave: game.systems.waves.index };
+  if (p) p.stats = stats;
+  lastMenuData = { reason: p?.reason, stats };
+  game.input.exitPointerLock?.();
+  setTimeout(() => { if (game.state === 'gameover') game.menus.show('gameover', lastMenuData); }, 1600);
+});
+// time of day / weather advances with the waves
+E.on('wave:countdown', p => { if (p && p.index > 1) world.setMood(p.index - 1, Math.min(10, p.seconds || 8)); });
+E.on('target:destroyed', p => { if (p?.target && !p.silent) E.emit('ui:toast', { text: `${p.target.name} destroyed`, kind: 'bad' }); });
+
+canvas.addEventListener('click', () => { game.audio.unlock(); if (game.state === 'playing' && !game.input.hasPointerLock && !game.bot) game.input.requestPointerLock(); });
+addEventListener('keydown', () => game.audio.unlock(), { once: true });
+addEventListener('blur', () => { if (!game.bot) pause(); });
+
+// ------------------------------------------------------------ cameras for non-flying states
+const _look = new THREE.Vector3();
+let orbit = Math.random() * 6;
+function overviewCamera(dt, low) {
+  orbit += dt * G.overviewSpeed;
+  const r = low ? 520 : G.overviewRadius, h = low ? 190 : G.overviewHeight;
+  camera.position.set(20 + Math.cos(orbit) * r, h, 110 + Math.sin(orbit) * r);
+  camera.up.set(0, 1, 0); camera.lookAt(_look.set(20, 20, 110));
+  if (Math.abs(camera.fov - 55) > 0.01) { camera.fov = 55; camera.updateProjectionMatrix(); }
+}
+
+// ------------------------------------------------------------ main loop
+let last = performance.now(), perfAcc = 0, perfFrames = 0, perfWorst = 0;
+function frame(nowMs) {
+  requestAnimationFrame(frame);
+  const real = Math.min(0.1, Math.max(0.0001, (nowMs - last) / 1000)); last = nowMs;
+  game.time.real += real;
+  const controls = game.input.update(real);
+  if (game.autopilot.enabled) game.autopilot.apply(controls, real);
+  if (controls.debug) game.debugPanel.toggle();
+  if (controls.pause) { if (game.state === 'playing') pause(); else if (game.state === 'paused') resume(); }
+  if (controls.lockLost && game.state === 'playing' && !game.bot) pause();
+
+  let simDt = 0;
+  if (game.state === 'playing') {
+    game.time.scale = game.fx.timeScale;
+    simDt = Math.min(real, 1 / 30) * game.time.scale;
+    const steps = Math.max(1, Math.ceil(simDt / G.simStep)), h = simDt / steps;
+    for (let i = 0; i < steps; i++) {
+      game.time.dt = h; game.time.now += h;
+      game.player.update(h, controls);
+      // one-shot inputs must only apply to the first sub-step
+      controls.lookYaw = 0; controls.lookPitch = 0; controls.padSelect = 0; controls.selfDestruct = false; controls.confirm = false;
+      game.enemies.update(h);
+      game.combat.update(h);
+      game.systems.waves.update(h); game.systems.defense.update(h); game.systems.battery.update(h); game.systems.signal.update(h); game.systems.score.update(h);
+      if (game.state !== 'playing') break;
+    }
+  }
+  world.update(game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real), game.time.real);
+  game.fx.update(real, game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real));
+
+  const p = game.player;
+  if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
+    camera.up.set(0, 1, 0);
+    rig.update(real, flight, { shake: game.fx.trauma, fovPunch: game.fx.fovPunch });
+    rotors.visible = p.alive;
+    rotorMat.opacity = 0.28 + 0.16 * Math.sin(game.time.real * 90);
+  } else {
+    rotors.visible = false;
+    overviewCamera(real, game.state === 'menu');
+  }
+  camera.updateMatrixWorld();
+
+  game.audio.update(real);
+  game.hud.update(real); game.hud.draw();
+  renderer.info.reset();
+  game.debugPanel.update?.(real);
+  game.post.render(real, game.time.real);
+
+  // perf log (one entry per second)
+  perfAcc += real; perfFrames++; perfWorst = Math.max(perfWorst, real);
+  game.perf.frames++;
+  if (perfAcc >= 1) {
+    const info = renderer.info.render;
+    game.perf.fps = perfFrames / perfAcc; game.perf.ms = 1000 * perfAcc / perfFrames; game.perf.worst = perfWorst * 1000;
+    game.perf.log.push({ t: +game.time.real.toFixed(1), fps: +game.perf.fps.toFixed(1), worstMs: +(perfWorst * 1000).toFixed(1), calls: info.calls, tris: info.triangles, enemies: game.enemies.list.length, state: game.state });
+    if (game.perf.log.length > 900) game.perf.log.shift();
+    perfAcc = 0; perfFrames = 0; perfWorst = 0;
+  }
+}
+
+// ------------------------------------------------------------ go
+game.startRun = startRun; game.pause = pause; game.resume = resume; game.toMenu = toMenu;
+document.getElementById('boot')?.remove();
+toMenu();
+if (Q.get('autostart') === '1' || game.bot) startRun();
+if (Q.get('wave')) { const n = Number(Q.get('wave')); for (let i = 1; i < n; i++) game.systems.waves.skip?.(); }
+requestAnimationFrame(frame);
+window.__ready = true;

@@ -147,6 +147,7 @@ const sim = window.__sim = {
       pos: [+f.pos.x.toFixed(2), +f.pos.y.toFixed(2), +f.pos.z.toFixed(2)],
       speed: +f.speed.toFixed(2), agl: +(f.pos.y - heightAt(f.pos.x, f.pos.z)).toFixed(2),
       yawDeg: +(f.yaw * 57.2958).toFixed(1), pitchDeg: +(f.pitch * 57.2958).toFixed(1), rollDeg: +(f.roll * 57.2958).toFixed(1),
+      slipDeg: f.speed > 1 ? +(f.vel.angleTo(f.forward) * 57.2958).toFixed(1) : 0,
       boost: +f.boostCharge.toFixed(3), boosting: f.boosting, fov: +camera.fov.toFixed(2), throttle: +f.throttle.toFixed(2),
     };
   },

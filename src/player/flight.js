@@ -38,7 +38,7 @@ export const FLIGHT = registerTuning('flight', {
   brakeAccel: 75,         // m/s^2 cap for any slowing
   // bending the path toward the nose (grip)
   gripTau: 0.34,          // s, at cruise. Lower = more FPS-like, higher = more ice
-  boostGripTau: 0.62,     // s, looser while boosting so hard turns drift
+  boostGripTau: 0.5,      // s, looser while boosting so hard turns drift
   gripAccel: 80,          // m/s^2 cap on lateral acceleration (~8 g)
   // gravity feel: target speed scales with nose pitch while throttling
   diveGain: 0.4,          // straight down at full throttle = +40 % target speed
@@ -58,8 +58,8 @@ export const FLIGHT = registerTuning('flight', {
   boostRefillDelay: 0.7,  // s after boosting before refill starts
   // visual bank / lean (in quat, not in `forward`)
   maxBankDeg: 55,
-  bankYawGain: 0.5,       // rad of bank per rad/s of yaw rate
-  bankAccelGain: 0.9,     // rad of bank per g of lateral acceleration
+  bankYawGain: 0.3,       // rad of bank per rad/s of yaw rate
+  bankAccelGain: 0.12,    // rad of bank per g of lateral acceleration
   bankSlipGain: 0.2,      // rad of bank per (lateral speed / cruise)
   bankResponse: 7,        // 1/s smoothing
   leanGain: 0.012,        // rad of nose-down lean per m/s^2 of forward acceleration
@@ -291,9 +291,10 @@ export function createFlight({ heightAt } = {}) {
       const latAcc = f.accel.dot(_right);           // m/s^2, + = accelerating to the right
       const slip = f.vel.dot(_right) / T.cruiseSpeed;
       const maxBank = T.maxBankDeg * DEG;
-      const bankTarget = clamp(
-        T.bankYawGain * f.yawRate * spdK - T.bankAccelGain * (latAcc / 9.81) - T.bankSlipGain * slip,
-        -maxBank, maxBank);
+      const rawBank = T.bankYawGain * f.yawRate * spdK - T.bankAccelGain * (latAcc / 9.81) - T.bankSlipGain * slip;
+      // soft limit: approaches maxBank smoothly instead of pinning there, so hard and very hard
+      // turns still look different
+      const bankTarget = maxBank > 0 ? maxBank * Math.tanh(rawBank / maxBank) : 0;
       f.roll += (bankTarget - f.roll) * kRate(dt, T.bankResponse);
 
       // Lean: nose dips while gaining speed, lifts while braking (from the along-path change only,

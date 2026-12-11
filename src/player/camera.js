@@ -15,7 +15,7 @@ export const CAMERA = registerTuning('camera', {
   fovResponse: 4,       // 1/s smoothing
   maxFov: 115,
   uptiltDeg: 4,
-  bankExtra: 0.18,      // extra roll as a fraction of flight.roll
+  bankExtra: 0.12,      // extra roll as a fraction of flight.roll
   bankResponse: 5,
   shakeYawDeg: 2.6,
   shakePitchDeg: 2.6,

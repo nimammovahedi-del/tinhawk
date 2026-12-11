@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createInputCore, radialDeadzone, INPUT, PAD, setInputSuppressed, isInputSuppressed } from '../../src/core/input.js';
+
+const dt = 1 / 60;
+const padState = (axes = [0, 0, 0, 0], pressed = {}) => {
+  const buttons = new Array(17).fill(0);
+  for (const k in pressed) buttons[PAD[k]] = pressed[k];
+  return { axes, buttons };
+};
+
+test('keyboard maps to axes', () => {
+  const c = createInputCore();
+  c.keyDown('KeyW'); c.keyDown('KeyD'); c.keyDown('Space'); c.keyDown('ArrowLeft'); c.keyDown('ArrowUp'); c.keyDown('ShiftLeft');
+  const k = c.update(dt);
+  assert.equal(k.forward, 1); assert.equal(k.strafe, 1); assert.equal(k.vertical, 1);
+  assert.equal(k.yawRate, -1); assert.equal(k.pitchRate, 1); assert.equal(k.boost, true);
+  assert.equal(k.device, 'keyboard');
+  c.keyDown('KeyS'); c.keyDown('KeyC');
+  const k2 = c.update(dt);
+  assert.equal(k2.forward, 0, 'W+S cancel'); assert.equal(k2.vertical, 0);
+  c.keyUp('KeyW'); c.keyUp('Space');
+  const k3 = c.update(dt);
+  assert.equal(k3.forward, -1); assert.equal(k3.vertical, -1);
+});
+
+test('edge-triggered buttons fire exactly once per press', () => {
+  const c = createInputCore();
+  c.keyDown('Escape');
+  assert.equal(c.update(dt).pause, true);
+  c.keyDown('Escape', true);            // auto-repeat
+  c.keyDown('Escape');                  // duplicate keydown while held
+  assert.equal(c.update(dt).pause, false);
+  c.keyUp('Escape');
+  assert.equal(c.update(dt).pause, false);
+  // press + release between two updates still fires once
+  c.keyDown('Backquote'); c.keyUp('Backquote');
+  assert.equal(c.update(dt).debug, true);
+  assert.equal(c.update(dt).debug, false);
+  c.keyDown('Digit2');
+  assert.equal(c.update(dt).padSelect, 2);
+  assert.equal(c.update(dt).padSelect, 0);
+  c.keyDown('Enter');
+  assert.equal(c.update(dt).confirm, true);
+  assert.equal(c.update(dt).confirm, false);
+});
+
+test('mouse look uses sensitivity and invert-Y', () => {
+  const c = createInputCore();
+  c.mouseMove(100, 50);
+  const k = c.update(dt);
+  assert.ok(Math.abs(k.lookYaw - 100 * INPUT.mouseSensitivity) < 1e-12, 'right is +');
+  assert.ok(Math.abs(k.lookPitch + 50 * INPUT.mouseSensitivity) < 1e-12, 'mouse down = nose down');
+  assert.equal(c.update(dt).lookYaw, 0, 'deltas are consumed');
+  INPUT.invertY = true;
+  c.mouseMove(0, 50);
+  assert.ok(c.update(dt).lookPitch > 0);
+  INPUT.invertY = false;
+});
+
+test('self destruct fires once after holding 0.8 s', () => {
+  const c = createInputCore();
+  c.keyDown('KeyR');
+  let fired = 0, firstAt = -1;
+  for (let i = 0; i < 120; i++) { if (c.update(dt).selfDestruct) { fired++; if (firstAt < 0) firstAt = i * dt; } }
+  assert.equal(fired, 1);
+  assert.ok(Math.abs(firstAt - INPUT.selfDestructHold) < 2 * dt, `fired at ${firstAt}`);
+  c.keyUp('KeyR');
+  assert.equal(c.update(dt).selfDestructProgress, 0);
+  // short tap does nothing
+  c.keyDown('KeyR'); for (let i = 0; i < 20; i++) assert.equal(c.update(dt).selfDestruct, false);
+});
+
+test('radial deadzone rescales', () => {
+  assert.deepEqual(radialDeadzone(0.1, 0.05, 0.15), [0, 0]);
+  const [x, y] = radialDeadzone(1, 0, 0.15);
+  assert.ok(Math.abs(x - 1) < 1e-9 && y === 0);
+  const [x2] = radialDeadzone(0.575, 0, 0.15);
+  assert.ok(Math.abs(x2 - 0.5) < 1e-9);
+});
+
+test('gamepad standard mapping', () => {
+  const c = createInputCore();
+  c.setGamepad(padState([0, -1, 1, 0], { A: 1 }));
+  let k = c.update(dt);
+  assert.equal(k.device, 'gamepad');
+  assert.ok(Math.abs(k.forward - 1) < 1e-9, 'left stick up = forward');
+  assert.equal(k.yawRate, 1, 'right stick right = yaw right');
+  assert.equal(k.vertical, 1, 'A climbs');
+  assert.equal(k.confirm, true);
+  assert.equal(c.update(dt).confirm, false, 'A edge only once');
+  c.setGamepad(padState([0.6, 0, 0, -1]));
+  k = c.update(dt);
+  assert.ok(k.strafe > 0.4 && k.strafe < 0.6, `strafe ${k.strafe}`);
+  assert.equal(k.pitchRate, 1, 'right stick up = nose up');
+  c.setGamepad(padState([0, 0, 0.5, 0]));
+  k = c.update(dt);
+  assert.ok(k.yawRate > 0 && k.yawRate < 0.42, 'expo softens the centre of the steering stick');
+  // triggers: RT throttles, full RT boosts, LT brakes
+  c.setGamepad(padState([0, 0, 0, 0], { RT: 0.5 }));
+  k = c.update(dt); assert.ok(k.forward > 0.4 && k.forward < 0.5); assert.equal(k.boost, false);
+  c.setGamepad(padState([0, 0, 0, 0], { RT: 1 }));
+  k = c.update(dt); assert.equal(k.forward, 1); assert.equal(k.boost, true);
+  c.setGamepad(padState([0, 0, 0, 0], { LT: 1 }));
+  assert.equal(c.update(dt).forward, -1);
+  c.setGamepad(padState([0, 0, 0, 0], { X: 1, LB: 1 }));
+  k = c.update(dt); assert.equal(k.boost, true); assert.equal(k.vertical, -1);
+  // d-pad pad select, start = pause, edges once
+  c.setGamepad(padState([0, 0, 0, 0], { RIGHT: 1, START: 1 }));
+  k = c.update(dt); assert.equal(k.padSelect, 3); assert.equal(k.pause, true);
+  k = c.update(dt); assert.equal(k.padSelect, 0); assert.equal(k.pause, false);
+  // small stick noise stays inside the dead zone and does not steal the device
+  c.setGamepad(padState([0.05, 0.05, 0.03, -0.04]));
+  c.keyDown('KeyW');
+  k = c.update(dt);
+  assert.equal(k.device, 'keyboard'); assert.equal(k.forward, 1); assert.equal(k.yawRate, 0);
+  // Y hold = self destruct
+  c.keyUp('KeyW');
+  c.setGamepad(padState([0, 0, 0, 0], { Y: 1 }));
+  let fired = 0; for (let i = 0; i < 70; i++) if (c.update(dt).selfDestruct) fired++;
+  assert.equal(fired, 1);
+});
+
+test('releaseAll (window blur) clears held keys and pending deltas', () => {
+  const c = createInputCore();
+  c.keyDown('KeyW'); c.keyDown('ShiftLeft'); c.mouseMove(30, 0); c.keyDown('KeyP');
+  c.releaseAll();
+  const k = c.update(dt);
+  assert.equal(k.forward, 0); assert.equal(k.boost, false); assert.equal(k.lookYaw, 0); assert.equal(k.pause, false);
+  // a held gamepad button at blur time must not fire an edge afterwards
+  c.setGamepad(padState([0, 0, 0, 0], { START: 1 }));
+  c.releaseAll();
+  assert.equal(c.update(dt).pause, false);
+});
+
+test('suppression flag', () => {
+  assert.equal(isInputSuppressed(), false);
+  setInputSuppressed('x', true); assert.equal(isInputSuppressed(), true);
+  setInputSuppressed('x', false); assert.equal(isInputSuppressed(), false);
+});

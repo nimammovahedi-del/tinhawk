@@ -786,7 +786,7 @@ export function createHud(game) {
       const t = banner.t, k = t / banner.dur;
       const a = t < 0.2 ? t / 0.2 : 1 - smooth(0.7, 1, k);
       const sc = 1 + Math.max(0, 0.3 - t * 0.9);
-      const y = Hh * 0.37;
+      const y = Hh * 0.66;
       ctx.globalAlpha = a;
       const col = banner.boss ? H.enemy : banner.text === 'WAVE CLEAR' ? H.good : H.accent;
       text(banner.text, cx, y, col, 'center', Math.round(fs * 3.4 * sc));
@@ -796,7 +796,7 @@ export function createHud(game) {
     }
     const wv = sys.waves;
     if (wv && wv.state === 'countdown' && wv.countdown > 0 && wv.index != null) {
-      const y = Hh * 0.37;
+      const y = Hh * 0.66;
       text((nextBoss ? 'BOSS WAVE IN ' : 'WAVE ' + (wv.index + 1) + ' IN ') + Math.ceil(wv.countdown), cx, y, nextBoss ? H.enemy : H.col, 'center', Math.round(fs * 1.6));
       plain();
     }

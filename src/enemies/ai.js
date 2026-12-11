@@ -249,17 +249,20 @@ export function steer(e, ctx, desired, acc) {
 
 /**
  * Pick a target by weight, site preference and distance, with some randomness.
- * opts.site biases toward one site; opts.exclude skips one target when others are available.
+ * opts.site biases toward one site; opts.onlySite restricts the choice to one site while it has
+ * anything alive; opts.exclude skips one target when others are available.
  */
 export function pickTarget(e, ctx, opts = {}) {
   const targets = ctx.game.world?.targets;
   if (!targets || !targets.length) return null;
   const prefs = e.def.prefs || {};
   const bias = opts.site ?? e.siteBias ?? null;
+  let only = opts.onlySite || null;
+  if (only && !targets.some(t => t.alive && t.site === only && t !== opts.exclude)) only = null;
   let best = null, bestScore = -1;
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i];
-    if (!t.alive || t === opts.exclude) continue;
+    if (!t.alive || t === opts.exclude || (only && t.site !== only)) continue;
     const d = Math.hypot(t.pos.x - e.pos.x, t.pos.z - e.pos.z);
     let w = t.weight * (prefs[t.site] ?? 1);
     if (bias && t.site === bias) w *= 3;
@@ -275,7 +278,7 @@ export function ensureTarget(e, ctx) {
   if (!e.target || !e.target.alive) {
     const old = e.target;
     if (old) e.siteBias = old.site;               // stay on the same site if anything is left there
-    e.target = pickTarget(e, ctx, { exclude: old });
+    e.target = pickTarget(e, ctx, { exclude: old, onlySite: old?.site });
     if (e.target && e.target !== old) e.retargets = (e.retargets || 0) + 1;
   }
   if (e.target) targetAimPoint(e.target, e.aim);
