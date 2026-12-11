@@ -50,6 +50,15 @@ export function createAutopilot(game) {
     const agl = p.pos.y - game.world.heightAt(p.pos.x, p.pos.z);
     const ahead = game.world.heightAt(p.pos.x + f.forward.x * 60, p.pos.z + f.forward.z * 60);
     if (agl < 22 || p.pos.y - ahead < 18) wantPitch = Math.max(wantPitch, 0.35);
+    // do not fly into buildings: if a structure sits on the path ahead and we are below its roof, climb over it
+    const look = Math.max(60, p.speed * 1.6);
+    for (const t of game.world.targets) {
+      if (!t.alive) continue;
+      const rx = t.pos.x - p.pos.x, rz = t.pos.z - p.pos.z, along = rx * f.forward.x + rz * f.forward.z;
+      if (along < -t.radius || along > look + t.radius) continue;
+      const side = Math.abs(rx * f.forward.z - rz * f.forward.x);
+      if (side < t.radius + 9 && p.pos.y < t.pos.y + t.height + 12) { wantPitch = Math.max(wantPitch, 0.55); if (along < 40) wantYaw += 0.9; break; }
+    }
     const ey = wrapAngle(wantYaw - (f.aimYaw ?? f.yaw)), ep = wantPitch - (f.aimPitch ?? f.pitch);
     const rate = 3.4 * ap.skill;
     controls.lookYaw = -clamp(ey * 6 * dt, -rate * dt, rate * dt);

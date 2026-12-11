@@ -65,7 +65,7 @@ export function createFx(game) {
     const th = game.theme || {};
     const f = th.fire || ['#fff0b0', '#ffb44a', '#f0683a', '#6a5e5a'];
     f.forEach((c, i) => fireRamp[i].set(c));
-    smokeCol.set(f[3]); smokeDark.copy(smokeCol).multiplyScalar(0.45);
+    smokeCol.set(f[3]); smokeDark.copy(smokeCol).multiplyScalar(0.62);
     debrisMesh.material.color.set(th.enemy || '#2b2f3a');
     smokeMesh.material.flatShading = th.flat !== false; smokeMesh.material.needsUpdate = true;
   }
@@ -83,8 +83,8 @@ export function createFx(game) {
   function explosion(pos, size = 2, opts = {}) {
     const k = size * T.explosionScale, vel = opts.vel || null, bx = vel ? vel.x * 0.35 : 0, by = vel ? vel.y * 0.35 : 0, bz = vel ? vel.z * 0.35 : 0;
     const nFire = clamp(Math.round(5 + k * 2.2), 5, 26), nSmoke = clamp(Math.round(4 + k * 1.6), 4, 20), nDebris = opts.debris === false ? 0 : clamp(Math.round(4 + k * 2), 4, 22), nSparks = clamp(Math.round(14 + k * 8), 14, 90);
-    for (let i = 0; i < nFire; i++) { const sp = 2 + k * 2.2; puff(fire, 0, pos.x + rnd(k * 0.5), pos.y + rnd(k * 0.5), pos.z + rnd(k * 0.5), bx + rnd(sp), by + rnd(sp) + k * 0.6, bz + rnd(sp), 0.35 + Math.random() * 0.45, k * (0.55 + Math.random() * 0.5), k * 0.2, 2.6, -1); }
-    for (let i = 0; i < nSmoke; i++) { const sp = 1.5 + k * 1.4; puff(smoke, 0, pos.x + rnd(k * 0.7), pos.y + rnd(k * 0.7), pos.z + rnd(k * 0.7), bx * 0.6 + rnd(sp), by * 0.6 + rnd(sp) + 1.5, bz * 0.6 + rnd(sp), 1.2 + Math.random() * 1.5, k * 0.4, k * (0.9 + Math.random() * 0.7), 1.6, -1.6); }
+    for (let i = 0; i < nFire; i++) { const sp = 2 + k * 2.2; puff(fire, 0, pos.x + rnd(k * 0.5), pos.y + rnd(k * 0.5), pos.z + rnd(k * 0.5), bx + rnd(sp), by + rnd(sp) + k * 0.6, bz + rnd(sp), 0.5 + Math.random() * 0.6, k * (0.7 + Math.random() * 0.6), k * 0.25, 2.6, -1); }
+    for (let i = 0; i < nSmoke; i++) { const sp = 1.5 + k * 1.4; puff(smoke, 0, pos.x + rnd(k * 0.7), pos.y + rnd(k * 0.7), pos.z + rnd(k * 0.7), bx * 0.6 + rnd(sp), by * 0.6 + rnd(sp) + 1.5, bz * 0.6 + rnd(sp), 1.1 + Math.random() * 1.3, k * 0.3, k * (0.7 + Math.random() * 0.5), 1.6, -1.6); }
     for (let i = 0; i < nDebris; i++) { const sp = 7 + k * 3.5; puff(debris, 0, pos.x, pos.y, pos.z, bx * 1.6 + rnd(sp), by * 1.6 + rnd(sp) + 4, bz * 1.6 + rnd(sp), 1.2 + Math.random() * 1.4, 0.18 + Math.random() * 0.3 * Math.min(k, 3), 0.05, 0.25, 16); }
     for (let i = 0; i < nSparks; i++) { const sp = 12 + k * 6; puff(sparks, 0, pos.x, pos.y, pos.z, bx + rnd(sp), by + rnd(sp), bz + rnd(sp), 0.25 + Math.random() * 0.5, 1, 0, 2.2, 9); }
     ring(pos, k * 5, 0.38, fireRamp[0]);

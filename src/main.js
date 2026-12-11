@@ -79,8 +79,17 @@ game.debugPanel = createDebugPanel(game);
 const rotorMat = new THREE.MeshBasicMaterial({ color: '#101216', transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
 const rotors = new THREE.Group();
 for (const s of [-1, 1]) {
-  const d = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), rotorMat);
-  d.position.set(s * 0.47, 0.31, -0.42); d.rotation.set(-1.2, 0, s * 0.35); d.renderOrder = 999; rotors.add(d);
+  const d = new THREE.Mesh(new THREE.CircleGeometry(1, 24), rotorMat);
+  d.userData.side = s; d.renderOrder = 999; rotors.add(d);
+}
+function placeRotors() {
+  // keep the discs glued to the top corners whatever the FOV; they dip into view as speed builds
+  const dist = 0.5, halfH = Math.tan(camera.fov * Math.PI / 360) * dist, k = Math.min(1, game.player.speed / 62);
+  for (const d of rotors.children) {
+    const s = d.userData.side, r = halfH * 0.42;
+    d.position.set(s * halfH * camera.aspect * 0.86, halfH * (1.1 - 0.1 * k), -dist);
+    d.rotation.set(-1.25, 0, s * 0.3); d.scale.setScalar(r);
+  }
 }
 camera.add(rotors);
 
@@ -140,7 +149,7 @@ E.on('game:over', p => {
 });
 // time of day / weather advances with the waves
 E.on('wave:countdown', p => { if (p && p.index > 1) world.setMood(p.index - 1, Math.min(10, p.seconds || 8)); });
-E.on('target:destroyed', p => { if (p?.target && !p.silent) E.emit('ui:toast', { text: `${p.target.name} destroyed`, kind: 'bad' }); });
+E.on('target:destroyed', p => { if (p?.target && p.target.kind !== 'house') E.emit('ui:toast', { text: `${p.target.name} destroyed`, kind: 'bad' }); });
 
 canvas.addEventListener('click', () => { game.audio.unlock(); if (game.state === 'playing' && !game.input.hasPointerLock && !game.bot) game.input.requestPointerLock(); });
 addEventListener('keydown', () => game.audio.unlock(), { once: true });
@@ -192,7 +201,7 @@ function frame(nowMs) {
   if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
     camera.up.set(0, 1, 0);
     rig.update(real, flight, { shake: game.fx.trauma, fovPunch: game.fx.fovPunch });
-    rotors.visible = p.alive;
+    rotors.visible = p.alive; placeRotors();
     rotorMat.opacity = 0.28 + 0.16 * Math.sin(game.time.real * 90);
   } else {
     rotors.visible = false;

@@ -41,13 +41,13 @@ const MOODS_TOON = [
 ];
 const MOODS_NEON = [
   { id: 'dusk', name: 'Dusk', sky: ['#0d0826', '#4a1c66', '#ff6a3c', '#3a1040'], sun: '#ffb070', sunDir: [0.62, 0.02, -0.78], sunDisc: 1,
-    fog: ['#6a2a58', 160, 1800], hemi: ['#8a66c8', '#2a1a48', 1.5], dir: ['#ff7a4a', 2.2], exposure: 1.4, night: 1, stars: 0.9, cloud: '#7a3a6e', bloom: 0.7, wind: 3 },
+    fog: ['#6a2a58', 160, 1800], hemi: ['#9a76d8', '#4a3a80', 2.0], dir: ['#ff7a4a', 2.2], exposure: 1.4, night: 1, stars: 0.9, cloud: '#7a3a6e', bloom: 0.7, wind: 3 },
   { id: 'afterglow', name: 'Afterglow', sky: ['#080620', '#2a1a5a', '#c0407a', '#2a0c3a'], sun: '#ff80a0', sunDir: [0.62, -0.02, -0.78], sunDisc: 0,
-    fog: ['#4a2060', 160, 1700], hemi: ['#7a60d0', '#20143c', 1.5], dir: ['#e060a0', 1.6], exposure: 1.4, night: 1, stars: 1, cloud: '#5a2a6e', bloom: 0.75, wind: 4 },
+    fog: ['#4a2060', 160, 1700], hemi: ['#8a70e0', '#40347a', 2.0], dir: ['#e060a0', 1.6], exposure: 1.4, night: 1, stars: 1, cloud: '#5a2a6e', bloom: 0.75, wind: 4 },
   { id: 'night', name: 'Neon night', sky: ['#03040c', '#0a0c2a', '#1a2060', '#080a20'], sun: '#a0c0ff', sunDir: [0.3, 0.55, 0.6], sunDisc: 0.5,
-    fog: ['#141a44', 140, 1500], hemi: ['#5060c0', '#10102a', 1.5], dir: ['#6080ff', 1.2], exposure: 1.45, night: 1, stars: 1, cloud: '#1a1a4a', bloom: 0.8, wind: 5 },
+    fog: ['#141a44', 140, 1500], hemi: ['#6474d8', '#2a2a5c', 2.0], dir: ['#6080ff', 1.2], exposure: 1.45, night: 1, stars: 1, cloud: '#1a1a4a', bloom: 0.8, wind: 5 },
   { id: 'ember', name: 'Ember dawn', sky: ['#1a0a2e', '#6a2060', '#ff8a4a', '#4a1830'], sun: '#ffc080', sunDir: [-0.66, 0.05, 0.75], sunDisc: 1,
-    fog: ['#7a3050', 180, 1900], hemi: ['#a070c0', '#30183c', 1.5], dir: ['#ff9050', 2.2], exposure: 1.4, night: 0.8, stars: 0.6, cloud: '#8a4060', bloom: 0.65, wind: 3 },
+    fog: ['#7a3050', 180, 1900], hemi: ['#b080d0', '#503868', 2.0], dir: ['#ff9050', 2.2], exposure: 1.4, night: 0.8, stars: 0.6, cloud: '#8a4060', bloom: 0.65, wind: 3 },
 ];
 
 // ---------------- themes ----------------
@@ -67,7 +67,7 @@ export const THEMES = {
     tree: ['#3f4a3c', '#465240', '#38423a'], concrete: '#8d8c86', metal: '#6c7074', accent: '#8a3a32', white: '#b4b2ac', rubble: '#3c3a36',
     enemy: '#1c1d1f', enemyPanel: '#34363a', enemyLight: '#ff3b2a', enemyRotorOpacity: 0.4, steam: '#c9c9c6', steamOp: 0.8, window: '#e8c890', pad: '#d0d0d0',
     fire: ['#e8dcc0', '#c9a070', '#8a5a40', '#3c3a38'],
-    post: { grain: 0.16, scan: 0.22, ca: 0.0032, barrel: 0.13, vignette: 0.55, sat: 0.6, staticBase: 0.12 },
+    post: { grain: 0.13, scan: 0.2, ca: 0.0014, barrel: 0.13, vignette: 0.5, sat: 0.62, staticBase: 0.06 },
     hud: { ...HUD_BASE, col: '#f4f4f4', enemy: '#f4f4f4', accent: '#f4f4f4', warn: '#f4f4f4', font: '"Consolas", "Courier New", monospace', weight: 700, osd: true, shadow: 'rgba(0,0,0,.9)', panel: 'rgba(0,0,0,.25)' },
     moods: MOODS_GRITTY },
   C: { id: 'C', name: 'Clean bright toon', flat: false, toon: true, tone: 'none',

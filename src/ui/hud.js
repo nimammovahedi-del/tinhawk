@@ -472,7 +472,9 @@ export function createHud(game) {
         closing = -((ev.x - pv.x) * dx + (ev.y - pv.y) * dy + (ev.z - pv.z) * dz) / dl;
       }
       const minSpd = game.combat && game.combat.ramMinSpeed;
-      const slow = minSpd != null && closing < minSpd;
+      const own = game.player.vel ? Math.hypot(game.player.vel.x, game.player.vel.y, game.player.vel.z) : 0;
+      // a ram needs either our own speed or the closing speed above the threshold
+      const slow = minSpd != null && closing < minSpd && own < minSpd;
       text('CLOSING ' + Math.max(0, Math.round(closing)) + ' m/s', lx, ly + small * 1.25, slow ? H.warn : H.good, 'left', Math.round(small * 0.95));
       text(H.osd ? '>> RAM <<' : (slow ? 'TOO SLOW' : 'RAM!'), x, y + s + 17 * u + (e.maxHp > 1 ? 9 * u : 0), slow ? H.warn : H.accent, 'center', Math.round(fs * 1.1));
     }
