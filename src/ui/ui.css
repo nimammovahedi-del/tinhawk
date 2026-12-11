@@ -344,3 +344,59 @@ kbd {
 .fm-bkeys em { font-style: normal; color: var(--accent); }
 .fm-ctlpage { align-items: start; }
 .fm-brief .fm-btop { margin-top: 6px; } .fm-brief .fm-btop p { margin-top: 4px; }
+
+/* ================= playtest round: readable menus, real buttons ================= */
+/* base size: body text >= 16 px at 720p and >= 18 px at 1080p, small print >= 14 px */
+html { font-size: clamp(17.5px, calc(10px + 1.05vh), 21px); }
+.fm-root { line-height: 1.4; }
+small, .fm-hint, .fm-tag, .fm-sub, .fm-sethelp, .fm-legend, .fm-controls td:first-child, .fm-facts td:first-child, .fm-stat span, .fm-best span, .fm-kicker, .fm-h3 { opacity: .95; }
+.fm-btext p, .fm-premise { line-height: 1.55; }
+.fm-osd .fm-kicker, .fm-osd .fm-h3 { opacity: .9; }
+.fm-hints { opacity: .92; font-size: .8rem; }
+/* buttons look like buttons: boxed, padded, strong focus; the primary action dominates */
+.fm-btn { min-height: 44px; display: inline-flex; flex-direction: column; justify-content: center; }
+.fm-btn:focus-visible, .fm-btn:focus { outline: 3px solid var(--accent); outline-offset: 3px; }
+.fm-btn[data-primary] { background: var(--accent); color: #101418; border-color: var(--accent); text-shadow: none; font-size: 1.12rem; padding: .7em 1.8em; }
+.fm-btn[data-primary]:focus, .fm-btn[data-primary]:hover { background: #fff; border-color: #fff; color: #101418; }
+.fm-osd .fm-btn { border: 2px solid rgba(244, 244, 244, .75); background: rgba(0, 0, 0, .55); padding: .5em 1.2em .5em .9em; }
+.fm-osd .fm-btn::before { content: ""; }
+.fm-osd .fm-btn:focus::before, .fm-osd .fm-btn:hover::before { content: ">\00a0"; }
+.fm-osd .fm-btn:focus, .fm-osd .fm-btn:hover { background: var(--col); color: #000; outline: 3px solid var(--col); outline-offset: 3px; }
+.fm-osd .fm-btn[data-primary] { background: var(--col); color: #000; text-shadow: none; border-color: var(--col); }
+.fm-osd .fm-btn[data-primary]:focus, .fm-osd .fm-btn[data-primary]:hover { outline: 3px solid var(--col); outline-offset: 4px; box-shadow: 0 0 0 2px #000 inset; }
+.fm-osd .fm-menu { gap: 8px; }
+.fm-menu .fm-btn { width: 100%; }
+.fm-menu .fm-btn[data-primary] { font-size: 1.3rem; min-height: 60px; }
+.fm-osd .fm-menu .fm-btn small { display: block; margin: 2px 0 0; }
+.fm-btn[data-small] { min-height: 0; display: inline-block; }
+/* the briefing's Launch: big, wide, always visible (the action row is pinned under the scrolling columns) */
+.fm-brief .fm-span { position: sticky; bottom: 0; padding-top: 10px; align-items: center; }
+.fm-btn[data-act="launch"] { font-size: 1.45rem; min-height: 58px; min-width: 260px; justify-content: center; text-align: center; letter-spacing: .2em; }
+.fm-osd .fm-btn[data-act="launch"]::before { content: ""; }
+/* mission cards: clearly clickable, readable at a glance, locked ones obviously locked */
+.fm-card { border-width: 2px; min-height: 170px; gap: 6px; }
+.fm-card:not(.fm-locked)::after { content: "\25B6"; position: absolute; right: 12px; top: 12px; font-size: .8rem; opacity: .7; }
+.fm-cname { font-size: 1.12rem; }
+.fm-tag { font-size: .86rem; opacity: .95; }
+.fm-ccond { font-size: .8rem; letter-spacing: .04em; opacity: .9; text-transform: none; }
+.fm-cfoot { font-size: .8rem; }
+.fm-locked { opacity: .55; border-style: dashed; background: repeating-linear-gradient(135deg, rgba(0,0,0,.35) 0 8px, rgba(255,255,255,.04) 8px 16px) !important; cursor: not-allowed; }
+.fm-locked .fm-cname::before { content: "\1F512\00a0"; font-size: .9em; }
+.fm-locked .fm-cname::before { content: none; }
+.fm-locked .fm-lock { border: 1.5px solid currentColor; padding: 1px 8px; }
+.fm-osd .fm-btn:focus::before, .fm-osd .fm-btn:hover::before { content: none; }
+.fm-menu .fm-btn:not([data-primary]) { min-height: 0; }
+.fm-menu .fm-btn small { display: inline; margin: 0 0 0 1em; }
+.fm-menu .fm-btn { display: block; }
+.fm-menu .fm-btn[data-primary] small { display: block; margin: 3px 0 0; }
+.fm-brief .fm-map { max-width: min(420px, 40vh); }
+.fm-ctl { font-size: .8rem; }
+.fm-ctl td:first-child { white-space: nowrap; }
+.fm-ctl td:nth-child(2) { padding-right: 16px; white-space: nowrap; }
+/* the action row of a scrolling panel stays pinned at the bottom so the primary action is never scrolled away */
+.fm-panel > .fm-row:last-child { position: sticky; bottom: calc(-1 * clamp(16px, 3vh, 34px)); z-index: 2; margin-bottom: calc(-1 * clamp(16px, 3vh, 34px)); padding: 12px 0 clamp(16px, 3vh, 34px); background: rgb(10, 12, 14); box-shadow: 0 -12px 14px -6px rgba(10, 12, 14, .9); align-items: center; }
+.fm-row .fm-btn[data-primary] { min-height: 56px; min-width: 200px; justify-content: center; text-align: center; font-size: 1.25rem; }
+.fm-panel > .fm-row:last-child { margin-left: calc(-1 * clamp(20px, 3vw, 40px)); margin-right: calc(-1 * clamp(20px, 3vw, 40px)); padding-left: clamp(20px, 3vw, 40px); padding-right: clamp(20px, 3vw, 40px); background: rgba(6, 8, 10, .82); border-top: 1px solid rgba(255, 255, 255, .12); box-shadow: none; }
+.fm-bind > span:first-child { flex: 1 1 50%; min-width: 9em; }
+.fm-bind .fm-bkeys { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; }
+.fm-ctlpage { align-items: start; }

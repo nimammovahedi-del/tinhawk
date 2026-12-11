@@ -40,7 +40,7 @@ const COMMS = 4;          // radio lines kept
 const SKILLS = 4;         // skill pops visible at once
 const MAX_SITES = 6;
 const MAX_MARKERS = 24;
-const OBJ_CH = 28;        // objective wrap width (characters)
+const OBJ_CH = 26;        // objective wrap width (characters)
 const COM_CH = 64;        // radio wrap width (characters; two lines)
 const _wind = new Vector3();
 const NEW_BLIP = { jammer: 1, hunter: 1, courier: 1, heavy: 1 };
@@ -369,6 +369,7 @@ export function createHud(game) {
   }
   function lblAdd(x0, y0, w, h) { if (nLbl < LBL) { const o = nLbl * 4; lblR[o] = x0; lblR[o + 1] = y0; lblR[o + 2] = w; lblR[o + 3] = h; nLbl++; } }
   /** Reserve a block of `lines` lines (widest `w`) anchored at (x, y = centre of the first line). */
+  function placeL(x, y, w, px, lines, align, force) { return place(x, y, w, px, lines, align, force); }
   function place(x, y, w, px, lines, align, force) {
     const h = px * 1.2 * lines, x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     if (force) { lblAdd(x0, y - px * 0.6, w, h); return y; }
@@ -632,7 +633,7 @@ export function createHud(game) {
     if (live) { drawReticle(); aimPoint(game.player); }
     captureHint(); centreCaptions(); breakCue(); ramPopup();
     if (showGame) drawScoreBlock(sys);
-    objBottom = showObj ? drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u) : 112 * u;
+    objBottom = showObj ? drawObjectives(22 * u, 112 * u, Math.round(fs * 0.95), Math.max(21 * u, fs * 0.95 * 1.32)) : 112 * u;
     drawTopCentre(sys);
     if (live) drawGauges(pl, pstate);
     drawRadar(pl, sys);
@@ -698,13 +699,23 @@ export function createHud(game) {
     if (!list || !list.length) return y0;
     let y = y0, shown = 0;
     const bs = px * 0.62;
+    let curObj = -1; // the current objective: the first open primary one, else the first open one
+    for (let i = 0; i < list.length; i++) { const o = list[i]; if (o && o.state === 'active' && o.kind !== 'bonus') { curObj = i; break; } }
+    if (curObj < 0) for (let i = 0; i < list.length; i++) { const o = list[i]; if (o && o.state === 'active') { curObj = i; break; } }
     for (let i = 0; i < list.length && shown < 8; i++) {
       const o = list[i]; if (!o || o.state === 'hidden') continue;
       shown++;
       const done = o.state === 'done', failed = o.state === 'failed', bonus = o.kind === 'bonus';
       const hlAt = objHl.get(o.id), hl = hlAt != null && clock - hlAt < 2.2;
-      const c = failed ? H.hot : done ? H.dim : H.col;
+      const cur = i === curObj, c = failed ? H.hot : done ? H.dim : cur ? H.hi : H.col;
       if (hl && !blinkOn(4)) ga(0.35);
+      else if (!cur && !done && !failed) ga(0.68);           // the rest: dim, so the eye lands on "what now"
+      if (cur) { // pointer at the current objective
+        const ax0 = x - bs * 0.55, ay0 = y;
+        ctx.beginPath(); ctx.moveTo(ax0 - bs * 0.55, ay0 - bs * 0.6); ctx.lineTo(ax0 + bs * 0.25, ay0); ctx.lineTo(ax0 - bs * 0.55, ay0 + bs * 0.6); ctx.closePath();
+        if (H.osd) { ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.stroke(); }
+        plain(); ctx.fillStyle = H.hi; ctx.fill();
+      }
       // glyph
       const gx = x + bs * 0.6, gy = y;
       ctx.beginPath();
@@ -721,6 +732,7 @@ export function createHud(game) {
       for (let k = 0; k < lines.length; k++) {
         const last = k === lines.length - 1;
         tx(lines[k], tx0, y, c, 'left', px);
+        if (done) { const w0 = measure(lines[k], px); plain(); ctx.fillStyle = H.dim; ctx.fillRect(tx0, y - Math.max(1, u * 0.8), w0, Math.max(1.5, 1.6 * u)); } // struck through
         if (last && o.count && !done) tx(String(o.count), tx0 + measure(lines[k], px) + px * 0.6, y, H.hi, 'left', px);
         y += lh;
       }
@@ -763,28 +775,29 @@ export function createHud(game) {
   // ---- radio: newest line typed out, the one before it dimmed
   function drawComms(x, yb, centred) {
     if (!commsN) return;
-    const sm = Math.round(fs * (H.osd ? 0.74 : 0.85)), lh = sm * 1.3, al = centred ? 'center' : 'left';
+    const sm = Math.max(13, Math.round(fs * (H.osd ? 0.9 : 0.95))), lh = sm * 1.35, al = centred ? 'center' : 'left';
     let y = yb, shown = 0;
     for (let k = 0; k < commsN && shown < 2; k++) {
       const c = comms[(commsHead - 1 - k + COMMS * 2) % COMMS];
       const age = clock - c.t, life = 7 + c.len * 0.06;
       if (age > life + (k === 0 ? 0 : 3)) break;
-      const fade = k === 0 ? 1 - smooth(life - 0.6, life, age) : 0.55 * (1 - smooth(life + 2.4, life + 3, age));
+      const fade = k === 0 ? 1 - smooth(life - 0.6, life, age) : 0.8 * (1 - smooth(life + 2.4, life + 3, age));
       if (fade <= 0.02) continue;
-      if (c.osd !== H.osd) { const L = wrapText(c.body, COM_CH, 2); c.l1 = L[0] || ''; c.l2 = L[1] || ''; c.osd = H.osd; }
-      const typed = k === 0 ? Math.floor(age * 60) : 999;
+      if (c.osd !== H.osd || !c.L) { c.L = wrapText(c.body, COM_CH, 3).slice(); c.osd = H.osd; }
+      const L = c.L, n = L.length;
+      let typed = k === 0 ? Math.floor(age * 60) : 1e9;
       const hot = c.kind === 'bad' || c.kind === 'warn';
-      const l1 = typed >= c.l1.length ? c.l1 : c.l1.slice(0, typed);
-      const l2 = c.l2 ? (typed >= c.l1.length + c.l2.length ? c.l2 : typed > c.l1.length ? c.l2.slice(0, typed - c.l1.length) : '') : '';
-      ga(fade);
-      if (!H.osd) {
-        const w = Math.min(W * 0.6, COM_CH * sm * 0.55 + 24 * u), hh = (c.l2 ? 2 : 1) * lh + 8 * u;
-        plain(); ctx.fillStyle = H.panel; ctx.fillRect(centred ? x - w / 2 : x - 8 * u, y - hh + lh * 0.5 + 4 * u, w, hh);
+      // dark strip behind the block so it reads over bright sky
+      let wMax = 0; for (let q = 0; q < n; q++) wMax = Math.max(wMax, measure(L[q], sm));
+      const bw = wMax + 20 * u, bh = n * lh + 6 * u, top = y - (n - 1) * lh - lh * 0.5 - 3 * u;
+      ga(fade); plain(); ctx.fillStyle = H.osd ? 'rgba(0,0,0,.5)' : H.panel; ctx.fillRect(centred ? x - bw / 2 : x - 10 * u, top, bw, bh);
+      const col = k > 0 ? H.dim : hot ? H.hot : c.kind === 'good' ? H.good : H.col; // the newest line bright, the older one dim
+      for (let q = 0; q < n; q++) {
+        const line0 = L[q], part = typed >= line0.length ? line0 : typed > 0 ? line0.slice(0, typed) : '';
+        typed -= line0.length;
+        if (part) tx(part, x, top + 3 * u + lh * 0.5 + q * lh, col, al, sm);
       }
-      const col = hot ? H.hot : c.kind === 'good' ? H.good : H.col;
-      if (c.l2) { tx(l1, x, y - lh, col, al, sm); tx(l2, x, y, col, al, sm); y -= lh * 2; }
-      else { tx(l1, x, y, col, al, sm); y -= lh; }
-      y -= lh * 0.4;
+      y = top - lh * 0.6;
       shown++;
     }
     ga(1);
@@ -836,15 +849,18 @@ export function createHud(game) {
   }
   function drawMarkers() {
     const list = game.mission && game.mission.markers;
+    primBrg = NaN;
     if (!list || !list.length || !M) return;
     const pp = game.player && game.player.pos;
     const n = Math.min(list.length, MAX_MARKERS), sm = Math.round(fs * (H.osd ? 0.68 : 0.8));
+    const primI = primaryMarker(list, n);
     const mg = 34 * u, rx = W * 0.36, ry = Hh * 0.38;
     let firstGate = true;
     for (let i = 0; i < n; i++) {
       const m = list[i]; if (!m || !m.pos) continue;
       const kind = m.kind || 'waypoint', c = markerColor(kind);
       const fol = kind === 'threat' && m.follow && m.follow.alive !== false ? m.follow : null;
+      if (i === primI) { if (kind === 'gate') firstGate = false; drawPrimary(m, i, kind, pp); continue; }
       if (!showGame && kind !== 'gate' && kind !== 'land') continue;
       view(m.pos.x, m.pos.y, m.pos.z);
       const d = pp ? Math.hypot(m.pos.x - pp.x, m.pos.y - pp.y, m.pos.z - pp.z) : Math.sqrt(vx * vx + vy * vy + vz * vz);
@@ -887,6 +903,91 @@ export function createHud(game) {
       pushEdge(1, i, Math.atan2(ay, ax), kind === 'threat' ? 1 + d / 5000 : 0, kind, ax, ay, dr);
     }
     plain();
+  }
+  /** The one waypoint to fly to now: an explicit primary, else the next ring, a landing pad, an objective. */
+  const PRIM_ORDER = ['gate', 'land', 'objective', 'waypoint', 'friendly'];
+  function primaryMarker(list, n) {
+    for (let i = 0; i < n; i++) if (list[i] && list[i].primary && list[i].pos) return i;
+    for (let r = 0; r < PRIM_ORDER.length; r++) for (let i = 0; i < n; i++) { const m = list[i]; if (m && m.pos && (m.kind || 'waypoint') === PRIM_ORDER[r]) return i; }
+    return -1;
+  }
+  let primBrg = NaN, primKey = '', primName = '';
+  const primDist = n => (n >= 1000 ? (n / 1000).toFixed(1) + 'KM' : n + 'M');
+  function primLabel(m, kind) {
+    const key = kind + '|' + (m.label || '');
+    if (key !== primKey) { primKey = key; primName = m.label ? upper(m.label) : kind === 'gate' ? 'NEXT RING' : kind === 'land' ? 'LAND HERE' : 'OBJECTIVE'; }
+    return primName;
+  }
+  /** Emphasised cue for the primary waypoint: big glyph and distance on screen, a big outlined edge arrow
+   *  with name, distance and TURN LEFT / RIGHT / BEHIND YOU when it is more than 60 degrees off the nose. */
+  function drawPrimary(m, i, kind, pp) {
+    const place = (x, y, w, px, ln, al) => { const r = placeL(x, y, w, px, ln, al, false); return r === r ? r : placeL(x, y, w, px, ln, al, true); };
+    const c = H.osd ? H.col : markerColor(kind) === H.hot ? H.hot : H.hi;
+    const d = pp ? Math.hypot(m.pos.x - pp.x, m.pos.y - pp.y, m.pos.z - pp.z) : 0;
+    const dr = d >= 1000 ? Math.round(d / 100) * 100 : Math.round(d);
+    if (pp) { primBrg = Math.atan2(m.pos.x - pp.x, -(m.pos.z - pp.z)) * RAD2DEG; if (primBrg < 0) primBrg += 360; }
+    const name = primLabel(m, kind), dS = cf(590, dr, primDist), big = Math.max(14, Math.round(fs * 1.0));
+    view(m.pos.x, m.pos.y, m.pos.z);
+    const off = Math.atan2(Math.hypot(vx, vy), -vz);
+    const mg = 40 * u;
+    if (vz < -0.5) {
+      toScreen();
+      if (sx > mg && sx < W - mg && sy > mg && sy < Hh - mg) {
+        if (kind === 'gate') {
+          const r = clamp((m.radius || 8) * P5 / -vz * Hh * 0.5, 10 * u, Hh * 0.46);
+          ga(r > Hh * 0.2 ? 0.75 : 1);
+          ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.2832); ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = Math.max(4.5, 4.6 * u); ctx.stroke();
+          ctx.strokeStyle = c; ctx.lineWidth = Math.max(2.4, 2.6 * u); ctx.stroke();
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) { const a = k * 1.5708 + 0.785; ctx.moveTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r); ctx.lineTo(sx + Math.cos(a) * (r - 9 * u), sy + Math.sin(a) * (r - 9 * u)); }
+          ctx.lineWidth = Math.max(2.2, 2.4 * u); ctx.stroke();
+          ga(1); plain();
+          if (r < Hh * 0.3) { const ly = place(sx, sy + r + big * 0.9, measure(dS, big), big, 1, 'center', false);  tx(dS, sx, ly, c, 'center', big); }
+        } else {
+          const s = 13 * u;
+          ctx.beginPath(); ctx.moveTo(sx, sy - s); ctx.lineTo(sx + s, sy); ctx.lineTo(sx, sy + s); ctx.lineTo(sx - s, sy); ctx.closePath();
+          ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = Math.max(4.5, 4.6 * u); ctx.stroke(); ctx.strokeStyle = c; ctx.lineWidth = Math.max(2.4, 2.6 * u); ctx.stroke();
+          ctx.beginPath(); ctx.arc(sx, sy, s * 0.25, 0, 6.2832); plain(); ctx.fillStyle = c; ctx.fill();
+          const ly = place(sx, sy - s - big * 0.8, measure(name, big), big, 1, 'center', false);  tx(name, sx, ly, c, 'center', big);
+          const ly2 = place(sx, sy + s + big * 0.9, measure(dS, big), big, 1, 'center', false);  tx(dS, sx, ly2, c, 'center', big);
+        }
+        return;
+      }
+    }
+    // off screen: a big outlined arrow on the edge that points the way to turn
+    let ax = vx, ay = -vy;
+    if (vz > -0.5 && Math.abs(ax) < 1e-3 && Math.abs(ay) < 1e-3) ay = 1;
+    let l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
+    if (off > 1.047) { // well off the nose: the arrow goes on the side you turn toward
+      ax = vx < 0 ? -1 : 1; ay = clamp(ay, -0.35, 0.35); l = Math.hypot(ax, ay); ax /= l; ay /= l;
+    }
+    const rx = W * 0.42 - 30 * u, ry = Hh * 0.40 - 30 * u;
+    let px = cx + ax * rx, py = cy + ay * ry;
+    const ang = Math.atan2(ay * ry, ax * rx), s = 17 * u;
+    // slide along the edge out of reserved blocks (objective list, radio, scope, timer)
+    const lw0 = measure(name + '  ' + dS, big), lh0 = big * (off > 1.047 ? 2.6 : 1.4);
+    const busy = (x, y) => lblHit(x - s * 1.6, y - s * 1.6, s * 3.2, s * 3.2, false) || lblHit(clamp(x - ax * 70 * u, 90 * u, W - 90 * u) - lw0 / 2, clamp(y - ay * 44 * u, 60 * u, Hh - 60 * u) - big * 0.7, lw0, lh0, false);
+    const side = Math.abs(ax) > Math.abs(ay), px0 = px, py0 = py;
+    for (let k = 0; k < 20 && busy(px, py); k++) {
+      const o = (k % 2 ? -1 : 1) * 26 * u * Math.ceil((k + 1) / 2);
+      if (side) py = clamp(py0 + o, 70 * u, Hh - 70 * u); else px = clamp(px0 + o, 120 * u, W - 120 * u);
+    }
+    ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+    ctx.beginPath(); ctx.moveTo(s * 1.5, 0); ctx.lineTo(-s * 0.7, -s * 1.05); ctx.lineTo(-s * 0.25, 0); ctx.lineTo(-s * 0.7, s * 1.05); ctx.closePath();
+    ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.lineWidth = Math.max(4, 4 * u); ctx.stroke();
+    ctx.fillStyle = c; ctx.fill();
+    ctx.restore(); plain();
+    // name and distance beside it (inward), then the turn word
+    const tx0 = clamp(px - ax * 70 * u, 90 * u, W - 90 * u), ty0 = clamp(py - ay * 44 * u, 60 * u, Hh - 60 * u);
+    lblAdd(px - s * 1.6, py - s * 1.6, s * 3.2, s * 3.2);
+    const lab = name + '  ' + dS;
+    const ly = place(tx0, ty0, measure(lab, big), big, off > 1.047 ? 2.2 : 1, 'center', true);
+    tx(name, tx0 - measure(dS, big) / 2 - big * 0.4, ly, c, 'center', big);
+    tx(dS, tx0 + measure(name, big) / 2 + big * 0.4, ly, c, 'center', big);
+    if (off > 1.047) {
+      const word = off > 2.36 ? 'BEHIND YOU' : vx < 0 ? 'TURN LEFT' : 'TURN RIGHT';
+      tx(word, tx0, ly + big * 1.35, c, 'center', Math.round(big * 1.12));
+    }
   }
   function drawMarkerEdge(m, i, ax, ay, dr, count) {
     const kind = m.kind || 'waypoint', c = markerColor(kind), sm = Math.round(fs * (H.osd ? 0.68 : 0.8));
@@ -954,6 +1055,14 @@ export function createHud(game) {
   }
   const kn = a => { const c = keysOf(a)[0]; return c ? keyLabel(c).toUpperCase() : 'UNBOUND'; };
   const pitStr = n => n + 'S LEFT';
+  /** What-to-press prompts (arm, lift off, flip, land): one style, one place below the crosshair. */
+  const promptY = () => cy + 80 * u;
+  function promptLine(str, y, c) {
+    const px = Math.max(14, Math.round(fs * 1.08)), w = measure(str, px) + 26 * u, h = px * 1.55;
+    plain(); ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(cx - w / 2, y - h / 2, w, h);
+    ctx.beginPath(); ctx.rect(cx - w / 2, y - h / 2, w, h); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1; ctx.stroke();
+    tx(str, cx, y, c || H.col, 'center', px);
+  }
   function liftHint(fl, pad) {
     const rate = rateLayout(fl);
     if (pad) return rate ? (game.settings && game.settings.throttleMode === 'stick' ? 'LEFT STICK UP TO LIFT OFF' : 'SQUEEZE  RT  TO LIFT OFF') : 'HOLD  A  TO LIFT OFF';
@@ -976,8 +1085,8 @@ export function createHud(game) {
     if (!H.osd) { plain(); ctx.fillStyle = H.panel; ctx.fillRect(cx - 250 * u, yS - 30 * u, 500 * u, 162 * u); ctx.beginPath(); ctx.rect(cx - 250 * u, yS - 30 * u, 500 * u, 162 * u); stk(H.col, lwu()); }
     if (pstate === 'flipped') {
       if (blinkOn(1.5)) tx('TURTLE', cx, yS, H.hot, 'center', big);
-      tx(pad ? 'HOLD  BACK  TO FLIP OVER' : ks('fl', () => 'HOLD  ' + kn('arm') + '  TO FLIP OVER'), cx, yS + 30 * u, H.hi, 'center', md);
-      tx(pad ? 'OR HOLD  Y  TO SELF-DESTRUCT' : ks('sd', () => 'OR HOLD  ' + kn('selfDestruct') + '  TO SELF-DESTRUCT'), cx, yS + 52 * u, H.dim, 'center', sm);
+      promptLine(pad ? 'HOLD  BACK  TO FLIP OVER' : ks('fl', () => 'HOLD  ' + kn('arm') + '  TO FLIP OVER'), promptY());
+      tx(pad ? 'OR HOLD  Y  TO SELF-DESTRUCT' : ks('sd', () => 'OR HOLD  ' + kn('selfDestruct') + '  TO SELF-DESTRUCT'), cx, promptY() + 30 * u, H.hi, 'center', Math.max(13, sm));
       return;
     }
     if (pstate === 'ready') {
@@ -985,22 +1094,20 @@ export function createHud(game) {
       if (pn) tx(pn, cx, cy - 58 * u, H.col, 'center', md);
       if (!armed) {
         tx('DISARMED', cx, yS, H.col, 'center', big);
-        ga(0.6 + 0.4 * Math.abs(Math.sin(clock * 3))); tx(armHint(fl, pad), cx, yS + 30 * u, H.hi, 'center', md); ga(1);
+        promptLine(armHint(fl, pad), promptY());
       } else if (clock - armedT < 1.5 && armedT > -99) {
         if (blinkOn(3)) tx('ARMED', cx, yS, H.osd ? H.col : H.good, 'center', big);
       } else {
-        tx(liftHint(fl, pad), cx, yS, H.col, 'center', Math.round(big * 0.66));
-        tx(liftSub(fl, pad), cx, yS + 28 * u, H.hi, 'center', sm);
-        const thr = clamp01(fl.thrust != null ? fl.thrust : fl.throttle || 0);
-        tx('THR', cx - 104 * u, yS + 54 * u, H.col, 'right', sm);
-        segBar(cx - 96 * u, yS + 50 * u, 192 * u, 8 * u, thr, 16, H.col, null);
-        tx(Math.round(thr * 100) + '%', cx + 104 * u, yS + 54 * u, H.col, 'left', sm);
+        tx('ARMED', cx, yS, H.osd ? H.col : H.good, 'center', Math.round(big * 0.8));
+        promptLine(liftHint(fl, pad), promptY());
+        tx(liftSub(fl, pad), cx, promptY() + 30 * u, H.hi, 'center', Math.max(13, sm));
+        // throttle % stays on the flight row at the bottom
       }
       // pre-flight checklist (well below the centre)
       const bat = pl.battery == null ? 1 : clamp01(pl.battery), q = pl.signal == null ? 1 : clamp01(pl.signal);
       const mode = (fl.mode || (game.settings && game.settings.flightMode) || 'angle') === 'acro' ? 'ACRO' : 'ANGL';
       const ok = (v, lim) => (v >= lim ? 'OK' : 'LOW');
-      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode, cx, cy + 162 * u, H.dim, 'center', sm);
+      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode, cx, cy + 184 * u, H.dim, 'center', sm);
     } else {
       const charging = clock - rechargeT < 0.7;
       const bat = pl.battery == null ? 1 : clamp01(pl.battery), hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;
@@ -1816,7 +1923,7 @@ export function createHud(game) {
     const yObj = osdLinkBlock(pl, sys, mx, my, hasPl);
     layer(0.75);
     layer(1); // pending objectives: OSD white with the full dark edge (done ones are dimmed in drawObjectives)
-    objBottom = pstate !== 'selecting' && showObj ? drawObjectives(mx, yObj, Math.round(fs * 0.76), Math.max(17 * u, Math.max(12, fs * 0.76) * 1.3)) : yObj;
+    objBottom = pstate !== 'selecting' && showObj ? drawObjectives(mx, yObj, Math.round(fs * 0.9), Math.max(19 * u, Math.max(13, fs * 0.9) * 1.32)) : yObj;
     layer(1);
     osdTopCentre(pl, sys, my, flying, live);
     if (hasPl) { osdBattery(pl, sys, W - mx, my); osdFlightRow(pl, pstate); }
@@ -1871,7 +1978,7 @@ export function createHud(game) {
   }
   /** One-off captions: armour lesson (heavy:hint), hunter raid call-out, pad launch help. */
   function centreCaptions() {
-    const px = Math.max(12, Math.round(fs * 0.85)), wch = Math.max(20, Math.floor((W - 60 * u) / (px * 0.6)));
+    const px = Math.max(14, Math.round(fs * 1.0)), wch = Math.max(20, Math.floor((W - 60 * u) / (px * 0.6)));
     let y = cy - 196 * u;
     if (heavyT > 0) {
       const ls = wrapText(heavyStr, wch, 2);
@@ -1886,7 +1993,7 @@ export function createHud(game) {
       for (let i = 0; i < pads.length; i++) {
         const pp = pads[i] && (pads[i].pos || pads[i]); if (!pp) continue;
         const dh = Math.hypot(plh.pos.x - pp.x, plh.pos.z - pp.z), up = plh.pos.y - (pp.y || 0);
-        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { tx(deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : ks('dl', () => 'HOLD  ' + kn('down') + '  TO DESCEND AND LAND'), cx, cy + 190 * u, H.osd ? H.col : H.hi, 'center', Math.round(fs * 1.05)); break; }
+        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { promptLine(deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : ks('dl', () => 'HOLD  ' + kn('down') + '  TO DESCEND AND LAND'), promptY()); break; }
       }
     }
   }
@@ -1916,7 +2023,7 @@ export function createHud(game) {
     if (game.state !== 'playing' || game.bot || !inp || inp.hasPointerLock !== false || deviceIsPad()) return;
     ga(0.6 + 0.4 * Math.abs(Math.sin(clock * 2.5)));
     const ps = game.player && game.player.state, gnd = ps === 'ready' || ps === 'landed' || ps === 'flipped';
-    tx('CLICK TO CAPTURE MOUSE', cx, gnd ? cy + 192 * u : cy + 30 * u, H.col, 'center', Math.max(12, Math.round(fs * 0.85)));
+    tx('CLICK TO CAPTURE MOUSE', cx, gnd ? cy + 208 * u : cy + 30 * u, H.col, 'center', Math.max(12, Math.round(fs * 0.85)));
     ga(1);
   }
   function osdCross() {
@@ -2198,6 +2305,15 @@ export function createHud(game) {
       if (Math.abs(x - cx) < 30 * u) continue; // the readout box covers the middle
       ot(OSD_CARD[((Math.round(d / 45) % 8) + 8) % 8], x, y, H.col, 'center', sm);
     }
+    // primary waypoint on the tape: a solid notch, or an arrow at the end of the tape when it is off it
+    if (primBrg === primBrg) {
+      let rel = primBrg - hdg; rel = ((rel + 540) % 360) - 180;
+      const on = Math.abs(rel) <= span, x = on ? cx + rel * ppd : cx + Math.sign(rel) * (half + 10 * u), t = 7 * u;
+      ctx.beginPath();
+      if (on) { ctx.moveTo(x - t, y + 17 * u + t); ctx.lineTo(x + t, y + 17 * u + t); ctx.lineTo(x, y + 16 * u); ctx.closePath(); }
+      else { const sg = Math.sign(rel); ctx.moveTo(x + sg * t, y + 8 * u); ctx.lineTo(x - sg * t * 0.6, y + 8 * u - t); ctx.lineTo(x - sg * t * 0.6, y + 8 * u + t); ctx.closePath(); }
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.stroke(); plain(); ctx.fillStyle = H.col; ctx.fill();
+    }
     // heading readout box with a pointer into the tape
     const h = Math.round(hdg) % 360, hs = cf(15, h, hdgStr);
     const bw = 22 * u, bh = 9 * u;
@@ -2473,7 +2589,7 @@ export function createHud(game) {
     }
     if (!nWarns) return;
     const w = warns[0], px = Math.round(fs * 1.05), sm = Math.round(fs * 0.75);
-    const st = pl && pl.state, y = cy + (st === 'ready' || st === 'landed' || st === 'flipped' ? 128 : 112) * u;
+    const st = pl && pl.state, y = cy + (st === 'ready' || st === 'landed' || st === 'flipped' ? 142 : 112) * u;
     ga(w.blink && !blinkOn(2.5) ? 0.3 : 1);
     ot(w.text, cx, y, w.color, 'center', px);
     if (w.sub) ot(w.sub, cx, y + 18 * u, w.color, 'center', sm);

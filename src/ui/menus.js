@@ -15,6 +15,8 @@ const FALLBACK = {
   panel: 'rgba(20,30,40,.35)',
 };
 const BEST_KEY = 'fpv-interceptor-best';
+/** The game's display name, in one place so it can be swapped. The last word is drawn in the accent colour. */
+export const GAME_TITLE = 'FPV Interceptor';
 const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy' };
 const SKILL_NAMES = {
   lowpass: 'Low pass', threadgap: 'Threaded a gap', underbridge: 'Under the bridge', gorgerun: 'Gorge run', diveram: 'Dive ram',
@@ -71,6 +73,7 @@ const ACTION_NAMES = {
 };
 /** No orphan wraps: a single trailing letter or number ("PAD A", "STAGE 2") stays with the word before it. */
 const nb = t => String(t == null ? '' : t).replace(/ ([A-Za-z0-9])(?=$|[\s.,;:!?)])/g, '\u00a0$1');
+const condName = m => { const d = missionById(m.id) || {}, c = m.conditions || d.conditions, k = CONDITIONS[c]; return k ? k[0] + ': ' + k[1] : typeof c === 'string' ? c : ''; };
 const kl = a => keyLabel(keysOf(a)[0] || '');
 const kbdOf = (a, first) => {
   const labels = [...new Set(keysOf(a).map(keyLabel))];
@@ -220,10 +223,11 @@ export function createMenus(game) {
       const list = campaignList();
       const done = list.filter(m => m.done).length, medals = list.filter(m => m.medal).length;
       const next = list.find(m => m.unlocked && !m.done) || list[0];
-      return `${header('INTERCEPTOR GROUND STATION', 'LINK STANDBY')}
+      const tw = GAME_TITLE.trim().split(/\s+/), tLast = tw.pop();
+      return `${header('GROUND STATION', 'LINK STANDBY')}
       <div class="fm-panel fm-title">
         <p class="fm-kicker">Valley defence // interceptor drone</p>
-        <h1 class="fm-h1">FPV <em>Interceptor</em></h1>
+        <h1 class="fm-h1">${tw.length ? esc(tw.join(' ')) + ' ' : ''}<em>${esc(tLast)}</em></h1>
         <p class="fm-premise">Hostile drones are raiding a quiet mountain valley. You fly a first-person interceptor: take off from a launch pad, hunt them down and <b>ram</b> them out of the sky before they reach what you defend. Land back on a pad to recharge.</p>
         <nav class="fm-menu">
           ${btn(`Campaign <small>${done}/${list.length} complete${next ? ' - next: ' + esc(next.name) : ''}</small>`, 'campaign', 'data-primary')}
@@ -248,6 +252,7 @@ export function createMenus(game) {
           <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
           <span class="fm-cname">${esc(m.name)}</span>
           <span class="fm-tag">${esc(lock ? 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.' : m.tagline || '')}</span>
+          ${lock ? '' : `<span class="fm-ccond">${esc(condName(m))}</span>`}
           <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>${m.attempts ? `<span class="fm-cbest">TRIES ${m.attempts}</span>` : ''}`}</span>
           ${netUnlock || m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
           ${m.assistOffered ? '<span class="fm-tag fm-note fm-assistnote">Reduced threat available</span>' : ''}
