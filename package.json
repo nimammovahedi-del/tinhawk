@@ -1,0 +1,20 @@
+{
+  "name": "fpv-interceptor",
+  "version": "0.1.0",
+  "description": "Original browser 3D game: ram incoming drones to defend a fictional valley.",
+  "scripts": {
+    "start": "node tools/serve.cjs 8080",
+    "test": "node --test tests/unit/",
+    "shot": "node tools/shot.cjs",
+    "bot": "node tests/bot.cjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "puppeteer-core": "^26.1.0",
+    "three": "^0.187.0"
+  },
+  "private": true
+}
