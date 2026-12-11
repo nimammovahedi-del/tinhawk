@@ -1,29 +1,72 @@
-// Player drone lifecycle: pad selection, launch, flying, loss and redeploy. Wraps the flight model.
+// Player drone lifecycle: pad selection, ground start (arm, spin-up, liftoff), flying, landing and pit
+// stops, tip-overs (turtle), loss and redeploy. Wraps the flight model. See docs/CAMPAIGN.md "Piloting".
+//
+// States: 'idle' | 'selecting' | 'ready' (on the pad, motors off or arming) | 'launching' (first second after
+// a pad liftoff, invulnerable) | 'flying' | 'landed' (on the ground, idle / disarmed) | 'flipped' (tipped
+// over: hold ARM to turtle back over) | 'dead'. `alive` is true in ready, launching, flying, landed, flipped.
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
-import { smoothstep, lerp } from '../core/math.js';
+import { smoothstep, lerp, clamp01, DEG } from '../core/math.js';
 
 const T = registerTuning('player', {
   maxHull: 100,
-  crashSpeed: 15,        // m/s into the ground that destroys the drone
-  scrapeSpeed: 5,        // below this a ground touch is free
+  crashSpeed: 13,        // m/s into the ground that destroys the drone outright
+  scrapeSpeed: 5,        // below this a fast skim along the ground costs only a little
   scrapeDamage: 2.2,     // hull per m/s above scrapeSpeed
+  skimDamage: 0.5,       // hull per m/s of horizontal speed above tipSpeed when the frame scrapes along
   deadTime: 1.4,         // seconds of static before the pad menu
   selectTime: 7,         // seconds before a pad is chosen automatically
   firstSelectTime: 12,
-  launchTime: 0.9,       // seconds of invulnerable launch
-  launchSpeed: 30,
-  launchPitchDeg: 32,
+  launchTime: 1.0,       // seconds of invulnerable launch after a pad liftoff
   minAuthority: 0.25,    // steering authority at zero signal
-  windEffect: 0.2,       // how much of the weather wind pushes the drone
+  windScale: 0.7,        // share of world.windAt that moves the drone
+  // pads
+  padTop: 0.8,           // pad slab top above the pad origin
+  padRadius: 8,
+  railTop: 1.79,         // launch rail top above the pad origin (the drone starts on it)
+  railRadius: 1.1,
+  railKick: 14,          // m/s the rail adds to a forward liftoff in angle mode
+  railPitchDeg: 18,
+  // arming
+  armMaxTiltDeg: 25,
+  armMaxThrottle: 0.12,
+  // touchdown
+  butterSink: 1.5, butterSpeed: 2, butterTiltDeg: 15,
+  bounceSink: 3.5, bounceHullMin: 5, bounceHullMax: 15,
+  hardSink: 6, hardHullMax: 40,
+  tipSpeed: 4, tipTiltDeg: 30,
+  autoDisarm: 1,         // s after a settled landing
+  turtleHold: 1.2,       // s holding ARM to flip back over
+  flippedTime: 9,        // s on its back before it counts as a loss
+  // pit stop
+  repairTime: 7,         // s from 0 to full hull on a pad
+  butterPit: 1.4,        // pit stop speed multiplier after a butter landing
+  // obstacles
+  obstacleCrash: 14,     // m/s into a hard obstacle that destroys the drone
+  obstacleScrape: 4,
+  obstacleDamage: 2.5,   // hull per m/s above obstacleScrape
+  softHull: 5,           // canopy hit
+  softSlow: 0.72,        // speed kept through a canopy
 }, {
   maxHull: { min: 20, max: 300, step: 5 }, crashSpeed: { min: 4, max: 40, step: 0.5 }, scrapeSpeed: { min: 0, max: 20, step: 0.5 }, scrapeDamage: { min: 0, max: 10, step: 0.1 },
-  deadTime: { min: 0.2, max: 4, step: 0.1 }, selectTime: { min: 1, max: 20, step: 0.5 }, firstSelectTime: { min: 1, max: 30, step: 0.5 }, launchTime: { min: 0.2, max: 3, step: 0.05 },
-  launchSpeed: { min: 5, max: 60, step: 1 }, launchPitchDeg: { min: 0, max: 80, step: 1 }, minAuthority: { min: 0, max: 1, step: 0.01 }, windEffect: { min: 0, max: 1, step: 0.01 },
+  skimDamage: { min: 0, max: 5, step: 0.05 }, deadTime: { min: 0.2, max: 4, step: 0.1 }, selectTime: { min: 1, max: 20, step: 0.5 }, firstSelectTime: { min: 1, max: 30, step: 0.5 },
+  launchTime: { min: 0.2, max: 3, step: 0.05 }, minAuthority: { min: 0, max: 1, step: 0.01 }, windScale: { min: 0, max: 2, step: 0.05 },
+  padTop: { min: 0, max: 3, step: 0.05 }, padRadius: { min: 1, max: 20, step: 0.5 }, railTop: { min: 0, max: 4, step: 0.01 }, railRadius: { min: 0.2, max: 5, step: 0.1 },
+  railKick: { min: 0, max: 40, step: 0.5 }, railPitchDeg: { min: 0, max: 60, step: 1 },
+  armMaxTiltDeg: { min: 5, max: 90, step: 1 }, armMaxThrottle: { min: 0, max: 0.5, step: 0.01 },
+  butterSink: { min: 0.1, max: 5, step: 0.1 }, butterSpeed: { min: 0.1, max: 8, step: 0.1 }, butterTiltDeg: { min: 1, max: 45, step: 1 },
+  bounceSink: { min: 0.5, max: 10, step: 0.1 }, bounceHullMin: { min: 0, max: 50, step: 1 }, bounceHullMax: { min: 0, max: 80, step: 1 },
+  hardSink: { min: 1, max: 15, step: 0.1 }, hardHullMax: { min: 0, max: 100, step: 1 }, tipSpeed: { min: 0.5, max: 20, step: 0.1 }, tipTiltDeg: { min: 5, max: 90, step: 1 },
+  autoDisarm: { min: 0.1, max: 10, step: 0.1 }, turtleHold: { min: 0.2, max: 5, step: 0.1 }, flippedTime: { min: 1, max: 30, step: 0.5 },
+  repairTime: { min: 1, max: 60, step: 0.5 }, butterPit: { min: 1, max: 3, step: 0.05 },
+  obstacleCrash: { min: 2, max: 40, step: 0.5 }, obstacleScrape: { min: 0, max: 20, step: 0.5 }, obstacleDamage: { min: 0, max: 10, step: 0.1 },
+  softHull: { min: 0, max: 50, step: 0.5 }, softSlow: { min: 0.1, max: 1, step: 0.01 },
 });
+export const PLAYER = T;
 
-const _assist = new THREE.Vector3(), _wind = new THREE.Vector3(), _v = new THREE.Vector3();
-const env = { assist: _assist, authority: 1, wind: _wind };
+const _assist = new THREE.Vector3(), _wind = new THREE.Vector3(), _v = new THREE.Vector3(), _p = new THREE.Vector3();
+const env = { assist: _assist, authority: 1, wind: _wind, power: 1, launch: false };
+const NO_CONTROLS = {};
 
 export function createPlayer(game, flight) {
   const player = {
@@ -31,11 +74,71 @@ export function createPlayer(game, flight) {
     state: 'idle', alive: false,
     hull: T.maxHull, maxHull: T.maxHull, battery: 1, signal: 1, boost: 1, boosting: false, speed: 0,
     selectTimer: 0, selectTimeout: T.selectTime, lastPad: 0, lastCause: '', deadT: 0, launchT: 0, deployed: 0,
+    airframes: Infinity, out: false,
+    onPad: null, padIndex: -1, pitMult: 1, pitting: false,
+    landedT: 0, flippedT: 0, turtleT: 0, lastLanding: null,
+    touch: null,             // { sink, speed, tilt } of the first contact of a touchdown
   };
   const emit = (n, p) => game.events.emit(n, p);
+  let softCd = 0, pitTick = 0, onRail = false;
 
+  // airframes: Infinity unless the mission director sets them (after game:start, before beginRun)
+  game.events.on('game:start', () => { player.airframes = Infinity; player.out = false; });
+
+  // ------------------------------------------------------------------ settings
+  let sMode, sRigid, sRates, sUptilt, sSig;
+  function syncSettings() {
+    const s = game.settings;
+    if (!s) return;
+    if (s.flightMode !== sMode) {
+      sMode = s.flightMode;
+      const m = sMode === 'acro' ? 'acro' : 'angle';
+      if (flight.mode !== m) { flight.setMode(m); emit('player:mode', { mode: m }); }
+    }
+    if (s.rigidCam !== sRigid) { sRigid = s.rigidCam; flight.setRigid?.(!!s.rigidCam); }
+    if (s.rates !== sRates) { sRates = s.rates; flight.ratesScale = typeof s.rates === 'number' ? s.rates : 1; }
+    if (s.uptilt !== sUptilt) { sUptilt = s.uptilt; flight.camTiltDeg = typeof s.uptilt === 'number' ? s.uptilt : null; }
+    const sig = `${s.flightMode}|${s.rigidCam}|${s.sensitivity}|${s.invertY}|${s.expo}|${s.throttleMode}`;
+    if (sig !== sSig) { sSig = sig; game.input?.setOptions?.(s); }
+  }
+  player.setMode = mode => {
+    const m = mode === 'acro' ? 'acro' : 'angle';
+    if (game.settings) {
+      emit('ui:setting', { key: 'flightMode', value: m });      // main persists it and emits settings:changed
+      game.settings.flightMode = m;
+    }
+    sMode = m;
+    flight.setMode(m);
+    game.input?.setOptions?.(game.settings || { flightMode: m });
+    emit('player:mode', { mode: m });
+  };
+
+  // ------------------------------------------------------------------ pads
+  function platformsFrom() {
+    const pads = game.world.allPads || game.world.pads || [];
+    const P = flight.platforms;
+    P.length = 0;
+    for (const p of pads) {
+      P.push({ x: p.pos.x, z: p.pos.z, r: T.padRadius, y: p.pos.y + T.padTop });
+      P.push({ x: p.pos.x, z: p.pos.z, r: T.railRadius, y: p.pos.y + T.railTop });
+    }
+  }
+  /** Active pad (world.pads) the drone is sitting on, or null. */
+  function padAt(pos) {
+    const pads = game.world.pads || [];
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i], dx = pos.x - p.pos.x, dz = pos.z - p.pos.z;
+      if (dx * dx + dz * dz <= T.padRadius * T.padRadius && pos.y < p.pos.y + T.railTop + 3) { player.padIndex = i; return p; }
+    }
+    player.padIndex = -1;
+    return null;
+  }
+  const inWater = pos => (game.world.waterDepth ? game.world.waterDepth(pos.x, pos.z) > 0.05 : false);
+
+  // ------------------------------------------------------------------ damage
   player.damage = (amount, cause) => {
-    if (player.state !== 'flying' || !(amount > 0)) return;
+    if (!(amount > 0)) return;
+    if (!(player.state === 'flying' || player.state === 'landed' || player.state === 'ready' || player.state === 'flipped')) return;
     player.hull = Math.max(0, player.hull - amount);
     emit('player:damaged', { amount, hull: player.hull, cause });
     if (player.hull <= 0) player.destroy(cause);
@@ -43,11 +146,16 @@ export function createPlayer(game, flight) {
 
   player.destroy = cause => {
     if (!player.alive) return;
-    if (player.state === 'launching' && cause !== 'self') return;
+    if (player.state === 'launching' && cause !== 'self' && cause !== 'water') return;
     player.alive = false; player.state = 'dead'; player.deadT = T.deadTime; player.lastCause = cause;
-    player.boosting = false; player.speed = 0;
+    player.boosting = false; player.speed = 0; player.onPad = null; player.pitting = false;
     emit('player:destroyed', { cause, pos: player.pos.clone() });
     flight.vel.set(0, 0, 0);
+    flight.disarm?.();
+    if (Number.isFinite(player.airframes)) {
+      player.airframes = Math.max(0, player.airframes - 1);
+      if (player.airframes <= 0) { player.out = true; emit('player:out', {}); }
+    }
   };
 
   player.select = (first = false) => {
@@ -57,17 +165,20 @@ export function createPlayer(game, flight) {
     emit('player:select', {});
   };
 
+  /** Put a fresh drone on the ground at world.pads[index], on its launch rail, disarmed. */
   player.deploy = index => {
     const pads = game.world.pads;
     const i = Math.max(0, Math.min(pads.length - 1, index | 0)), pad = pads[i];
-    const pitch = T.launchPitchDeg * Math.PI / 180;
-    _v.set(-Math.sin(pad.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(pad.yaw) * Math.cos(pitch)).multiplyScalar(T.launchSpeed);
-    flight.reset({ pos: new THREE.Vector3(pad.pos.x, pad.pos.y + 2.4, pad.pos.z), yaw: pad.yaw, pitch: pitch * 0.5, vel: _v });
-    if (flight.boostCharge != null) flight.boostCharge = 1;
+    platformsFrom();
+    _p.set(pad.pos.x, pad.pos.y + T.railTop + 0.25, pad.pos.z);
+    flight.reset({ pos: _p, yaw: pad.yaw, pitch: -0.05, grounded: true });
+    _p.y = flight.floorAt(_p.x, _p.z) + 0.25; flight.pos.y = _p.y;   // the flight model's own gear height applies
     player.prevPos.copy(flight.pos);
     player.maxHull = T.maxHull; player.hull = T.maxHull;
-    player.state = 'launching'; player.alive = true; player.launchT = T.launchTime; player.lastPad = i; player.deployed++;
-    emit('player:launch', { pad, index: i });
+    player.state = 'ready'; player.alive = true; player.lastPad = i; player.deployed++;
+    player.onPad = pad; player.padIndex = i; player.pitMult = 1; player.touch = null; player.landedT = 0;
+    player.flippedT = 0; player.turtleT = 0; onRail = true;
+    emit('player:ready', { pad, index: i });
   };
 
   /** Pad closest to the most urgent threat (enemy nearest its target); falls back to the last pad. */
@@ -78,51 +189,227 @@ export function createPlayer(game, flight) {
       const d = e.pos.distanceTo(e.target.pos);
       if (d < bestD) { bestD = d; best = e; }
     }
-    if (!best) return player.lastPad;
+    if (!best) return Math.min(player.lastPad, game.world.pads.length - 1);
     let pi = 0, pd = Infinity;
     game.world.pads.forEach((p, i) => { const d = p.pos.distanceTo(best.target.pos); if (d < pd) { pd = d; pi = i; } });
     return pi;
   }
 
-  player.beginRun = () => {
+  player.beginRun = ({ select = false } = {}) => {
     player.hull = T.maxHull; player.battery = 1; player.signal = 1; player.deployed = 0; player.lastCause = ''; player.lastPad = 0;
-    player.select(true);
+    player.out = false;
+    if (select && game.world.pads.length > 1) player.select(true);
+    else player.deploy(0);
   };
-  player.idle = () => { player.state = 'idle'; player.alive = false; };
+  player.idle = () => { player.state = 'idle'; player.alive = false; player.onPad = null; flight.disarm?.(); };
 
+  // ------------------------------------------------------------------ helpers
+  function throttleUp(c) {
+    if (flight.mode === 'angle' && !flight.rigid) return (c.forward || 0) > 0.2 || !!c.boost;
+    const t = typeof c.throttle === 'number' && c.throttle >= 0 ? c.throttle : flight.collective;
+    return t > T.armMaxThrottle;
+  }
+  function tryArm(c) {
+    if (flight.armed) return;
+    if (throttleUp(c)) { emit('player:armfail', { reason: 'throttle' }); return; }
+    if (flight.tilt > T.armMaxTiltDeg * DEG) { emit('player:armfail', { reason: 'angle' }); return; }
+    flight.arm();
+    player.landedT = 0;
+    emit('player:armed', {});
+  }
+  function liftoff(c) {
+    const fromPad = player.onPad;
+    const idx = player.padIndex;
+    if (player.state === 'ready' && onRail && flight.mode === 'angle' && !flight.rigid && ((c.forward || 0) > 0.3 || c.boost)) {
+      // the launch rail throws the drone along the pad heading
+      const pad = player.onPad, pitch = T.railPitchDeg * DEG;
+      if (pad) {
+        _v.set(-Math.sin(pad.yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(pad.yaw) * Math.cos(pitch)).multiplyScalar(T.railKick);
+        flight.applyImpulse(_v);
+      }
+    }
+    onRail = false;
+    player.touch = null; player.pitting = false;
+    if (fromPad) { player.state = 'launching'; player.launchT = T.launchTime; } else player.state = 'flying';
+    player.onPad = null;
+    emit('player:takeoff', { pad: fromPad });
+    emit('player:launch', { pad: fromPad, index: idx });
+  }
+  function landed() {
+    const t = player.touch || { sink: 0, speed: 0, tilt: 0 };
+    const pad = padAt(flight.pos);
+    const butter = t.sink < T.butterSink && t.speed < T.butterSpeed && t.tilt < T.butterTiltDeg * DEG;
+    const quality = clamp01(1 - t.sink / T.bounceSink) * clamp01(1 - t.speed / (T.tipSpeed * 1.5)) * clamp01(1 - t.tilt / (T.tipTiltDeg * DEG));
+    player.state = 'landed'; player.onPad = pad; player.landedT = 0;
+    player.pitMult = butter ? T.butterPit : 1;
+    player.lastLanding = { sink: t.sink, speed: t.speed, quality, butter, pad };
+    emit('player:landed', { pad, speed: t.sink, quality, butter, pos: flight.pos });
+    if (inWater(flight.pos)) player.destroy('water');
+  }
+  function flip(cause) {
+    player.state = 'flipped'; player.flippedT = 0; player.turtleT = 0;
+    flight.disarm(); flight.vel.set(0, 0, 0);
+    emit('player:flipped', { cause });
+    emit('fx:shake', { amount: 0.5 });
+  }
+
+  // ------------------------------------------------------------------ touchdowns, scrapes, obstacles
+  function contact(dt) {
+    const gh = flight.groundHit;
+    if (!gh) { if (flight.aglHint > 1.5) player.touch = null; return; }
+    if (inWater(flight.pos)) { player.destroy('water'); return; }
+    if (player.state === 'launching') return;
+    const sink = gh.speed, hs = Math.hypot(flight.vel.x, flight.vel.z), tilt = flight.tilt;
+    if (!player.touch) {
+      player.touch = { sink, speed: hs, tilt };
+      if (sink >= T.crashSpeed) { player.destroy('terrain'); return; }
+      if (sink > T.hardSink || (hs > T.tipSpeed && tilt > T.tipTiltDeg * DEG && sink > T.butterSink)) {
+        player.damage(lerp(T.bounceHullMax, T.hardHullMax, smoothstep(T.hardSink, T.crashSpeed, sink)), 'terrain');
+        if (player.alive) flip('landing');
+        return;
+      }
+      if (sink > T.butterSink && hs < T.tipSpeed * 2) {
+        const k = smoothstep(T.butterSink, T.bounceSink, sink);
+        player.damage(sink > T.bounceSink ? lerp(T.bounceHullMax, T.hardHullMax, smoothstep(T.bounceSink, T.hardSink, sink)) : lerp(T.bounceHullMin, T.bounceHullMax, k), 'terrain');
+        emit('fx:shake', { amount: 0.15 + 0.3 * k });
+      }
+    }
+    // a fast skim along the ground: scraping costs hull (and the friction bleeds speed)
+    if (hs > T.tipSpeed * 2) {
+      if (sink > T.scrapeSpeed) { player.damage((sink - T.scrapeSpeed) * T.scrapeDamage, 'terrain'); emit('fx:shake', { amount: 0.3 }); }
+      player.damage((hs - T.tipSpeed * 2) * T.skimDamage * dt, 'terrain');
+    }
+  }
+  function obstacles() {
+    const ob = game.world.obstacles;
+    if (!ob?.hit) return;
+    const h = ob.hit(player.prevPos, flight.pos, player.radius);
+    if (!h) return;
+    const n = h.normal;
+    if (h.soft) {
+      if (softCd <= 0) {
+        softCd = 0.45;
+        flight.vel.multiplyScalar(T.softSlow);
+        if (player.state !== 'launching') player.damage(T.softHull + flight.speed * 0.08, 'obstacle');
+        emit('fx:shake', { amount: 0.25 });
+      }
+      return;
+    }
+    const vn = n ? -flight.vel.dot(n) : flight.speed;
+    if (vn >= T.obstacleCrash && player.state !== 'launching') { emit('fx:shake', { amount: 1 }); player.destroy('obstacle'); return; }
+    if (h.point) flight.pos.copy(h.point); else flight.pos.copy(player.prevPos);
+    if (n) { flight.pos.addScaledVector(n, 0.05); if (vn > 0) flight.vel.addScaledVector(n, vn * 1.3); }
+    else flight.vel.multiplyScalar(-0.3);
+    if (vn > T.obstacleScrape && player.state !== 'launching') player.damage((vn - T.obstacleScrape) * T.obstacleDamage, 'obstacle');
+    emit('fx:shake', { amount: Math.min(0.8, 0.15 + vn * 0.04) });
+  }
+
+  function stepFlight(dt, c, assist) {
+    const combat = game.combat;
+    if (assist && combat?.getAimAssist) {
+      combat.getAimAssist(_assist);
+      const a = game.settings?.assist; if (typeof a === 'number') _assist.multiplyScalar(a);
+    } else _assist.set(0, 0, 0);
+    env.authority = lerp(T.minAuthority, 1, smoothstep(0, 0.45, player.signal));
+    const w = game.world;
+    if (w.windAt) w.windAt(flight.pos, _wind).multiplyScalar(T.windScale);
+    else if (w.wind) _wind.copy(w.wind).multiplyScalar(T.windScale);
+    else _wind.set(0, 0, 0);
+    const bat = game.systems?.battery;
+    env.power = typeof bat?.power === 'number' ? bat.power : (typeof bat?.sag === 'number' ? 1 - bat.sag : 1);
+    env.launch = player.state === 'launching';
+    flight.step(dt, c, env);
+    player.speed = flight.speed; player.boost = flight.boostCharge; player.boosting = flight.boosting;
+  }
+
+  // ------------------------------------------------------------------ update
   player.update = (dt, controls) => {
+    const c = controls || NO_CONTROLS;
     player.prevPos.copy(flight.pos);
+    syncSettings();
+    if (c.modeToggle) { c.modeToggle = false; if (player.alive) player.setMode(flight.mode === 'angle' ? 'acro' : 'angle'); }
+    const armReq = !!(c.arm || c.confirm);
+    if (softCd > 0) softCd -= dt;
+
     switch (player.state) {
+      case 'ready':
+      case 'landed': {
+        if (armReq) {
+          c.arm = false;
+          if (!flight.armed) tryArm(c);
+          else if (flight.grounded && controlsIdle(c) && c.confirm !== true) { flight.disarm(); emit('player:disarmed', {}); }
+        }
+        stepFlight(dt, c, false);
+        if (!flight.grounded) { liftoff(c); break; }
+        if (inWater(flight.pos)) { player.destroy('water'); break; }
+        player.onPad = padAt(flight.pos);
+        if (player.state === 'landed') {
+          // auto-disarm a second after a settled landing with the throttle down
+          if (flight.armed && controlsIdle(c)) { player.landedT += dt; if (player.landedT >= T.autoDisarm) { flight.disarm(); emit('player:disarmed', { auto: true }); } }
+          else player.landedT = 0;
+          pitStop(dt);
+        }
+        if (c.selfDestruct) player.destroy('self');
+        break;
+      }
       case 'launching':
       case 'flying': {
-        const combat = game.combat;
-        if (combat?.getAimAssist && player.state === 'flying') combat.getAimAssist(_assist); else _assist.set(0, 0, 0);
-        env.authority = lerp(T.minAuthority, 1, smoothstep(0, 0.45, player.signal));
-        const w = game.world.wind; if (w) _wind.copy(w).multiplyScalar(T.windEffect); else _wind.set(0, 0, 0);
-        flight.step(dt, controls, env);
-        player.speed = flight.speed; player.boost = flight.boostCharge; player.boosting = flight.boosting;
-        if (player.state === 'launching') { player.launchT -= dt; if (player.launchT <= 0) player.state = 'flying'; break; }
-        const gh = flight.groundHit;
-        if (gh) {
-          if (gh.speed >= T.crashSpeed) { player.destroy('terrain'); break; }
-          if (gh.speed > T.scrapeSpeed) { player.damage((gh.speed - T.scrapeSpeed) * T.scrapeDamage, 'terrain'); emit('fx:shake', { amount: 0.3 }); }
-        }
-        if (controls.selfDestruct && player.alive) player.destroy('self');
+        stepFlight(dt, c, player.state === 'flying');
+        obstacles();
+        if (!player.alive) break;
+        contact(dt);
+        if (!player.alive) break;
+        if (player.state === 'launching') { player.launchT -= dt; if (player.launchT <= 0) player.state = 'flying'; }
+        if (player.state === 'flying' && flight.grounded) landed();
+        if (c.selfDestruct && player.alive) player.destroy('self');
+        break;
+      }
+      case 'flipped': {
+        stepFlight(dt, NO_CONTROLS, false);
+        player.flippedT += dt;
+        if (c.armHeld || c.arm) {
+          c.arm = false;
+          player.turtleT += dt;
+          if (player.turtleT >= T.turtleHold) {
+            player.state = 'landed'; player.landedT = 0; player.touch = null; player.onPad = padAt(flight.pos); player.pitMult = 1;
+            emit('player:turtle', {});
+          }
+        } else player.turtleT = Math.max(0, player.turtleT - dt * 2);
+        if (player.state === 'flipped' && player.flippedT >= T.flippedTime) player.destroy('terrain');
+        if (c.selfDestruct && player.alive) player.destroy('self');
         break;
       }
       case 'dead':
         player.deadT -= dt;
-        if (player.deadT <= 0 && game.state === 'playing') player.select(false);
+        if (player.deadT <= 0 && game.state === 'playing' && !player.out) {
+          if (game.world.pads.length > 1) player.select(false); else player.deploy(0);
+        }
         break;
       case 'selecting':
         player.selectTimer -= dt;
-        if (controls.padSelect >= 1 && controls.padSelect <= game.world.pads.length) player.deploy(controls.padSelect - 1);
-        else if (controls.confirm) player.deploy(autoPad());
+        if (c.padSelect >= 1 && c.padSelect <= game.world.pads.length) player.deploy(c.padSelect - 1);
+        else if (c.confirm) { c.confirm = false; player.deploy(autoPad()); }
         else if (player.selectTimer <= 0) player.deploy(autoPad());
         break;
       default: break;
     }
   };
+
+  function controlsIdle(c) {
+    if (flight.mode === 'angle' && !flight.rigid) return !((c.forward || 0) > 0.05 || (c.vertical || 0) > 0.05 || c.boost);
+    return flight.collective <= T.armMaxThrottle;
+  }
+
+  function pitStop(dt) {
+    const pad = player.onPad;
+    player.pitting = !!pad && (player.hull < player.maxHull || player.battery < 1);
+    if (!pad) return;
+    if (player.hull < player.maxHull) player.hull = Math.min(player.maxHull, player.hull + player.maxHull / T.repairTime * player.pitMult * dt);
+    if (player.pitting) {
+      pitTick -= dt;
+      if (pitTick <= 0) { pitTick = 0.25; emit('player:recharge', { battery: player.battery, hull: player.hull, pad }); }
+    }
+  }
 
   return player;
 }

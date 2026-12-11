@@ -67,9 +67,10 @@ export function getRoute(world, name) {
   return null;
 }
 
+const ALIAS = { farms: 'farm', farm: 'farms' };
 /** Landmark position (Vector3 copy) with fallbacks. */
 export function landmark(world, name) {
-  const l = world?.landmarks?.[name];
+  const l = world?.landmarks?.[name] || world?.landmarks?.[ALIAS[name]];
   const p = l?.pos || (l && typeof l.x === 'number' ? l : null);
   if (p) return v(p.x, p.y ?? heightAt(p.x, p.z), p.z);
   const S = LAYOUT.sites;
@@ -82,6 +83,7 @@ export function landmark(world, name) {
     case 'village': return v(S.village.x, heightAt(S.village.x, S.village.z), S.village.z);
     case 'plant': return v(S.plant.x, heightAt(S.plant.x, S.plant.z), S.plant.z);
     case 'relay': return v(S.relay.x, heightAt(S.relay.x, S.relay.z), S.relay.z);
+    case 'farm': case 'farms': return S.farms ? v(S.farms.x, heightAt(S.farms.x, S.farms.z), S.farms.z) : null;
     default: return null;
   }
 }

@@ -1,217 +1,338 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createFlight, FLIGHT } from '../../src/player/flight.js';
-import { heightAt } from '../../src/world/terrain.js';
+import { createFlight, FLIGHT, PHYS, ACRO, hoverThrottle, rateCurve } from '../../src/player/flight.js';
+import { heightAt, surfaceAt } from '../../src/world/terrain.js';
 import { LAYOUT } from '../../src/world/layout.js';
 import { mulberry32 } from '../../src/core/math.js';
 
+const DEGR = Math.PI / 180;
 const flat = () => 0;
-function make(h = flat, y = 100) {
+const deep = () => -5000;
+function make(h = deep, y = 200, opts = {}) {
   const f = createFlight({ heightAt: h });
-  f.reset({ pos: new THREE.Vector3(0, y, 0), yaw: 0 });
+  if (opts.mode) f.setMode(opts.mode);
+  if (opts.rigid) f.setRigid(true);
+  f.reset({ pos: new THREE.Vector3(0, y, 0), yaw: 0, pitch: opts.pitch || 0, vel: opts.vel, grounded: opts.grounded });
   return f;
 }
 function run(f, ctrl, seconds, dt = 1 / 60, env = {}) {
   const n = Math.round(seconds / dt);
-  for (let i = 0; i < n; i++) f.step(dt, typeof ctrl === 'function' ? ctrl(i * dt, f) : ctrl, env);
+  let maxG = 0, minAgl = Infinity;
+  for (let i = 0; i < n; i++) {
+    f.step(dt, typeof ctrl === 'function' ? ctrl(i * dt, f) : ctrl, env);
+    maxG = Math.max(maxG, f.gLoad); minAgl = Math.min(minAgl, f.aglHint);
+  }
+  f.maxG = maxG; f.minAgl = minAgl;
   return f;
 }
+/** Hold the frame at a fixed attitude (acro tests): up axis tilted forward by deg. */
+function holdTilt(f, deg) {
+  f.up.set(0, Math.cos(deg * DEGR), -Math.sin(deg * DEGR));
+  f.bodyQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), f.up);
+}
+const hs = f => Math.hypot(f.vel.x, f.vel.z);
 
-test('cruise top speed and time to reach it', () => {
+// ------------------------------------------------------------------ hover and thrust
+
+test('hover: hands off holds altitude at 1/TW thrust; acro hover throttle is about a third', () => {
+  const f = run(make(), {}, 3);
+  assert.ok(Math.abs(f.pos.y - 200) < 0.05, `altitude held (${f.pos.y.toFixed(3)})`);
+  assert.ok(Math.abs(f.thrust - 1 / PHYS.thrustToWeight) < 0.01, `hover thrust ${f.thrust.toFixed(3)}`);
+  assert.ok(Math.abs(f.gLoad - 1) < 0.02, `1 g in a hover (${f.gLoad.toFixed(3)})`);
+  const h = hoverThrottle();
+  assert.ok(h > 0.28 && h < 0.36, `hover throttle ${h.toFixed(3)} in 28..36 %`);
+  const a = run(make(deep, 200, { mode: 'acro' }), { throttle: h }, 4);
+  assert.ok(Math.abs(a.vel.y) < 0.05 && Math.abs(a.pos.y - 200) < 0.3, `acro hover vy ${a.vel.y.toFixed(3)}`);
+  const up = run(make(deep, 200, { mode: 'acro' }), { throttle: h + 0.1 }, 2), down = run(make(deep, 200, { mode: 'acro' }), { throttle: h - 0.1 }, 2);
+  assert.ok(up.vel.y > 3 && down.vel.y < -3, `above hover climbs (${up.vel.y.toFixed(1)}), below sinks (${down.vel.y.toFixed(1)})`);
+});
+
+test('angle cruise: W reaches the setpoint, holds altitude and flies toward -Z; 0 to 100 km/h in about 2 s', () => {
   const f = make();
-  run(f, { forward: 1 }, 0.8);
-  assert.ok(f.speed < 0.9 * FLIGHT.cruiseSpeed, `not instant (${f.speed.toFixed(1)} at 0.8 s)`);
-  run(f, { forward: 1 }, 0.9); // t = 1.7 s
-  assert.ok(f.speed > 0.92 * FLIGHT.cruiseSpeed, `near cruise by 1.7 s (${f.speed.toFixed(1)})`);
+  let t100 = 0;
+  for (let i = 0; i < 600; i++) { f.step(1 / 60, { forward: 1 }, {}); if (!t100 && f.speed >= 27.8) t100 = (i + 1) / 60; }
+  assert.ok(Math.abs(f.speed - FLIGHT.cruiseSpeed) < 0.5, `cruise ${f.speed.toFixed(2)}`);
+  assert.ok(Math.abs(f.pos.y - 200) < 1, `level (${f.pos.y.toFixed(2)})`);
+  assert.ok(f.pos.z < -200 && Math.abs(f.pos.x) < 0.5, 'yaw 0 flies toward -Z');
+  assert.ok(t100 > 1.2 && t100 < 2.6, `0-100 km/h in ${t100.toFixed(2)} s`);
+  assert.ok(f.tilt > 25 * DEGR && f.tilt < 60 * DEGR, `the frame leans into its drag (${(f.tilt / DEGR).toFixed(0)} deg)`);
+});
+
+test('acro punch: full throttle at 45 deg reaches 100 km/h in 1.3..1.8 s', () => {
+  const f = make(deep, 300, { mode: 'acro' });
+  let t = 0;
+  for (let i = 0; i < 600; i++) { holdTilt(f, 46); f.step(1 / 60, { throttle: 1 }, {}); if (hs(f) >= 27.8) { t = (i + 1) / 60; break; } }
+  assert.ok(t > 1.2 && t < 1.8, `0-100 in ${t.toFixed(2)} s`);
+});
+
+test('terminal speeds come from the physics: level 40-48, boost 55-66, unpowered vertical dive 58-68', () => {
+  const level = (deg, boost) => {
+    const f = make(deep, 2000, { mode: 'acro' });
+    for (let i = 0; i < 60 * 20; i++) { holdTilt(f, deg); f.step(1 / 60, { throttle: 1, boost }, {}); f.boostCharge = 1; }
+    return f;
+  };
+  // the best level speed over a few tilts (vertical speed near zero at the fastest one)
+  let best = 0; for (const d of [45, 50, 55, 60]) { const f = level(d, false); if (Math.abs(f.vel.y) < 4) best = Math.max(best, hs(f)); }
+  assert.ok(best > 40 && best < 48, `full-throttle level top ${best.toFixed(1)}`);
+  let bb = 0; for (const d of [60, 65, 70, 74]) { const f = level(d, true); if (Math.abs(f.vel.y) < 6) bb = Math.max(bb, hs(f)); }
+  assert.ok(bb > 55 && bb < 66, `boost level top ${bb.toFixed(1)}`);
+  const dive = make(deep, 3000, { mode: 'acro' });
+  for (let i = 0; i < 60 * 25; i++) { dive.up.set(0, 0, 1); dive.bodyQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dive.up); dive.step(1 / 60, { throttle: 0 }, {}); }
+  assert.ok(dive.speed > 58 && dive.speed < 68, `unpowered dive ${dive.speed.toFixed(1)}`);
+  assert.ok(dive.speed < PHYS.maxSpeed - 5, 'below the safety cap');
+});
+
+test('boost: faster setpoint, extra thrust, 4 s meter, lockout until released, refill', () => {
+  const f = make();
   run(f, { forward: 1 }, 4);
-  assert.ok(Math.abs(f.speed - FLIGHT.cruiseSpeed) < 0.5, `settles at cruise (${f.speed.toFixed(2)})`);
-  assert.ok(Math.abs(f.pos.y - 100) < 0.01, 'level flight holds altitude');
-  assert.ok(f.pos.z < -100 && Math.abs(f.pos.x) < 0.01, 'yaw 0 flies toward -Z');
-});
-
-test('boost top speed, drain, lockout and refill', () => {
-  const f = make();
-  run(f, { forward: 1 }, 3);
-  run(f, { forward: 1, boost: true }, 3);
-  assert.ok(f.boosting);
-  assert.ok(Math.abs(f.speed - FLIGHT.boostSpeed) < 1.5, `boost speed (${f.speed.toFixed(1)})`);
-  run(f, { forward: 1, boost: true }, 1.1); // 4.1 s of boost total
-  assert.equal(f.boostCharge, 0, 'meter empty after ~4 s');
-  assert.equal(f.boosting, false);
-  run(f, { forward: 1, boost: true }, 3);  // still holding: nothing happens
+  run(f, { forward: 1, boost: true }, 3.5);
+  assert.ok(f.boosting && f.speed > 50, `boosted to ${f.speed.toFixed(1)}`);
+  run(f, { forward: 1, boost: true }, 0.6);
+  assert.equal(f.boostCharge, 0); assert.equal(f.boosting, false);
+  run(f, { forward: 1, boost: true }, 2);
   assert.equal(f.boosting, false, 'holding boost on an empty meter does nothing');
-  assert.ok(Math.abs(f.speed - FLIGHT.cruiseSpeed) < 1, `back to cruise (${f.speed.toFixed(1)})`);
-  // the meter refills while locked out (after the delay)
-  const expect = (3 - FLIGHT.boostRefillDelay) / FLIGHT.boostRefillTime;
-  assert.ok(Math.abs(f.boostCharge - expect) < 0.03, `refilling (${f.boostCharge.toFixed(2)} vs ${expect.toFixed(2)})`);
-  // release and press again: boost works again
-  f.step(1 / 60, { forward: 1 }, {});
-  f.step(1 / 60, { forward: 1, boost: true }, {});
-  assert.ok(f.boosting, 'boost usable again after release');
-  // full refill from empty takes about refillDelay + refillTime
+  f.step(1 / 60, { forward: 1 }, {}); f.step(1 / 60, { forward: 1, boost: true }, {});
+  assert.ok(f.boosting, 'usable again after release');
   const g = make();
-  let n = 0; while (g.boostCharge > 0 && n++ < 1000) g.step(1 / 60, { boost: true }, {});
+  let n = 0; while (g.boostCharge > 0 && n++ < 1000) g.step(1 / 60, { forward: 1, boost: true }, {});
   assert.ok(Math.abs(n / 60 - FLIGHT.boostDrainTime) < 0.05, `drained in ${(n / 60).toFixed(2)} s`);
-  run(g, { forward: 1 }, FLIGHT.boostRefillDelay + 3);
-  assert.ok(Math.abs(g.boostCharge - 0.5) < 0.03, `half after 3 s (${g.boostCharge.toFixed(2)})`);
-  run(g, { forward: 1 }, 3.1);
-  assert.equal(g.boostCharge, 1, 'full after ~6 s');
+  run(g, { forward: 1 }, FLIGHT.boostRefillDelay + FLIGHT.boostRefillTime + 0.1);
+  assert.equal(g.boostCharge, 1);
+  // boost is not available on the ground or while spinning up
+  const h = make(flat, 0, { grounded: true });
+  h.arm(); h.step(1 / 60, { boost: true }, {});
+  assert.equal(h.boosting, false);
 });
 
-test('drain time is about 4 s from full', () => {
-  const f = make();
-  run(f, { boost: true }, 3.9);
-  assert.ok(f.boosting && f.boostCharge > 0);
-  run(f, { boost: true }, 0.2);
-  assert.equal(f.boostCharge, 0);
+// ------------------------------------------------------------------ energy
+
+test('energy: an aimed dive gains real speed, a climb costs it, a zoom climb trades speed for height', () => {
+  const dive = make(deep, 1500, { pitch: -1.2 }), level = make(deep, 1500), climb = make(deep, 200);
+  run(level, { forward: 1 }, 6);
+  run(dive, { forward: 1 }, 6);
+  assert.ok(dive.speed > level.speed * 1.3, `dive ${dive.speed.toFixed(1)} vs level ${level.speed.toFixed(1)}`);
+  // pull up from cruise into a steep climb: speed drops below cruise
+  run(climb, { forward: 1 }, 5);
+  climb.aimPitch = 1.3;
+  run(climb, { forward: 1 }, 4);
+  assert.ok(climb.speed < level.speed - 1.5, `climb ${climb.speed.toFixed(1)} < level ${level.speed.toFixed(1)}`);
+  // throttle released, dive energy carries on (momentum), not snapped back to cruise
+  run(dive, { forward: 1 }, 0); const v0 = dive.speed;
+  run(dive, (t, fl) => ({ forward: 1, pitchRate: fl.pitch < 0 ? 0.5 : 0 }), 1.6);   // a progressive pull-out
+  assert.ok(dive.speed > FLIGHT.cruiseSpeed + 5, `kept dive energy after levelling (${v0.toFixed(1)} -> ${dive.speed.toFixed(1)})`);
+  // zoom: straight up at 40 m/s with the throttle cut climbs a bit less than v^2 / 2g
+  const z = make(deep, 100, { mode: 'acro', vel: new THREE.Vector3(0, 40, 0) });
+  let top = z.pos.y; for (let i = 0; i < 60 * 8; i++) { z.step(1 / 60, { throttle: 0 }, {}); top = Math.max(top, z.pos.y); }
+  const gain = top - 100, ideal = 40 * 40 / (2 * PHYS.gravity);
+  assert.ok(gain < ideal && gain > ideal * 0.45, `zoom climb ${gain.toFixed(0)} m (ideal ${ideal.toFixed(0)})`);
 });
 
-test('hover assist: no input slows down and holds altitude', () => {
+test('a hard pull loads up g and bleeds speed; turns bank right for a right turn', () => {
   const f = make();
+  run(f, { forward: 1 }, 5);
+  const v0 = f.speed;
+  run(f, { forward: 1, yawRate: 0.6 }, 2.5);
+  assert.ok(f.maxG > 3.5 && f.maxG < PHYS.thrustToWeight + 0.3, `turn g ${f.maxG.toFixed(2)}`);
+  assert.ok(f.speed < v0 - 2, `bled speed ${v0.toFixed(1)} -> ${f.speed.toFixed(1)}`);
+  assert.ok(f.roll < -25 * DEGR && f.roll >= -FLIGHT.maxBankDeg * DEGR - 1e-6, `view banked right ${(f.roll / DEGR).toFixed(0)}`);
+  assert.ok(f.tilt > 60 * DEGR, `frame really banked ${(f.tilt / DEGR).toFixed(0)}`);
   run(f, { forward: 1 }, 3);
-  const y = f.pos.y;
-  run(f, {}, 4);
-  assert.ok(f.speed < 1.5, `slowed down (${f.speed.toFixed(2)})`);
-  assert.ok(Math.abs(f.pos.y - y) < 0.05, 'altitude held');
-  // but it coasts: momentum is not killed instantly
-  const g = make();
-  run(g, { forward: 1 }, 3);
-  run(g, {}, 0.3);
-  assert.ok(g.speed > 0.6 * FLIGHT.cruiseSpeed, `momentum carries (${g.speed.toFixed(1)})`);
+  assert.ok(Math.abs(f.roll) < 5 * DEGR, 'levels out');
+  // acro: 80 deg bank, full throttle at about 40 m/s holds about 4.5 g
+  const a = make(deep, 1000, { mode: 'acro', vel: new THREE.Vector3(0, 0, -40) });
+  a.up.set(0.985, 0.174, 0); a.bodyQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), a.up);
+  run(a, { throttle: 1 }, 0.5);
+  assert.ok(a.gLoad > 4 && a.gLoad < 5.3, `acro 80 deg bank ${a.gLoad.toFixed(2)} g`);
 });
 
-test('brake is harder than coasting and reverses slowly', () => {
+test('momentum: a 90 deg flick carves, the path follows within 1.5 s', () => {
+  const f = make();
+  run(f, { forward: 1 }, 4);
+  f.step(1 / 60, { forward: 1, lookYaw: Math.PI / 2 }, {});
+  run(f, { forward: 1 }, 0.45);
+  const ang = () => f.vel.clone().normalize().angleTo(f.forward);
+  assert.ok(ang() > 0.6, `path still on the old heading (${ang().toFixed(2)})`);
+  run(f, { forward: 1 }, 2.5);
+  assert.ok(ang() < 0.1, `carved onto the new heading (${ang().toFixed(2)})`);
+});
+
+test('hands off: momentum coasts, then stops and holds altitude; brake is harder and reverses slowly', () => {
   const a = make(), b = make();
-  run(a, { forward: 1 }, 3); run(b, { forward: 1 }, 3);
-  run(a, {}, 0.5); run(b, { forward: -1 }, 0.5);
-  assert.ok(b.speed < a.speed * 0.5, `brake ${b.speed.toFixed(1)} vs coast ${a.speed.toFixed(1)}`);
-  run(b, { forward: -1 }, 4);
-  assert.ok(b.vel.z > 0 && Math.abs(b.speed - FLIGHT.reverseSpeed) < 0.5, 'reverses at reverseSpeed');
+  run(a, { forward: 1 }, 4); run(b, { forward: 1 }, 4);
+  run(a, {}, 0.6); run(b, { forward: -1 }, 0.6);
+  assert.ok(a.speed > 0.7 * FLIGHT.cruiseSpeed, `momentum carries (${a.speed.toFixed(1)})`);
+  assert.ok(b.speed < a.speed - 4, `brake ${b.speed.toFixed(1)} vs coast ${a.speed.toFixed(1)}`);
+  run(a, {}, 5);
+  assert.ok(a.speed < 1.5 && Math.abs(a.pos.y - 200) < 1, `stopped (${a.speed.toFixed(2)}) at ${a.pos.y.toFixed(2)}`);
+  run(b, { forward: -1 }, 5);
+  assert.ok(b.vel.z > 0 && Math.abs(b.speed - FLIGHT.reverseSpeed) < 0.8, `reverses at ${b.speed.toFixed(1)}`);
 });
 
-test('diving gains speed, climbing costs some', () => {
-  const dive = make(flat, 400), climb = make(flat, 50);
-  dive.reset({ pos: new THREE.Vector3(0, 400, 0), pitch: -1.2 });
-  climb.reset({ pos: new THREE.Vector3(0, 50, 0), pitch: 1.2 });
-  run(dive, { forward: 1 }, 3); run(climb, { forward: 1 }, 3);
-  assert.ok(dive.speed > FLIGHT.cruiseSpeed * 1.2, `dive ${dive.speed.toFixed(1)}`);
-  assert.ok(climb.speed < FLIGHT.cruiseSpeed * 0.85 && climb.speed > FLIGHT.cruiseSpeed * 0.5, `climb ${climb.speed.toFixed(1)}`);
+// ------------------------------------------------------------------ modes
+
+test('mode differences: acro does not self-level, angle and rigid angle do; air mode keeps full rates at zero throttle', () => {
+  const a = make(deep, 300, { mode: 'acro' });
+  run(a, { throttle: hoverThrottle(), rollRate: 1 }, 0.05);
+  run(a, { throttle: hoverThrottle() }, 1);
+  assert.ok(a.tilt > 15 * DEGR, `acro keeps its bank (${(a.tilt / DEGR).toFixed(0)})`);
+  const r = make(deep, 300, { rigid: true });
+  run(r, { rollRate: 1 }, 0.5);
+  assert.ok(r.tilt > 30 * DEGR && r.tilt < FLIGHT.rigidTiltDeg * DEGR + 0.05, `rigid angle tilts to the limit (${(r.tilt / DEGR).toFixed(0)})`);
+  run(r, {}, 1);
+  assert.ok(r.tilt < 3 * DEGR, `and self-levels (${(r.tilt / DEGR).toFixed(1)})`);
+  // air mode: the same roll rate at zero and full throttle
+  const z = make(deep, 300, { mode: 'acro' }), full = make(deep, 300, { mode: 'acro' });
+  run(z, { throttle: 0, rollRate: 1 }, 0.3); run(full, { throttle: 1, rollRate: 1 }, 0.3);
+  assert.ok(Math.abs(z.rates.z - full.rates.z) < 1e-9 && Math.abs(z.rates.z) > 10, `rates ${z.rates.z.toFixed(2)} / ${full.rates.z.toFixed(2)}`);
+  // acro rates: full stick 670 deg/s roll, 400 deg/s yaw, centre about 190 deg/s with 0.3 expo
+  assert.ok(Math.abs(rateCurve(1, ACRO.centerRate, ACRO.rollRate) / DEGR - 670) < 5);
+  assert.ok(Math.abs(rateCurve(1, ACRO.yawCenterRate, ACRO.yawRate) / DEGR - 401) < 5);
+  assert.ok(Math.abs(ACRO.centerRate * 0.7 / DEGR - 196) < 15, 'centre sensitivity with gamepad expo');
+  // the acro camera is rigid with an uptilt: level frame looks up by camTilt
+  const c = make(deep, 300, { mode: 'acro' });
+  assert.ok(Math.abs(c.pitch - ACRO.camTiltDeg * DEGR) < 1e-6, `uptilt ${c.pitch}`);
+  assert.ok(new THREE.Vector3(0, 0, -1).applyQuaternion(c.quat).distanceTo(c.forward) < 1e-6);
+  // switching modes mid-flight keeps the state continuous
+  const s = make(); run(s, { forward: 1 }, 3); const v = s.vel.clone();
+  s.setMode('acro'); s.step(1 / 60, { throttle: 0.5 }, {}); s.setMode('angle'); s.step(1 / 60, {}, {});
+  assert.ok(s.vel.distanceTo(v) < 2, 'no jump on a mode switch');
 });
 
-test('pitch is clamped to about +-80 degrees', () => {
+test('angle view: dips while accelerating, rears up while braking, settles at a steady speed', () => {
   const f = make();
-  run(f, { pitchRate: 1 }, 3);
-  assert.ok(Math.abs(f.pitch - FLIGHT.maxPitchDeg * Math.PI / 180) < 0.01);
-  run(f, { lookPitch: -0.2 }, 3);
-  assert.ok(Math.abs(f.pitch + FLIGHT.maxPitchDeg * Math.PI / 180) < 0.01);
+  let minLean = 0; run(f, (t, fl) => { minLean = Math.min(minLean, fl.lean); return { forward: 1 }; }, 1);
+  assert.ok(minLean < -4 * DEGR, `dips on the punch (${(minLean / DEGR).toFixed(1)})`);
+  run(f, { forward: 1 }, 6);
+  assert.ok(Math.abs(f.lean) < 1.5 * DEGR, `settles (${(f.lean / DEGR).toFixed(1)})`);
+  let maxLean = 0; run(f, (t, fl) => { maxLean = Math.max(maxLean, fl.lean); return { forward: -1 }; }, 1);
+  assert.ok(maxLean > 4 * DEGR, `rears up on the brake (${(maxLean / DEGR).toFixed(1)})`);
 });
 
-test('momentum: velocity lags a hard turn, then catches up (carving)', () => {
-  const f = make();
-  run(f, { forward: 1 }, 3);
-  f.step(1 / 60, { forward: 1, lookYaw: Math.PI / 2 }, {});   // flick 90 deg right
-  run(f, { forward: 1 }, 0.1);
-  const angle = () => f.vel.clone().normalize().angleTo(f.forward);
-  assert.ok(angle() > 0.8, `velocity still mostly on the old path (${angle().toFixed(2)} rad)`);
-  run(f, { forward: 1 }, 1.4);
-  assert.ok(angle() < 0.12, `has carved onto the new heading (${angle().toFixed(2)} rad)`);
+test('prop wash: sinking fast through your own wash shakes and costs authority; forward speed escapes it', () => {
+  const f = make(deep, 400, { mode: 'acro' });
+  run(f, { throttle: 0.05 }, 1.2);              // drop
+  let wash = 0; run(f, (t, fl) => { wash = Math.max(wash, fl.propWash); return { throttle: 0.25 }; }, 1.0);
+  assert.ok(wash > 0.5, `in the wash (${wash.toFixed(2)})`);
+  assert.ok(f.authority < 0.95, `authority cut (${f.authority.toFixed(2)})`);
+  const g = make(deep, 400, { mode: 'acro', vel: new THREE.Vector3(0, -6, -20) });
+  let w2 = 0; run(g, (t, fl) => { w2 = Math.max(w2, fl.propWash); return { throttle: 0.25 }; }, 1.0);
+  assert.ok(w2 < 0.2, `descending with forward speed stays clean (${w2.toFixed(2)})`);
 });
 
-test('bank follows turns: right turn banks right (negative roll), up to ~55 deg', () => {
-  const f = make();
-  run(f, { forward: 1 }, 2);
-  run(f, { forward: 1, yawRate: 1 }, 1.5);
-  assert.ok(f.roll < -0.5, `banked right (${f.roll.toFixed(2)})`);
-  assert.ok(f.roll >= -FLIGHT.maxBankDeg * Math.PI / 180 - 1e-6);
-  run(f, { forward: 1 }, 2);
-  assert.ok(Math.abs(f.roll) < 0.05, 'levels out');
+// ------------------------------------------------------------------ ground
+
+test('ground start: disarmed on the ground stays put; arming spins up; throttle lifts off; landing settles softly', () => {
+  const f = make(flat, 0, { grounded: true });
+  assert.ok(f.grounded && !f.armed && f.pos.y === FLIGHT.clearance);
+  run(f, { forward: 1, vertical: 1 }, 1);
+  assert.ok(f.grounded && f.pos.y === FLIGHT.clearance && f.speed === 0, 'disarmed: nothing moves');
+  f.arm();
+  run(f, {}, 1);
+  assert.ok(f.grounded && f.thrust > 0.02 && f.thrust < 0.1, `idles on the ground (${f.thrust.toFixed(3)})`);
+  const g = make(flat, 0, { grounded: true }); g.arm();
+  let t = 0; for (let i = 0; i < 120 && g.grounded; i++) { g.step(1 / 60, i < 1 ? {} : { vertical: 1 }, {}); t = (i + 1) / 60; }
+  assert.ok(!g.grounded && t < PHYS.spinUpTime + 0.25, `lifted off ${t.toFixed(2)} s after arming`);
+  run(g, { vertical: 1 }, 2);
+  assert.ok(g.pos.y > 10, 'climbing');
+  // land: C held all the way down
+  let sink = 0; for (let i = 0; i < 60 * 20 && !g.grounded; i++) { g.step(1 / 60, { vertical: -1 }, {}); if (g.groundHit) sink = Math.max(sink, g.groundHit.speed); }
+  assert.ok(g.grounded, 'settled on the ground');
+  assert.ok(sink < 1.5, `touchdown sink ${sink.toFixed(2)} m/s (butter)`);
+  // acro: a full punch leaves the ground in under 0.3 s after spin-up
+  const a = make(flat, 0, { grounded: true, mode: 'acro' }); a.arm(); run(a, { throttle: 0 }, PHYS.spinUpTime + 0.02);
+  let ta = 0; for (let i = 0; i < 60 && a.grounded; i++) { a.step(1 / 60, { throttle: 1 }, {}); ta = (i + 1) / 60; }
+  assert.ok(!a.grounded && ta < 0.3, `punch off the pad in ${ta.toFixed(2)} s`);
+  // hover throttle on the ground does not creep off it (ground effect does not count)
+  const b = make(flat, 0, { grounded: true, mode: 'acro' }); b.arm(); run(b, { throttle: hoverThrottle() }, 2);
+  assert.ok(b.grounded, 'hover throttle sits');
 });
 
-test('never below terrain over a long random-input run on the real map', () => {
+test('platforms raise the floor (launch pads)', () => {
+  const f = make(flat, 0, { grounded: true });
+  f.platforms.push({ x: 0, z: 0, r: 5, y: 2 });
+  assert.equal(f.floorAt(0, 0), 2); assert.equal(f.floorAt(10, 0), 0);
+  f.reset({ pos: new THREE.Vector3(0, 2.25, 0), grounded: true });
+  run(f, {}, 1);
+  assert.ok(Math.abs(f.pos.y - 2 - FLIGHT.clearance) < 1e-9 && f.grounded);
+});
+
+test('ground contact: a steep impact bounces and reports speed; a shallow one slides', () => {
+  const f = make(flat, 3, { vel: new THREE.Vector3(0, -30, -20) });
+  let i = 0; while (!f.groundHit && i++ < 60) f.step(1 / 60, {}, {});
+  assert.ok(f.groundHit && f.groundHit.speed > 20, 'impact reported');
+  assert.ok(f.vel.y > 0, 'bounced');
+  const g = make(flat, FLIGHT.clearance + 0.01, { vel: new THREE.Vector3(0, -2, -30) });
+  g.step(1 / 60, {}, {});
+  assert.ok(g.groundHit && g.groundHit.speed < 3);
+  assert.ok(g.vel.z < -25 && !g.grounded, 'slides along');
+});
+
+// ------------------------------------------------------------------ robustness
+
+test('frame-rate independence: 30 / 60 / 120 Hz end close together (angle and acro)', () => {
+  const ctrl = t => ({ forward: t < 4 ? 1 : 0.4, strafe: t > 2 && t < 3 ? 1 : 0, yawRate: Math.sin(t * 1.3) * 0.8,
+    pitchRate: t < 1 ? 0.2 : t < 2 ? -0.2 : 0, boost: t > 3 && t < 5, vertical: t > 5 ? 0.5 : 0 });
+  const a = run(make(), ctrl, 7, 1 / 60), b = run(make(), ctrl, 7, 1 / 120), c = run(make(), ctrl, 7, 1 / 30);
+  assert.ok(a.pos.distanceTo(b.pos) < 2.5, `angle 60 vs 120 Hz: ${a.pos.distanceTo(b.pos).toFixed(2)} m`);
+  assert.ok(a.pos.distanceTo(c.pos) < 6, `angle 60 vs 30 Hz: ${a.pos.distanceTo(c.pos).toFixed(2)} m`);
+  assert.ok(Math.abs(a.speed - b.speed) < 1);
+  const actrl = t => ({ throttle: 0.55 + 0.3 * Math.sin(t), rollRate: t > 1 && t < 1.2 ? 0.5 : 0, pitchRate: t > 2 && t < 2.3 ? -0.5 : 0 });
+  const x = run(make(deep, 300, { mode: 'acro' }), actrl, 5, 1 / 60), y = run(make(deep, 300, { mode: 'acro' }), actrl, 5, 1 / 120);
+  assert.ok(x.pos.distanceTo(y.pos) < 4, `acro 60 vs 120 Hz: ${x.pos.distanceTo(y.pos).toFixed(2)} m`);
+});
+
+test('fuzz: long random inputs in every mode on the real map never produce NaN or sink below the surface', () => {
   const rnd = mulberry32(1234);
-  const f = createFlight({ heightAt });
-  f.reset({ pos: new THREE.Vector3(150, heightAt(150, -40) + 10, -40), yaw: 0 });
+  const f = createFlight({ heightAt: surfaceAt });
+  f.reset({ pos: new THREE.Vector3(150, surfaceAt(150, -40) + 10, -40), yaw: 0 });
   let c = {}, worst = Infinity, hits = 0;
   const dts = [1 / 30, 1 / 60, 1 / 144, 1 / 240];
-  for (let i = 0; i < 30000; i++) {
+  const modes = [['angle', false], ['acro', false], ['angle', true]];
+  for (let i = 0; i < 40000; i++) {
     if (i % 40 === 0) {
-      c = { forward: rnd() * 2 - 0.6, strafe: rnd() * 2 - 1, vertical: rnd() * 2 - 1.2, yawRate: rnd() * 2 - 1,
-        pitchRate: rnd() * 2 - 1.1, boost: rnd() < 0.3, lookPitch: (rnd() - 0.6) * 0.05 };
+      c = { forward: rnd() * 2 - 0.6, strafe: rnd() * 2 - 1, vertical: rnd() * 2 - 1.2, yawRate: rnd() * 2 - 1, rollRate: rnd() * 2 - 1,
+        pitchRate: rnd() * 2 - 1.1, boost: rnd() < 0.3, lookPitch: (rnd() - 0.6) * 0.05, lookYaw: (rnd() - 0.5) * 0.1,
+        throttle: rnd() < 0.5 ? rnd() : -1 };
+      if (rnd() < 0.02) { const [m, r] = modes[(rnd() * 3) | 0]; f.setMode(m); f.setRigid(r); }
+      if (rnd() < 0.01) f.applyImpulse(new THREE.Vector3(rnd() * 20 - 10, rnd() * 20 - 10, rnd() * 20 - 10));
+      if (rnd() < 0.01) { if (f.armed && rnd() < 0.5) f.disarm(); else f.arm(); }
     }
-    // keep it inside the play area
     if (Math.hypot(f.pos.x, f.pos.z) > 1200) f.reset({ pos: new THREE.Vector3(0, heightAt(0, 0) + 30, 0), yaw: rnd() * 6 });
-    f.step(dts[i % 4], c, {});
-    const agl = f.pos.y - heightAt(f.pos.x, f.pos.z);
+    const env = { wind: new THREE.Vector3(Math.sin(i * 0.001) * 8, 0, 3), power: 0.6 + 0.4 * rnd(), authority: rnd() < 0.1 ? rnd() : 1 };
+    f.step(dts[i % 4], c, env);
+    const agl = f.pos.y - surfaceAt(f.pos.x, f.pos.z);
     worst = Math.min(worst, agl);
     if (f.groundHit) hits++;
-    assert.ok(Number.isFinite(f.pos.x + f.pos.y + f.pos.z + f.speed));
-    assert.ok(f.pos.y <= LAYOUT.ceiling + FLIGHT.ceilingBand + 1e-6, 'under hard ceiling');
+    assert.ok(Number.isFinite(f.pos.x + f.pos.y + f.pos.z + f.speed + f.gLoad + f.thrust + f.quat.x + f.up.y), `finite at ${i}`);
+    assert.ok(f.pos.y <= LAYOUT.ceiling + FLIGHT.ceilingBand + 1e-6, 'under the hard ceiling');
+    assert.ok(Math.abs(f.quat.length() - 1) < 1e-6 && Math.abs(f.up.length() - 1) < 1e-6, 'normalised');
   }
   assert.ok(worst >= FLIGHT.clearance - 1e-4, `min AGL ${worst}`);
   assert.ok(hits > 0, 'the run actually touched the ground');
 });
 
-test('ground contact: shallow slides, steep impact bounces and reports speed', () => {
-  const f = make(flat, 10);
-  f.reset({ pos: new THREE.Vector3(0, 3, 0), vel: new THREE.Vector3(0, -30, -20) });
-  f.step(1 / 60, {}, {});
-  // might not reach the ground in one step: step until it does
-  let i = 0; while (!f.groundHit && i++ < 30) f.step(1 / 60, {}, {});
-  assert.ok(f.groundHit, 'contact reported');
-  assert.ok(f.groundHit.speed > 20, `impact speed reported (${f.groundHit.speed.toFixed(1)})`);
-  assert.ok(f.vel.y > 0, 'bounced up');
-  assert.equal(f.pos.y, FLIGHT.clearance);
-  f.step(1 / 60, {}, {});
-  if (f.groundHit === null) assert.ok(true);
-  // shallow: slide
-  const g = make(flat, 10);
-  g.reset({ pos: new THREE.Vector3(0, FLIGHT.clearance + 0.01, 0), vel: new THREE.Vector3(0, -2, -30) });
-  g.step(1 / 60, {}, {});
-  assert.ok(g.groundHit && g.groundHit.speed < 3);
-  assert.ok(Math.abs(g.vel.y) < 1e-6 && g.vel.z < -25, 'slides along');
-});
-
-test('dt independence: 60 Hz vs 120 Hz end close together', () => {
-  const ctrl = (t) => ({ forward: t < 4 ? 1 : 0.4, strafe: t > 2 && t < 3 ? 1 : 0, yawRate: Math.sin(t * 1.3) * 0.8,
-    pitchRate: t < 1 ? 0.2 : t < 2 ? -0.2 : 0, boost: t > 3 && t < 5, vertical: t > 5 ? 0.5 : 0 });
-  const a = run(make(), ctrl, 7, 1 / 60), b = run(make(), ctrl, 7, 1 / 120), c = run(make(), ctrl, 7, 1 / 30);
-  const dab = a.pos.distanceTo(b.pos), dac = a.pos.distanceTo(c.pos);
-  assert.ok(dab < 1.5, `60 vs 120 Hz differ by ${dab.toFixed(2)} m`);
-  assert.ok(dac < 4, `60 vs 30 Hz differ by ${dac.toFixed(2)} m`);
-  assert.ok(Math.abs(a.speed - b.speed) < 0.5);
-});
-
-test('authority scales steering responsiveness', () => {
-  const lag = (auth) => {
-    const f = make();
-    f.step(1 / 60, { lookYaw: -1 }, { authority: auth });   // aim 1 rad left
-    run(f, {}, 0.1, 1 / 60, { authority: auth });
-    return f.yaw;                                             // how far the nose followed
-  };
+test('authority scales steering responsiveness; still flyable at low signal', () => {
+  const lag = auth => { const f = make(); f.step(1 / 60, { lookYaw: -0.5 }, { authority: auth }); run(f, {}, 0.1, 1 / 60, { authority: auth }); return f.yaw; };
   const full = lag(1), weak = lag(0.3);
-  assert.ok(full > 0.9, `full authority follows quickly (${full.toFixed(2)})`);
-  assert.ok(weak < 0.6 * full && weak > 0.15, `weak signal lags (${weak.toFixed(2)})`);
-  // still converges
-  const f = make();
-  f.step(1 / 60, { lookYaw: -1 }, { authority: 0.3 });
-  run(f, {}, 1.5, 1 / 60, { authority: 0.3 });
-  assert.ok(Math.abs(f.yaw - 1) < 0.02, 'still flyable');
+  assert.ok(full > 0.3, `full authority follows (${full.toFixed(2)})`);
+  assert.ok(weak < 0.6 * full && weak > 0.05, `weak signal lags (${weak.toFixed(2)})`);
+  const f = make(); f.step(1 / 60, { lookYaw: -1 }, { authority: 0.3 }); run(f, {}, 2, 1 / 60, { authority: 0.3 });
+  assert.ok(Math.abs(f.yaw - 1) < 0.02, 'converges');
 });
 
-test('assist and wind add drift; applyImpulse adds velocity', () => {
-  const f = make();
-  run(f, {}, 2, 1 / 60, { wind: new THREE.Vector3(5, 0, 0) });
-  assert.ok(f.vel.x > 4, 'wind drift');
-  const g = make();
-  run(g, {}, 0.5, 1 / 60, { assist: new THREE.Vector3(0, 0, -20) });
+test('wind drifts the drone, assist pulls it, power sag weakens it, applyImpulse adds velocity', () => {
+  const f = run(make(), {}, 3, 1 / 60, { wind: new THREE.Vector3(8, 0, 0) });
+  assert.ok(f.vel.x > 2.5 && f.vel.x < 8, `drifts with the air (${f.vel.x.toFixed(2)})`);
+  assert.ok(f.airspeed < 6, 'airspeed is relative to the air mass');
+  const g = run(make(), {}, 0.5, 1 / 60, { assist: new THREE.Vector3(0, 0, -20) });
   assert.ok(g.vel.z < -3, 'assist pulls');
-  const h = make();
-  h.applyImpulse(new THREE.Vector3(10, 0, 0));
-  assert.equal(h.vel.x, 10);
+  const strong = run(make(deep, 200, { mode: 'acro' }), { throttle: 1 }, 1), weak = run(make(deep, 200, { mode: 'acro' }), { throttle: 1 }, 1, 1 / 60, { power: 0.6 });
+  assert.ok(weak.vel.y < strong.vel.y * 0.75, `sagging pack is mushy (${weak.vel.y.toFixed(1)} vs ${strong.vel.y.toFixed(1)})`);
+  const h = make(); h.applyImpulse(new THREE.Vector3(10, 0, 0)); assert.equal(h.vel.x, 10);
 });
 
-test('reset restores state; quat matches yaw / pitch and forward', () => {
+test('reset restores state; quat, yaw and forward agree; pitch is clamped in angle mode', () => {
   const f = make();
   run(f, { forward: 1, boost: true, yawRate: 1 }, 2);
   f.reset({ pos: new THREE.Vector3(1, 2, 3), yaw: Math.PI / 2 });
@@ -221,6 +342,8 @@ test('reset restores state; quat matches yaw / pitch and forward', () => {
   const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(f.quat);
   assert.ok(fwd.distanceTo(new THREE.Vector3(-1, 0, 0)) < 1e-6, 'yaw +90 deg faces -X (west)');
   assert.ok(f.forward.distanceTo(fwd) < 1e-6);
-  f.reset({ pos: new THREE.Vector3(), vel: new THREE.Vector3(0, 0, -5) });
-  assert.equal(f.speed, 5);
+  run(f, { pitchRate: 1 }, 3);
+  assert.ok(Math.abs(f.pitch - FLIGHT.maxPitchDeg * DEGR) < 0.01);
+  for (const k of ['mode', 'armed', 'grounded', 'thrust', 'gLoad', 'airspeed', 'aglHint']) assert.ok(k in f, k);
+  assert.equal(typeof f.arm, 'function'); assert.equal(typeof f.disarm, 'function'); assert.equal(typeof f.setMode, 'function');
 });

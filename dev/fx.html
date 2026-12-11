@@ -1,0 +1,259 @@
+<!doctype html><html><head><meta charset="utf-8"><title>fx sandbox</title>
+<style>
+html,body{margin:0;background:#000;overflow:hidden;font:12px/1.4 Consolas,monospace}
+canvas{display:block}
+#help{position:fixed;right:8px;top:8px;color:#eee;background:rgba(0,0,0,.55);padding:6px 9px;white-space:pre}
+#info{position:fixed;left:8px;top:8px;color:#eee;background:rgba(0,0,0,.45);padding:4px 8px;white-space:pre;pointer-events:none}
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head><body><div id="info"></div><div id="help">FX SANDBOX  (window.sandbox for scripts)
+1-6 conditions: day dawn rain storm night stormnight
+t turntable   e explosion   r ram kill   b bomber wreck   c carrier death
+l lightning   w splash   d deflect   g gust   k takeoff ring
+f fly 45 m/s (toggle)   s weak signal   j jamming   p low battery   h hit
+drag: orbit   wheel: zoom      ?theme=B &cond=storm &turn=1 &hud=0</div>
+<script type="module">
+// Graphics sandbox: a slice of the real valley (height field, river), the real sky, fx and post,
+// fake enemies to show every model, and buttons / hooks to trigger each effect.
+import * as THREE from 'three';
+import { createEvents } from '../src/core/events.js';
+import { heightAt, surfaceAt, waterDepth, WATER_LEVEL } from '../src/world/terrain.js';
+import { getTheme, CONDITIONS } from '../src/world/theme.js';
+import { createSky } from '../src/world/sky.js';
+import { createFx } from '../src/fx/effects.js';
+import { createPost } from '../src/fx/post.js';
+import { createEnemyMesh, setEnemyTheme, MODEL_TYPES, modelRadius } from '../src/enemies/models.js';
+
+const q = new URLSearchParams(location.search);
+window.__errors = [];
+addEventListener('error', e => window.__errors.push(String(e.message)));
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.info.autoReset = false;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(78, innerWidth / innerHeight, 0.3, 9000);
+scene.add(camera);
+const theme = getTheme((q.get('theme') || 'B').toUpperCase());
+
+const weather = { id: 'day', rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 };
+const windDir = new THREE.Vector3(1, 0, 0.3).normalize();
+let wTime = 0;
+const world = {
+  heightAt, surfaceAt, waterDepth, waterLevel: WATER_LEVEL, weather, wind: new THREE.Vector3(), sky: null,
+  windAt(pos, out) {
+    const g = weather.gust, a = Math.sin(wTime * 0.37 + pos.x * 0.004) + 0.6 * Math.sin(wTime * 0.91 + pos.z * 0.007);
+    const burst = Math.max(0, Math.sin(wTime * 0.6)) ** 2;
+    const s = weather.wind * (1 + g * (0.35 * a + 0.9 * burst));
+    return out.copy(windDir).multiplyScalar(s);
+  },
+};
+const player = { pos: new THREE.Vector3(0, 8, 60), vel: new THREE.Vector3(), prevPos: new THREE.Vector3(), speed: 0, boosting: false, alive: false, state: 'idle', signal: 1, battery: 1, hull: 100,
+  flight: { thrust: 0, armed: false, grounded: false } };
+const enemies = { list: [], bombs: [] };
+const game = { scene, camera, renderer, events: createEvents(), time: { now: 0, dt: 0, real: 0, scale: 1 }, state: 'playing', theme, world, player, enemies,
+  systems: { signal: { jammed: 0 }, battery: { sag: 0 } }, settings: { quality: q.get('quality') || 'high' } };
+world.sky = createSky(game, theme);
+scene.add(world.sky.group); scene.fog = world.sky.fog;
+setEnemyTheme(theme);
+renderer.toneMapping = theme.tone === 'none' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+// shadow from the sun light the sky made
+world.sky.group.traverse(o => { if (o.isDirectionalLight) { o.castShadow = true; o.shadow.mapSize.set(2048, 2048); const c = o.shadow.camera; c.left = c.bottom = -90; c.right = c.top = 90; c.far = 800; sunLight = o; } });
+var sunLight;
+
+// ---- terrain slice (vertex coloured) and water
+{
+  const S = 1100, N = 220;
+  const g = new THREE.PlaneGeometry(S, S, N, N); g.rotateX(-Math.PI / 2); g.translate(0, 0, 100);
+  const p = g.attributes.position, col = new Float32Array(p.count * 3);
+  const grass = new THREE.Color(theme.grass[0]), grass2 = new THREE.Color(theme.grass[1]), rock = new THREE.Color(theme.rock), mud = new THREE.Color(theme.road), c = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), h = heightAt(x, z); p.setY(i, h);
+    const n = Math.sin(x * 0.05) * Math.sin(z * 0.043) * 0.5 + 0.5;
+    c.copy(grass).lerp(grass2, n); if (h < -6) c.lerp(mud, Math.min(1, (-6 - h) / 4)); if (h > 30) c.lerp(rock, Math.min(1, (h - 30) / 40));
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+  m.receiveShadow = true; scene.add(m);
+  const wat = new THREE.Mesh(new THREE.PlaneGeometry(S, S).rotateX(-Math.PI / 2).translate(0, WATER_LEVEL, 100), new THREE.MeshStandardMaterial({ color: '#4d5a5c', roughness: 0.15, metalness: 0.3 }));
+  wat.receiveShadow = true; scene.add(wat);
+  // a few blocks for scale
+  for (let i = 0; i < 14; i++) {
+    const x = -160 + (i % 7) * 18, z = 120 + Math.floor(i / 7) * 22, h = heightAt(x, z);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(9, 6 + (i % 3) * 3, 11), new THREE.MeshStandardMaterial({ color: theme.walls[i % theme.walls.length] }));
+    b.position.set(x, h + b.geometry.parameters.height / 2, z); b.castShadow = b.receiveShadow = true; scene.add(b);
+  }
+}
+
+const fx = createFx(game); game.fx = fx;
+const post = createPost(game); game.post = post;
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); post.resize(innerWidth, innerHeight, 1); }
+addEventListener('resize', resize); resize();
+
+// ---- models: line-up / turntable
+const shelf = new THREE.Group(); scene.add(shelf);
+const fake = [];
+function mkEnemy(type, pos, opts = {}) {
+  const mesh = createEnemyMesh(type);
+  const e = { id: fake.length, type, pos: pos.clone(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), radius: opts.radius ?? modelRadius(type) * 0.75, hp: opts.hp ?? 2, maxHp: 2, alive: true, mesh, isBoss: type === 'carrier', state: 'cruise', spinY: opts.spin ?? 0 };
+  mesh.position.copy(e.pos); shelf.add(mesh); enemies.list.push(e); fake.push(e);
+  return e;
+}
+function clearEnemies() { for (const e of fake) e.mesh.removeFromParent(); fake.length = 0; enemies.list.length = 0; }
+const ORIGIN = new THREE.Vector3(-90, 0, 40);
+function lineup(types = MODEL_TYPES.filter(t => t !== 'carrier' && t !== 'carrierPod'), y = 22) {
+  clearEnemies();
+  const n = types.length;
+  types.forEach((t, i) => { const a = (i / n) * Math.PI * 2; mkEnemy(t, new THREE.Vector3(ORIGIN.x + Math.cos(a) * 13, heightAt(ORIGIN.x, ORIGIN.z) + y, ORIGIN.z + Math.sin(a) * 13), { spin: 0.6 }); });
+}
+/** Contact sheet: every type at the same on-screen size in a grid, angled 3/4 from the front. */
+function sheet(types = MODEL_TYPES, yaw = 2.5, cols = 4) {
+  clearEnemies();
+  const base = new THREE.Vector3(ORIGIN.x, heightAt(ORIGIN.x, ORIGIN.z) + 30, ORIGIN.z), gap = 6.2;
+  const rows = Math.ceil(types.length / cols);
+  types.forEach((t, i) => {
+    const c = i % cols, r = Math.floor(i / cols);
+    const e = mkEnemy(t, new THREE.Vector3(base.x + (c - (cols - 1) / 2) * gap, base.y + ((rows - 1) / 2 - r) * gap * 0.78, base.z));
+    const k = 2.5 / modelRadius(t); e.mesh.scale.setScalar(k); e.mesh.rotation.set(0.28, yaw, 0, 'YXZ'); e.quat.copy(e.mesh.quaternion);
+  });
+  freeCam = { pos: new THREE.Vector3(base.x, base.y + 9, base.z + 24), look: base.clone(), alive: false }; fly = null; turn = false;
+}
+/** One model close up. */
+function showcase(type, yaw = 2.4, pitch = 0.22, distK = 3.0) {
+  clearEnemies();
+  const e = mkEnemy(type, new THREE.Vector3(ORIGIN.x, heightAt(ORIGIN.x, ORIGIN.z) + 30, ORIGIN.z));
+  e.mesh.rotation.y = yaw; e.quat.copy(e.mesh.quaternion);
+  if (type === 'carrier') for (const o of [[12.5, -0.6, 6], [-12.5, -0.6, 6], [12.5, -0.6, -6], [-12.5, -0.6, -6]]) {
+    const pod = mkEnemy('carrierPod', new THREE.Vector3(...o).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(e.pos));
+    pod.mesh.rotation.y = yaw; pod.quat.copy(pod.mesh.quaternion);
+  }
+  orbit.target.copy(e.pos); orbit.yaw = 0.2; orbit.pitch = pitch; orbit.dist = modelRadius(type) * distK; freeCam = null; fly = null; turn = false;
+  return e;
+}
+let turn = false, orbit = { yaw: 0.6, pitch: 0.25, dist: 34, target: new THREE.Vector3(ORIGIN.x, heightAt(ORIGIN.x, ORIGIN.z) + 22, ORIGIN.z) };
+let freeCam = null;   // { pos, look }
+let fly = null;       // { speed }
+function placeCamera(dt) {
+  if (fly) {
+    player.alive = true; player.state = 'flying';
+    player.vel.set(-Math.sin(fly.yaw), 0, -Math.cos(fly.yaw)).multiplyScalar(fly.speed); player.speed = fly.speed; player.boosting = fly.speed > 40;
+    player.pos.addScaledVector(player.vel, dt); player.pos.y = Math.max(player.pos.y, surfaceAt(player.pos.x, player.pos.z) + (fly.agl ?? 3));
+    if (fly.agl != null) player.pos.y = surfaceAt(player.pos.x, player.pos.z) + fly.agl;
+    player.flight.thrust = 0.6; player.flight.armed = true;
+    camera.position.copy(player.pos); camera.rotation.set(fly.pitch ?? -0.05, fly.yaw, 0, 'YXZ');
+    return;
+  }
+  player.alive = !!freeCam?.alive; player.speed = 0; player.vel.set(0, 0, 0);
+  if (freeCam) { camera.position.copy(freeCam.pos); camera.lookAt(freeCam.look); player.pos.copy(freeCam.pos); return; }
+  if (turn) orbit.yaw += dt * 0.25;
+  const t = orbit.target, d = orbit.dist;
+  camera.position.set(t.x + Math.sin(orbit.yaw) * Math.cos(orbit.pitch) * d, t.y + Math.sin(orbit.pitch) * d, t.z + Math.cos(orbit.yaw) * Math.cos(orbit.pitch) * d);
+  camera.lookAt(t);
+  player.pos.copy(camera.position);
+}
+
+// ---- triggers
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const ahead = (d = 40, up = 0) => { const f = new THREE.Vector3(); camera.getWorldDirection(f); return camera.position.clone().addScaledVector(f, d).add(V(0, up, 0)); };
+function setConditions(id) {
+  const c = CONDITIONS[id] || CONDITIONS.day;
+  Object.assign(weather, { id, rain: c.rain, lightning: c.lightning, gust: c.gust, wind: c.wind, vis: c.vis });
+  const have = world.sky.moods.map(m => m.id), pick = c.moods.find(m => have.includes(m));
+  world.sky.setMood(pick ?? 0, 0); world.sky.setVisibility(c.vis);
+}
+function killEnemy(e, cause = 'ram') {
+  const i = enemies.list.indexOf(e); if (i >= 0) enemies.list.splice(i, 1);
+  e.mesh.removeFromParent(); e.alive = false;
+  game.events.emit('enemy:killed', { enemy: e, cause, pos: e.pos, byPlayer: true });
+}
+const sandbox = {
+  game, fx, post, camera, THREE, V, ahead,
+  setConditions, setMood: m => world.sky.setMood(m, 0),
+  lineup, clearEnemies, mkEnemy, sheet, showcase,
+  turntable(on = true) { turn = on; freeCam = null; fly = null; },
+  orbit(yaw, pitch, dist, target) { orbit.yaw = yaw; orbit.pitch = pitch; orbit.dist = dist; if (target) orbit.target.copy(target); freeCam = null; fly = null; },
+  look(pos, look, alive = false) { freeCam = { pos: pos.clone(), look: look.clone(), alive }; fly = null; },
+  fly(speed = 45, yaw = 0, agl = null, pitch = -0.05) { fly = speed > 0 ? { speed, yaw, agl, pitch } : null; if (fly) player.pos.copy(camera.position); },
+  explode(size = 2, pos = ahead(40)) { fx.explosion(pos, size, {}); return pos; },
+  ram(type = 'scout', pos = ahead(6)) {
+    const e = mkEnemy(type, pos); e.vel.set(0, 0, 8);
+    player.vel.set(0, 0, -45); player.alive = true; player.speed = 45;
+    game.events.emit('ram', { enemy: e, pos: e.pos, speed: 60, damage: 2, killed: true, boosted: true });
+    game.events.emit('fx:hitstop', { duration: 0.06 });
+    killEnemy(e, 'ram');
+  },
+  kill(type = 'bomber', pos = ahead(60, 10), cause = 'ram') { const e = mkEnemy(type, pos); e.vel.set(6, 0, 4); killEnemy(e, cause); return e; },
+  strike(pos = null) { fx.weather.strike(pos); },
+  splash(size = 3, pos = ahead(40)) { fx.splash(pos.x, pos.z, size); },
+  deflect(pos = ahead(4)) { const e = { pos, vel: V(0, 0, 0) }; game.events.emit('ram:deflect', { enemy: e, speed: 30, need: 42 }); },
+  takeoff() { player.alive = true; game.events.emit('player:takeoff', { pad: null }); },
+  landed(speed = 2) { game.events.emit('player:landed', { pad: null, speed, quality: 0.8 }); },
+  gust() { game.events.emit('mission:event', { id: 'gustfront' }); },
+  signal(v) { player.signal = v; }, jam(v) { game.systems.signal.jammed = v; }, battery(v) { player.battery = v; },
+  hit(amount = 30) { game.events.emit('player:damaged', { amount, hull: 50, cause: 'ram' }); },
+  advance(sec, step = 1 / 60) { for (let t = 0; t < sec; t += step) tick(step); },
+  info() { const i = renderer.info.render; return { calls: i.calls, tris: i.triangles, smoke: fx.smoke.count, glow: fx.glow.count, halos: fx.halo.count, rain: fx.weather.rainCount }; },
+};
+window.sandbox = sandbox;
+
+addEventListener('keydown', ev => {
+  const k = ev.key;
+  const conds = { 1: 'day', 2: 'dawn', 3: 'rain', 4: 'storm', 5: 'night', 6: 'stormnight' };
+  if (conds[k]) setConditions(conds[k]);
+  if (k === 't') { lineup(); sandbox.turntable(!turn); }
+  if (k === 'e') sandbox.explode(2 + Math.random() * 3);
+  if (k === 'r') sandbox.ram();
+  if (k === 'b') sandbox.kill('bomber');
+  if (k === 'c') sandbox.kill('carrier', ahead(140, 40));
+  if (k === 'l') sandbox.strike();
+  if (k === 'w') sandbox.splash();
+  if (k === 'd') sandbox.deflect();
+  if (k === 'g') sandbox.gust();
+  if (k === 'k') sandbox.takeoff();
+  if (k === 'f') sandbox.fly(fly ? 0 : 45, camera.rotation.y);
+  if (k === 's') player.signal = player.signal < 1 ? 1 : 0.15;
+  if (k === 'j') game.systems.signal.jammed = game.systems.signal.jammed ? 0 : 0.8;
+  if (k === 'p') player.battery = player.battery < 1 ? 1 : 0.05;
+  if (k === 'h') sandbox.hit();
+});
+let drag = null;
+addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; });
+addEventListener('mouseup', () => { drag = null; });
+addEventListener('mousemove', e => { if (!drag) return; orbit.yaw -= (e.clientX - drag[0]) * 0.005; orbit.pitch = Math.max(-0.4, Math.min(1.4, orbit.pitch + (e.clientY - drag[1]) * 0.005)); drag = [e.clientX, e.clientY]; });
+addEventListener('wheel', e => { orbit.dist = Math.max(5, Math.min(600, orbit.dist * (e.deltaY > 0 ? 1.1 : 0.9))); });
+
+// ---- loop
+function tick(dt) {
+  game.time.real += dt; game.time.now += dt; wTime += dt;
+  for (const e of enemies.list) {
+    if (e.spinY) { e.mesh.rotation.y += e.spinY * dt; e.quat.copy(e.mesh.quaternion); }
+    e.mesh.userData.tick?.(dt, e);
+  }
+  world.sky.update(dt, game.time.real);
+  world.wind.copy(windDir).multiplyScalar(weather.wind);
+  placeCamera(dt);
+  camera.updateMatrixWorld();
+  if (sunLight) { sunLight.target.position.copy(camera.position); sunLight.position.copy(camera.position).addScaledVector(world.sky.mood.sunDir, 400); sunLight.target.updateMatrixWorld(); }
+  fx.update(dt, dt * fx.timeScale);
+  if (fx.trauma > 0) { camera.position.x += (Math.random() - 0.5) * fx.trauma * 0.4; camera.position.y += (Math.random() - 0.5) * fx.trauma * 0.4; camera.updateMatrixWorld(); }
+  renderer.info.reset();
+  post.render(dt, game.time.real);
+}
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  tick(dt);
+  const i = renderer.info.render;
+  document.getElementById('info').textContent = `${weather.id}  calls ${i.calls}  tris ${i.triangles}  smoke ${fx.smoke.count} glow ${fx.glow.count} halo ${fx.halo.count} rain ${fx.weather.rainCount}`;
+}
+setConditions(q.get('cond') || 'day');
+lineup();
+if (q.get('turn') === '1') turn = true;
+if (q.get('hud') === '0') for (const id of ['help', 'info']) document.getElementById(id).style.display = 'none';
+requestAnimationFrame(frame);
+window.__ready = true;
+</script></body></html>

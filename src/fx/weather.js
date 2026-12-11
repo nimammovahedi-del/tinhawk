@@ -14,7 +14,7 @@ import { createSprites, SHAPE } from './particles.js';
 import { DECAL } from './decals.js';
 
 const T = registerTuning('weather', {
-  rainDrops: 2600, rainBox: 30, rainFall: 13, rainStretch: 0.045, rainAlpha: 0.42,
+  rainDrops: 2600, rainBox: 22, rainFall: 15, rainStretch: 0.05, rainAlpha: 0.42,
   mist: 1, leaves: 1, boltEvery: 11, boltWidth: 2.2,
 }, {
   rainDrops: { min: 0, max: 6000, step: 100 }, rainBox: { min: 10, max: 60, step: 1 }, rainFall: { min: 4, max: 30, step: 0.5 }, rainStretch: { min: 0, max: 0.15, step: 0.005 },
@@ -54,8 +54,8 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
       const g = surf(x, z), wet = w?.waterDepth ? w.waterDepth(x, z) > 0 : false;
       const lowGround = wet || g < (w?.waterLevel ?? -7) + 7;
       if (!lowGround && Math.random() > 0.22) continue;
-      M.x[i] = x; M.z[i] = z; M.y[i] = g + 2 + Math.random() * (lowGround ? 5 : 3);
-      M.s[i] = (lowGround ? 34 : 24) + Math.random() * 30; M.a[i] = lowGround ? 1 : 0.55; M.on[i] = 1;
+      M.s[i] = (lowGround ? 7 : 5) + Math.random() * 5;
+      M.x[i] = x; M.z[i] = z; M.y[i] = g + M.s[i] * 0.42 + Math.random() * (lowGround ? 3 : 1.5); M.a[i] = lowGround ? 1 : 0.55; M.on[i] = 1;
       return;
     }
     M.on[i] = 0;
@@ -197,7 +197,7 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
       if (want > 0) {
         const B = T.rainBox, fall = T.rainFall, wnd = fx.wind, cv = fx.camVel;
         if (!rainInit) { rainInit = true; }
-        rainCol.copy(fog ? fog.color : _c.set('#9aa0a4')).lerp(_c.set('#e4e8ec'), 0.55 - night * 0.3).multiplyScalar(1 + flashNow * 2.5);
+        rainCol.copy(fog ? fog.color : _c.set('#9aa0a4')).lerp(_c.set('#f4f6f8'), 0.8 - night * 0.35).multiplyScalar(1 + flashNow * 2.5);
         const a = T.rainAlpha * (0.55 + 0.45 * W.rain) * (1 - night * 0.35);
         for (let i = 0; i < want; i++) {
           const k = dk[i];
@@ -207,7 +207,7 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
           let y = cp.y + (((dy[i] * 2 * B - cp.y) % (2 * B)) + 3 * B) % (2 * B) - B;
           let z = cp.z + (((dz[i] * 2 * B - cp.z) % (2 * B)) + 3 * B) % (2 * B) - B;
           const vx = wnd.x * 0.9 - cv.x, vy = -fall * k - cv.y, vz = wnd.z * 0.9 - cv.z;
-          rain.putStreak(x, y, z, 0.014 + k * 0.008, rainCol.r, rainCol.g, rainCol.b, a * k, vx, vy, vz, T.rainStretch);
+          rain.putStreak(x, y, z, 0.018 + k * 0.012, rainCol.r, rainCol.g, rainCol.b, a * k, vx, vy, vz, T.rainStretch);
         }
         // splashes on the ground / water close below
         const g = surf(cp.x, cp.z), agl = cp.y - g;
@@ -256,7 +256,7 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
           if (!M.on[i] || Math.hypot(M.x[i] - cp.x, M.z[i] - cp.z) > 520) placeMist(i, cp.x, cp.z, !M.on[i]);
           if (!M.on[i]) continue;
           M.x[i] += fx.wind.x * 0.25 * dt; M.z[i] += fx.wind.z * 0.25 * dt;
-          mist.put(M.x[i], M.y[i], M.z[i], M.s[i] * 0.42, mistCol.r, mistCol.g, mistCol.b, 0.2 * Math.min(1, mistAmt) * M.a[i], SHAPE.MIST, 2.6, 0);
+          mist.put(M.x[i], M.y[i], M.z[i], M.s[i], mistCol.r, mistCol.g, mistCol.b, 0.3 * Math.min(1, mistAmt) * M.a[i], SHAPE.MIST, 6, 0);
         }
       }
       mist.finish(fx.clock);
@@ -287,9 +287,9 @@ export function createWeather(game, fx, { smoke, glow, decals }) {
             const x = cp.x - _w.x * (10 + Math.random() * 30) + rnd(25), z = cp.z - _w.z * (10 + Math.random() * 30) + rnd(25);
             const wet = w.waterDepth ? w.waterDepth(x, z) > 0 : false;
             if (wet && W.rain < 0.2) continue;
-            const y = surf(x, z) + 0.6;
-            const j = smoke.spawn(x, y, z, fx.wind.x, 0.6, fx.wind.z, 3 + Math.random() * 2, 1.5, 7 + Math.random() * 5, SHAPE.SMOKE);
-            smoke.color(j, wet ? mistCol : dustCol, wet ? mistCol : dustCol, 0.22, 0); smoke.motion(j, 1.2, -0.25, 1);
+            const sz = 3 + Math.random() * 3, y = surf(x, z) + sz * 0.45;
+            const j = smoke.spawn(x, y, z, fx.wind.x, 0.6, fx.wind.z, 3 + Math.random() * 2, 1, sz, SHAPE.SMOKE);
+            smoke.color(j, wet ? mistCol : dustCol, wet ? mistCol : dustCol, 0.14, 0); smoke.motion(j, 1.2, -0.25, 1);
           }
         }
       }

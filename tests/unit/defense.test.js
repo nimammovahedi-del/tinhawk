@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { makeTestGame, run } from './helpers.js';
 import { createDefense } from '../../src/systems/defense.js';
 import { TUNING } from '../../src/config.js';
+import { heightAt } from '../../src/world/terrain.js';
 
 function setup() {
   const game = makeTestGame();
@@ -187,4 +188,42 @@ test('reset restores everything and re-arms critical and game over', () => {
   killSite(game, defense, 'plant', 1);
   assert.equal(names(game).filter(n => n === 'game:over').length, 1);
   assert.equal(names(game).filter(n => n === 'site:critical').length, 1);
+});
+
+// ---------------------------------------------------------------- campaign update
+test('campaign mode: defense never emits game:over, the director decides', () => {
+  const { game, defense } = setup();
+  game.mode = 'campaign';
+  killSite(game, defense, 'plant', 1);
+  killSite(game, defense, 'village', 1);
+  assert.equal(names(game).includes('game:over'), false);
+  assert.ok(names(game).includes('site:critical'));
+  assert.ok(defense.integrity('plant') < 0.35);
+});
+
+test('dynamic sites: any site id in world.targets appears in defense.sites; addTarget / removeTarget', () => {
+  const { game, defense } = setup();
+  const truck = { id: 'truck-1', site: 'convoy', kind: 'truck', name: 'Truck 1', pos: new THREE.Vector3(0, 0, 0), radius: 4, height: 4, hp: 100, maxHp: 100, alive: true, weight: 1, mobile: true, vel: new THREE.Vector3() };
+  defense.addTarget(truck);
+  assert.ok(game.world.targets.includes(truck));
+  assert.equal(defense.sites.convoy.total, 1);
+  assert.ok(defense.siteIds.includes('convoy'));
+  defense.damageTarget(truck, 40, truck.pos);
+  assert.equal(defense.integrity('convoy'), 0.6);
+  assert.equal(defense.sites.convoy.underAttack, true);
+  // mobile targets are hit where they are now
+  truck.pos.set(500, heightAt(500, 500), 500);
+  defense.damageArea(new THREE.Vector3(500, truck.pos.y + 1, 500), 10, 30, 'bomb');
+  assert.equal(truck.hp, 30);
+  defense.removeTarget(truck);
+  assert.ok(!game.world.targets.includes(truck));
+  assert.equal(defense.sites.convoy.total, 0);
+  defense.reset();
+  assert.equal(defense.sites.convoy, undefined, 'stale mission sites dropped on reset');
+  assert.ok(defense.sites.village && defense.sites.plant && defense.sites.relay);
+  // an extra site enabled by the world (bridge / farms) is picked up by refresh
+  game.world.targets.push({ id: 'b', site: 'bridge', pos: new THREE.Vector3(), radius: 5, height: 5, hp: 10, maxHp: 10, alive: true });
+  defense.refresh();
+  assert.equal(defense.sites.bridge.total, 1);
+  assert.equal(defense.integrity('nowhere'), 1);
 });

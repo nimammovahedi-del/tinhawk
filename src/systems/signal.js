@@ -2,7 +2,8 @@
 // terrain line of sight, play-area bounds and enemy jamming.
 //
 //   signal.quality 0..1, signal.range (mast range), signal.lostFor, signal.losBlocked
-//   signal.addSource(pos, range, { name }) -> source   extra repeater (pos is copied)
+//   signal.addSource(pos, range, { name, height, los }) -> source   extra repeater (pos is copied). Repeaters are
+//                                                      not line-of-sight tested unless los: true (they sit high on masts)
 //   signal.removeSource(source), signal.clearSources()  (reset() clears them too)
 //   signal.sources                                     extra sources [{ pos, range, name, los }]
 //   signal.jammed 0..1                                 from enemies with def.jam (or e.jam) = { radius, strength }
@@ -81,7 +82,7 @@ export function createSignal(game) {
   game.events.on('player:takeoff', () => { snap = true; signal.lostFor = 0; lost = lostFired = false; });
 
   function addSource(pos, range = 900, o = {}) {
-    const s = { pos: new THREE.Vector3(pos.x, pos.y ?? heightAt(pos.x, pos.z), pos.z), range, name: o.name || 'Repeater', height: o.height ?? 12, los: 1, losTarget: 1, alive: true };
+    const s = { pos: new THREE.Vector3(pos.x, pos.y ?? heightAt(pos.x, pos.z), pos.z), range, name: o.name || 'Repeater', height: o.height ?? 12, testLos: !!o.los, los: 1, losTarget: 1, alive: true };
     sources.push(s);
     snap = true;
     return s;
@@ -111,7 +112,7 @@ export function createSignal(game) {
     _st.set(s.pos.x, s.pos.y + s.height, s.pos.z);
     const d = _st.distanceTo(p.pos);
     const q = 1 - smoothstep(s.range * T.fullFraction, s.range, d);
-    if (testLos) s.losTarget = segmentHitsTerrain(_st, p.pos, T.losClearance, 12) >= 0 ? T.losBlockedFactor : 1;
+    if (testLos && s.testLos) s.losTarget = segmentHitsTerrain(_st, p.pos, T.losClearance, 12) >= 0 ? T.losBlockedFactor : 1;
     s.los = snap ? s.losTarget : damp(s.los, s.losTarget, T.losSmooth, dt);
     return q * s.los;
   }
@@ -129,7 +130,17 @@ export function createSignal(game) {
         if (j > 0.01) { n++; keep *= 1 - j; }
       }
     }
-    const target = Math.min(T.jamMax, 1 - keep);
+    // the enemy manager knows each jammer's live strength (spin-up, weaker while relocating): prefer it
+    let level = 1 - keep;
+    if (n > 0 && en && typeof en.jamAt === 'function') {
+      let live = en.jamAt(p.pos);
+      if (!(live >= 0)) live = level;
+      // stand-ins (e.jam without def.jam) are not known to the manager: combine them on top
+      let extra = 1;
+      for (let i = 0; i < en.list.length; i++) { const e = en.list[i]; if (e.alive && e.jam && !(e.def && e.def.jam)) extra *= 1 - jamAt(e.pos.distanceTo(p.pos), e.jam); }
+      level = 1 - (1 - live) * extra;
+    }
+    const target = Math.min(T.jamMax, level);
     signal.jammers = n;
     signal.jammed = damp(signal.jammed, target, T.jamLambda, dt);
     if (signal.jammed < 0.002 && target === 0) signal.jammed = 0;
@@ -145,7 +156,10 @@ export function createSignal(game) {
     if (!p) return;
     if (game.state && game.state !== 'playing') return;
     updateJam(dt);
-    if (p.state !== 'flying') { signal.lostFor = 0; return; }
+    if (p.state === 'dead' || p.alive === false) { signal.lostFor = 0; return; }
+    // the link is computed on the ground too (the OSD shows LQ on the pad), but only a drone in the air
+    // ('launching' or 'flying') can be lost to it: never one that is ready, landed or flipped
+    const piloting = p.state === 'flying' || p.state === 'launching';
 
     const m = findMast();
     const rangeTarget = T.baseRange * (m && !m.alive ? T.destroyedRangeMult : 1);
@@ -182,6 +196,7 @@ export function createSignal(game) {
     const q = signal.quality;
     p.signal = q;
 
+    if (!piloting) { signal.lostFor = 0; lost = lostFired = false; return; }
     if (!weak && q < T.weakBelow) { weak = true; game.events.emit('signal:weak', { quality: q }); }
     else if (weak && q > T.restoredAbove) { weak = false; game.events.emit('signal:restored', { quality: q }); }
 

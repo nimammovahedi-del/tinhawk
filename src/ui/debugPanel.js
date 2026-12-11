@@ -208,9 +208,16 @@ export function createDebugPanel(game) {
     const lines = [`FPS ${fps.toFixed(0)}`];
     if (fl && fl.pos) {
       const h = game?.world?.heightAt ? game.world.heightAt(fl.pos.x, fl.pos.z) : 0;
-      lines.push(`speed ${(fl.speed ?? 0).toFixed(1)} m/s`, `alt ${fl.pos.y.toFixed(0)} m`,
-        `AGL ${(fl.pos.y - h).toFixed(1)} m`, `boost ${Math.round((fl.boostCharge ?? p?.boost ?? 0) * 100)}%${fl.boosting ? ' ON' : ''}`,
-        `thr ${(fl.throttle ?? 0).toFixed(2)}`, `bank ${((fl.roll ?? 0) * 57.3).toFixed(0)} deg`);
+      const agl = typeof fl.aglHint === 'number' ? fl.aglHint : fl.pos.y - h;
+      lines.push(`speed ${(fl.speed ?? 0).toFixed(1)} m/s`, `air ${(fl.airspeed ?? fl.speed ?? 0).toFixed(1)} m/s`,
+        `alt ${fl.pos.y.toFixed(0)} m`, `AGL ${agl.toFixed(1)} m`,
+        `mode ${fl.mode ?? '-'}${fl.rigid ? ' rigid' : ''}`, `${fl.armed ? 'ARMED' : 'disarmed'}${fl.grounded ? ' gnd' : ''}`,
+        `thrust ${((fl.thrust ?? 0) * 100).toFixed(0)}%`, `stick ${((fl.collective ?? 0) * 100).toFixed(0)}%`,
+        `g ${(fl.gLoad ?? 1).toFixed(2)}`, `tilt ${((fl.tilt ?? 0) * 57.3).toFixed(0)} deg`,
+        `boost ${Math.round((fl.boostCharge ?? p?.boost ?? 0) * 100)}%${fl.boosting ? ' ON' : ''}`, `bank ${((fl.roll ?? 0) * 57.3).toFixed(0)} deg`,
+        `wash ${((fl.propWash ?? 0) * 100).toFixed(0)}%`, `state ${p?.state ?? '-'}`);
+      const b = game?.systems?.battery;
+      if (b && typeof b.voltage === 'number') lines.push(`bat ${(b.level * 100).toFixed(0)}% ${b.voltage.toFixed(2)}V`, `${b.amps.toFixed(0)}A ${b.mah.toFixed(0)}mAh`);
     }
     for (const k in extra) lines.push(`${k} ${typeof extra[k] === 'number' ? +extra[k].toFixed(2) : extra[k]}`);
     roEl.innerHTML = lines.map(l => `<span>${l}</span>`).join('');

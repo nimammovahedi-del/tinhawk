@@ -49,6 +49,7 @@ export const ENEMY_TYPES = {
     diveAccel: 30, diveEntryAccel: 42, diveEntryTime: 1.1, diveTurnAccel: 9,
     diveAngle: 38 * Math.PI / 180, cruiseAlt: 140,
     diveGap: 1.6,        // squads: seconds between dives (staggered)
+    jinkRange: 80, jinkTime: 0.7, jinkSpeed: 34,   // one jink from a close player before it commits
     damage: 45, score: 200, threat: 3,
     alt: [110, 170], clearance: 40, lookTime: 3, lookMin: 60,
     terminalRange: 0, separation: 10, mass: 1.3, ramHull: 3, bumpHull: 14,
@@ -62,7 +63,7 @@ export const ENEMY_TYPES = {
     damage: 20, score: 300, threat: 3,
     alt: [112, 125], bombAlt: 115, clearance: 45, lookTime: 4, lookMin: 60,
     terminalRange: 0, separation: 14, mass: 3, ramHull: 4, bumpHull: 18,
-    bomb: { damage: 30, splash: 18, radius: 0.7, cooldown: 1.3, perPass: 2, egressTime: 5, maxRunTime: 45 },
+    bomb: { damage: 30, splash: 18, radius: 0.7, cooldown: 1.3, perPass: 2, egressTime: 5, maxRunTime: 45, maxPasses: 4 },   // then it leaves (enemy:escaped)
     prefs: { village: 0.9, plant: 1.5, relay: 0.7 },
     visual: { pitchFollow: 0.1, tilt: 0.02, bank: 0.05, maxBank: 0.4 },
     size: 3.6,
@@ -139,6 +140,7 @@ export const ENEMY_TYPES = {
     loiterRadius: 60, loiterSpeed: 11,
     relocateRange: 170,            // player inside this (and closing or near) -> run to a new station
     relocateCooldown: 4, relocateMin: 260,   // min distance between stations
+    anchorRange: 900,              // stations stay within this of opts.anchor (default: the relay) and inside the play area
     jamWhileMoving: 0.45,          // fraction of jam strength while relocating
     jamSpinUp: 2.5,                // s to reach full strength once on station
     prefs: { village: 0.8, plant: 1.0, relay: 2.2 },
@@ -150,9 +152,18 @@ export const ENEMY_TYPES = {
   // second, so it can be out-turned, dragged into the ground or a gorge wall, or rammed side-on.
   hunter: {
     id: 'hunter', name: 'Hunter', label: 'HNT', brain: 'hunter', role: 'hunter', huntsPlayer: true,
-    hint: 'Hunts you. Out-turn it, drag it into the ground, or ram it side-on at speed.',
-    radius: 1.8, hp: 1, speed: 36, attackSpeed: 50, accel: 24, turnAccel: 26,
-    attackTurnAccel: 24, attackAccel: 30,
+    hint: 'Hunts you. Boost away from a run, break hard when it locks on, drag it into the ground or hide low in the trench, and ram it side-on or from behind: nose to nose you both get hurt.',
+    // Speeds are relative to the player (ai.js playerRef: live TUNING.flight cruise / boost):
+    // pursuit = cruise + pursueOver, far pursuit + farOver more, ram run = boost - attackUnderBoost.
+    // speed / attackSpeed below are nominal values for HUD and docs only.
+    radius: 1.8, hp: 1, speed: 46, attackSpeed: 55, accel: 26, turnAccel: 30,
+    pursueOver: 4, farOver: 6, attackUnderBoost: 3,
+    attackTurnFrac: 0.75,          // run turn accel = this x the player's max lateral accel (x skill 0.8..1.2)
+    commitMargin: 0.8,
+    turnFollow: 0.45,
+    terminalLead: 60,              // inside this a run leads the full intercept time               // commit check: + this x (run speed x his turn rate) of sideways accel
+    attackPull: 0.45,              // nose-down in a run it pulls up at only this x its turn accel             // commit only if the sideways accel needed to connect is under this x its limit
+    attackAccel: 30,
     damage: 0, score: 450, threat: 3,
     alt: [60, 100], clearance: 14, lookTime: 2.2, lookMin: 40,
     attackClearance: 3, attackLook: 0.55, attackClimb: 16,   // committed: short look-ahead, weak pull-up
@@ -160,12 +171,16 @@ export const ENEMY_TYPES = {
     detectRange: 750,              // sees an airborne player this far (with line of sight)
     commitRange: 210, commitCone: 0.6,   // cos of the max off-nose angle to start a run
     commitMin: 70,                 // closer than this it opens the distance before a run
-    attackTime: 5,                 // max seconds of one run (it only commits when it can arrive in ~75% of this)
+    attackTime: 6,                 // max seconds of one run (it only commits when it can arrive in ~75% of this)
     breakCone: 0.25,               // cos: player this far off the nose during a run = out-turned
-    extendTime: 2.2, reattackDelay: 1.2,
+    extendTime: 2.2, reattackDelay: 3,
+    extendBand: 25,                // break-off climb stays below altPref + this above the ground
+    freshDist: 260,                // after 3 repositions in a row it extends until this far, then a fresh approach
+    evadeTime: 1.5,                // player on its tail: hard break turn this long
     hitDamage: 42,                 // hull damage when it rams the player (scaled by its closing speed)
     hitKnock: 16,
     searchTime: 8,                 // circles the last known position this long after losing the player
+    shadowAlt: 14,                 // player this low inside the river trench / gorge = radar shadow, no lock
     prefs: { village: 1, plant: 1, relay: 1 },
     visual: { pitchFollow: 0.85, tilt: 0.006, bank: 0.045, maxBank: 1.25 },
     size: 1.9,
@@ -175,7 +190,10 @@ export const ENEMY_TYPES = {
   courier: {
     id: 'courier', name: 'Courier', label: 'CUR', brain: 'courier', role: 'runner',
     hint: 'Runs a route low and fast. Boost to catch it, or cut the corner and wait for it.',
-    radius: 1.7, hp: 1, speed: 44, jinkSpeed: 48, accel: 26, turnAccel: 46,
+    // speeds relative to the player: cruise = his level top speed + cruiseOver (catchable on boost),
+    // jinking costs jinkLoss m/s. speed / jinkSpeed are nominal values for HUD and docs only.
+    radius: 1.7, hp: 1, speed: 45, jinkSpeed: 40, accel: 26, turnAccel: 46,
+    cruiseOver: 3, jinkLoss: 6,
     damage: 0, score: 600, threat: 3,
     alt: [6, 9], clearance: 4, lookTime: 1.4, lookMin: 30,
     terminalRange: 0, separation: 8, mass: 0.9, ramHull: 2, bumpHull: 10,
@@ -189,12 +207,16 @@ export const ENEMY_TYPES = {
   // Armoured raider: slow, steady, heavy impact. Rams below armorSpeed closing speed bounce off.
   heavy: {
     id: 'heavy', name: 'Armoured raider', label: 'ARM', brain: 'heavy', role: 'armour',
-    hint: 'Armoured. Only a ram above 42 m/s closing counts: boost or dive into it.',
-    radius: 3.4, hp: 2, speed: 16, accel: 8, turnAccel: 7,
+    hint: 'Armoured, 3 hits. A ram needs 42 m/s of your own speed (boost or dive), 32 m/s from behind or above. It turns its nose to face you.',
+    radius: 3.4, hp: 3, speed: 16, accel: 8, turnAccel: 7,
     damage: 60, score: 700, threat: 3,
     alt: [45, 70], clearance: 20, lookTime: 3.5, lookMin: 60,
     terminalRange: 110, separation: 16, mass: 8, ramHull: 6, bumpHull: 18,
-    armorSpeed: 42, deflectHull: 14, deflectKnock: 14,
+    // The PLAYER's own speed a ram needs: his total speed when the hit lies within armorCone of his
+    // flight direction, else his speed along the contact normal. Rear / top hits need weakSpot x that.
+    armorSpeed: 42, armorCone: 50 * Math.PI / 180, weakSpot: 0.75,
+    deflectHull: 8, deflectKnock: 14, deflectCooldown: 1,
+    braceRange: 230,               // a closing player inside this: it swings its armoured nose toward him
     prefs: { village: 1.0, plant: 1.3, relay: 0.8, bridge: 1.6 },
     visual: { pitchFollow: 0.15, tilt: 0.01, bank: 0.03, maxBank: 0.35 },
     size: 3.8,

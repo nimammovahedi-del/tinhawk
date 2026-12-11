@@ -154,3 +154,32 @@ test('localStorage is optional and guarded; persisted best is used when present'
     assert.doesNotThrow(() => createScore(makeTestGame()).save());
   } finally { delete globalThis.localStorage; }
 });
+
+// ---------------------------------------------------------------- campaign update
+import { medalFor, betterMedal } from '../../src/systems/score.js';
+test('skill:bonus adds points with the combo and counts by kind', () => {
+  const game = makeTestGame();
+  const score = createScore(game);
+  game.events.emit('skill:bonus', { kind: 'underbridge', points: 250, label: 'Under the bridge', pos: new THREE.Vector3() });
+  assert.equal(score.score, 250);
+  assert.equal(score.stats.skillPoints, 250);
+  assert.equal(score.stats.skillByKind.underbridge, 1);
+  const add = game.eventLog.filter(e => e.name === 'score:add').at(-1).payload;
+  assert.equal(add.label, 'UNDER THE BRIDGE');
+  game.events.emit('skill:bonus', { kind: 'x', points: 0 });
+  assert.equal(score.score, 250);
+  game.events.emit('ram:deflect', {}); assert.equal(score.stats.deflects, 1);
+});
+test('medalFor thresholds and betterMedal', () => {
+  const m = { bronze: 100, silver: 200, gold: 300 };
+  assert.equal(medalFor(99, m), null); assert.equal(medalFor(100, m), 'bronze'); assert.equal(medalFor(250, m), 'silver'); assert.equal(medalFor(300, m), 'gold');
+  assert.equal(medalFor(1000, null), null);
+  assert.equal(betterMedal('silver', 'bronze'), 'silver'); assert.equal(betterMedal(null, 'gold'), 'gold'); assert.equal(betterMedal(null, null), null);
+});
+test('campaign runs do not touch the endless best score', () => {
+  const game = makeTestGame({ mode: 'campaign' });
+  const score = createScore(game);
+  const best = score.best;
+  score.award(99999, 'OBJECTIVE');
+  assert.equal(score.best, best);
+});

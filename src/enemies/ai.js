@@ -23,8 +23,9 @@
 // The ground for enemies is world.surfaceAt (water counts as ground).
 import * as THREE from 'three';
 import { clamp, lerp, angleDelta } from '../core/math.js';
-import { heightAt as terrainHeight, segmentHitsTerrain, WATER_LEVEL, inBounds } from '../world/terrain.js';
+import { heightAt as terrainHeight, segmentHitsTerrain, WATER_LEVEL, inBounds, riverDist, gorgeDist, gorgeFloorAt, riverHalfAt } from '../world/terrain.js';
 import { LAYOUT } from '../world/layout.js';
+import { TUNING } from '../config.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -49,6 +50,20 @@ export function isAirborne(p) {
   if (!p || !p.alive || !p.pos) return false;
   const s = p.state;
   return s == null || s === 'flying' || s === 'launching';
+}
+
+const _ref = { cruise: 44, boost: 60, lat: 44 };
+/**
+ * The player's measured performance, the shared reference for enemy speeds: level full-throttle
+ * top speed, boost top speed and max sideways accel (enemies tuning playerCruise / playerBoost /
+ * playerLatAccel, matched to src/player/flight.js: level 42-45 m/s, boost about 56-63, an 80 degree
+ * bank holds about 4.5 g). Hunter / courier speeds are offsets from these, so retuning the
+ * player means updating three numbers. Returns a shared object: read it, do not keep it.
+ */
+export function playerRef() {
+  const en = TUNING.enemies;
+  _ref.cruise = en?.playerCruise ?? 44; _ref.boost = en?.playerBoost ?? 60; _ref.lat = en?.playerLatAccel ?? 44;
+  return _ref;
 }
 
 /** Skill factor: 1 at skill 0.5, 1 - spread at skill 0, 1 + spread at skill 1. */
@@ -646,7 +661,7 @@ function planDive(e, ctx) {
     if (segmentHitsTerrain(_s2, e.aim, 2, 8) >= 0) sc -= 6;
     if (!inBounds(_s2.x, _s2.z, 150)) sc -= 4;
     if (ctx.airborne) sc += Math.min(600, Math.hypot(_s2.x - p.pos.x, _s2.z - p.pos.z)) / 300 * sk(e, 0.5);
-    if (s) for (const o of s.bearings) if (Math.abs(angleDelta(o, b)) < 0.9) sc -= 2.5;
+    if (s) for (const o of s.bearings) if (Math.abs(angleDelta(o, b)) < 0.9) sc -= 6;
     if (sc > best) { best = sc; bb = b; }
   }
   e.diveBearing = bb; e.planned = true;
@@ -664,6 +679,24 @@ function kamikazeBrain(e, ctx, desired) {
     e.lonMax = def.diveAccel;
     e.latMax = e.timer < def.diveEntryTime ? def.diveEntryAccel : def.diveTurnAccel;
     seek(e, e.aim, def.diveSpeed, desired);
+    return;
+  }
+  if (e.state === 'jink') {
+    e.timer -= ctx.dt;
+    e.speedCap = def.jinkSpeed;
+    desired.copy(e.jinkDir).multiplyScalar(def.jinkSpeed);
+    if (e.timer > 0) return;
+    e.state = 'cruise';
+  }
+  // one sharp jink when the player gets close before it has committed
+  if (!e.jinked && ctx.airborne && threatClosing(e, ctx, def.jinkRange * sk(e, 0.25)) > 5) {
+    e.jinked = true;
+    breakDir(e, ctx, e.jinkDir);
+    e.jinkDir.y = Math.max(e.jinkDir.y, 0.1);       // never jink down into the dive early
+    e.jinkDir.normalize();
+    e.state = 'jink'; e.timer = def.jinkTime;
+    ctx.manager.emit('enemy:evade', { enemy: e });
+    desired.copy(e.jinkDir).multiplyScalar(def.jinkSpeed);
     return;
   }
   ensureTarget(e, ctx);
@@ -708,6 +741,16 @@ function kamikazeBrain(e, ctx, desired) {
 function bomberBrain(e, ctx, desired) {
   const def = e.def, B = def.bomb, g = ctx.T.gravity;
   e.bombCd -= ctx.dt;
+  if (e.state === 'leave') {
+    // bombed out: head straight out of the valley and escape at the rim
+    const r = Math.hypot(e.pos.x, e.pos.z) || 1;
+    desired.set((e.pos.x / r) * def.speed * 1.2, 0, (e.pos.z / r) * def.speed * 1.2);
+    e.speedCap = def.speed * 1.2; e.noContain = true;
+    holdAltitude(e, groundAhead(e, ctx, 3) + e.altPref, def.speed, desired, 0.5);
+    bomberDodge(e, ctx, desired);
+    if (r > LAYOUT.playRadius - 80) { ctx.manager.emit('enemy:escaped', { enemy: e, pos: e.pos }); ctx.manager.kill(e, 'escape'); }
+    return;
+  }
   if (e.state === 'egress') {
     e.timer -= ctx.dt;
     if (e.target && e.target.alive) aimAt(e, ctx);
@@ -719,6 +762,8 @@ function bomberBrain(e, ctx, desired) {
     bomberDodge(e, ctx, desired);
     tryDrop(e, ctx, g, B);
     if (e.timer <= 0) {
+      e.passes++;
+      if (e.passes >= B.maxPasses) { e.state = 'leave'; return; }
       e.state = 'run'; e.runTime = 0; e.passDrops = 0;
       const old = e.target;
       e.target = pickTarget(e, ctx, { exclude: old, site: old?.site });
@@ -746,7 +791,8 @@ function bomberDodge(e, ctx, desired) {
   const side = (p.pos.x - e.pos.x) * -fz + (p.pos.z - e.pos.z) * fx;   // + = player on the right
   const k = def.speed * 0.55 * (ctx.now - (e.screenedAt ?? -9) < 0.5 ? 1.3 : 1) * sk(e, 0.4);
   desired.x -= -fz * Math.sign(side || 1) * k; desired.z -= fx * Math.sign(side || 1) * k;
-  desired.y += 3;
+  // chased from below: climb away from him (he loses speed climbing after it)
+  desired.y += p.pos.y < e.pos.y - 5 ? 9 * sk(e, 0.4) : 3;
 }
 
 /** Drop a bomb if the ballistic impact point lands on an alive target (mobile targets: predicted). */
@@ -913,7 +959,11 @@ function attachedBrain() { /* pods are positioned by the manager */ }
 /** Pick a jamming station around the target's site: a short hop, or far from `avoid` when running. */
 function chooseStation(e, ctx, avoid) {
   const def = e.def, t = e.target;
-  const cx = t ? t.pos.x : 0, cz = t ? t.pos.z : 0;
+  let cx = t ? t.pos.x : 0, cz = t ? t.pos.z : 0;
+  // stay reachable: stations within def.anchorRange of the anchor (opts.anchor or the relay)
+  const A = e.anchor || LAYOUT.sites.relay, AR = def.anchorRange;
+  const ad = Math.hypot(cx - A.x, cz - A.z);
+  if (ad > AR - def.standoff[0]) { const k = (AR - def.standoff[0]) / ad; cx = A.x + (cx - A.x) * k; cz = A.z + (cz - A.z) * k; }
   e.stationSite = t ? t.site : null;
   const base = Math.atan2(e.pos.z - cz, e.pos.x - cx);
   let best = -Infinity, bx = e.pos.x, bz = e.pos.z;
@@ -921,7 +971,7 @@ function chooseStation(e, ctx, avoid) {
     const a = base + (k / 12) * Math.PI * 2;
     const R = lerp(def.standoff[0], def.standoff[1], ctx.rng());
     const x = cx + Math.cos(a) * R, z = cz + Math.sin(a) * R;
-    if (!inBounds(x, z, 170)) continue;
+    if (!inBounds(x, z, 170) || Math.hypot(x - A.x, z - A.z) > AR) continue;
     let s = -Math.abs(angleDelta(base, a)) * (avoid ? 0.25 : 1.2);
     s -= Math.max(0, hAt(ctx, x, z) - 110) * 0.02;            // not over the mountain tops
     if (avoid) {
@@ -931,6 +981,7 @@ function chooseStation(e, ctx, avoid) {
     s += ctx.rng() * 0.3;
     if (s > best) { best = s; bx = x; bz = z; }
   }
+  if (best === -Infinity) { bx = lerp(A.x, cx, 0.5); bz = lerp(A.z, cz, 0.5); }   // nothing valid: between anchor and site
   e.home.set(bx, 0, bz);
   e.stationSet = true;
 }
@@ -1003,12 +1054,34 @@ export function jamLevelAt(list, pos) {
 
 // ------------------------------------------------------------------------- hunter
 
-/** Sees the airborne player: in range and terrain line of sight (cached 0.2 s). */
+const _rd = { d: 0, s: 0 };
+/**
+ * Radar shadow: the player is low inside the river trench or the gorge (below the rim), where
+ * hunters cannot hold a lock. Pure function of a position; see also seePlayer (terrain LOS).
+ */
+export function inRadarShadow(pos, ctx, shadowAlt = 14) {
+  const h = (ctx.game.world?.heightAt || terrainHeight)(pos.x, pos.z);
+  const surf = h > WATER_LEVEL ? h : WATER_LEVEL;
+  if (pos.y - surf > shadowAlt) return false;
+  const rd = riverDist(pos.x, pos.z, _rd);
+  if (rd < riverHalfAt(_rd.s) + 22 && pos.y < WATER_LEVEL + shadowAlt + 4) return true;
+  const gd = gorgeDist(pos.x, pos.z, _rd);
+  if (gd < 48 && pos.y < gorgeFloorAt(_rd.s) + shadowAlt + 6) return true;
+  return false;
+}
+
+/** Sees the airborne player: in range, not in a radar shadow, terrain line of sight (cached 0.2 s). */
 function seePlayer(e, ctx) {
   if (!ctx.airborne) return false;
   const p = ctx.player;
-  if (e.pos.distanceTo(p.pos) > e.def.detectRange * sk(e, 0.25)) return false;
-  if (ctx.now >= e.losPAt) { e.losPAt = ctx.now + 0.2; e.losP = segmentHitsTerrain(e.pos, p.pos, 0.3, 8) < 0; }
+  const d = e.pos.distanceTo(p.pos);
+  if (d > e.def.detectRange * sk(e, 0.25)) return false;
+  if (ctx.now >= e.losPAt) {
+    e.losPAt = ctx.now + 0.2;
+    // right on top of him (< 40 m) the shadow does not help any more
+    e.shadow = d > 40 && inRadarShadow(p.pos, ctx, e.def.shadowAlt);
+    e.losP = !e.shadow && segmentHitsTerrain(e.pos, p.pos, 0.3, 8) < 0;
+  }
   return e.losP;
 }
 
@@ -1018,6 +1091,18 @@ function leadFactor(e, p, d) {
   if (ps < 1 || d < 1e-3) return 1;
   const c = ((e.pos.x - p.pos.x) * p.vel.x + (e.pos.y - p.pos.y) * p.vel.y + (e.pos.z - p.pos.z) * p.vel.z) / (d * ps);
   return clamp(0.5 - 0.5 * c, 0, 1);
+}
+
+/**
+ * Where the player will be in tau seconds if he keeps turning at his current rate (e.pW, yaw
+ * rate smoothed by the hunter): a turning target is led around its circle, a straight one along
+ * the line. A sudden hard break after the prediction was made is what beats it.
+ */
+function predictPlayer(e, p, tau, out) {
+  const w = e.pW, vx = p.vel.x, vz = p.vel.z;
+  if (Math.abs(w) < 1e-3) return out.set(p.pos.x + vx * tau, p.pos.y + p.vel.y * tau, p.pos.z + vz * tau);
+  const th = w * tau, A = Math.sin(th) / w, B = (1 - Math.cos(th)) / w;
+  return out.set(p.pos.x + A * vx + B * vz, p.pos.y + p.vel.y * tau, p.pos.z + A * vz - B * vx);
 }
 
 /** End a ram run: lock off, extend straight away and come round again later. */
@@ -1040,9 +1125,45 @@ export function breakOff(e, ctx, reason = 'break') {
  */
 function hunterBrain(e, ctx, desired) {
   const def = e.def, p = ctx.player, now = ctx.now, dt = ctx.dt;
+  const R = playerRef();
+  // speeds relative to the player: pursuit a little above his cruise, far pursuit more, the run
+  // itself below his boost (boosting away escapes a run, cruising away does not)
+  const vPursue = R.cruise + def.pursueOver, vFar = vPursue + def.farOver, vAttack = R.boost - def.attackUnderBoost;
+  const latAttack = R.lat * def.attackTurnFrac * sk(e, 0.2);
   ensureTarget(e, ctx);
   const see = seePlayer(e, ctx);
-  if (see) { e.home.copy(p.pos); e.seenAt = now; }
+  if (see) {
+    e.home.copy(p.pos); e.seenAt = now;
+    if (p.vel.x * p.vel.x + p.vel.z * p.vel.z > 4) {            // his turn rate, smoothed
+      const psi = Math.atan2(p.vel.x, p.vel.z);
+      if (e.pPsi !== null && dt > 0) e.pW += (clamp(angleDelta(e.pPsi, psi) / dt, -3, 3) - e.pW) * Math.min(1, dt * 5);
+      e.pPsi = psi;
+    }
+  } else e.pPsi = null;
+  e.evadeCd -= dt;
+
+  // the player is sitting on its tail, or coming at it nose to nose fast: break hard sideways
+  // into a turn (toward his side) instead of running straight or trading
+  if (see && e.state !== 'attack' && e.state !== 'evade' && e.evadeCd <= 0) {
+    _s1.subVectors(p.pos, e.pos);
+    const d = _s1.length(), vs = e.vel.length(), ps = p.vel.length();
+    const behind = vs > 5 && e.vel.dot(_s1) / (vs * d) < -0.3;
+    const headOn = ps > R.cruise * 0.8 && -p.vel.dot(_s1) / (ps * d) > 0.9 && d < 130;
+    if (d < 170 && (behind || headOn)) {
+      const side = (-e.vel.z * _s1.x + e.vel.x * _s1.z) >= 0 ? 1 : -1;     // player left (+) or right of the heading
+      e.jinkDir.set(-e.vel.z * side, 0, e.vel.x * side).normalize();
+      e.state = 'evade'; e.timer = def.evadeTime; e.evadeCd = def.evadeTime + 2.5;
+      ctx.manager.emit('enemy:evade', { enemy: e });
+    }
+  }
+  if (e.state === 'evade') {
+    e.timer -= dt;
+    e.speedCap = vPursue; e.latMax = latAttack;
+    desired.copy(e.jinkDir).multiplyScalar(vPursue);
+    holdAltitude(e, groundAhead(e, ctx, 2) + e.altPref, vPursue, desired, 0.6);
+    if (e.timer > 0) return;
+    e.state = 'pursue';
+  }
 
   if (e.state === 'attack') {
     e.attackT += dt;
@@ -1053,59 +1174,83 @@ function hunterBrain(e, ctx, desired) {
       _s1.multiplyScalar(1 / d);
       _s2.subVectors(e.vel, p.vel);
       const closing = _s2.dot(_s1);
-      const lead = clamp(d / Math.max(closing, 12), 0, 1.6) * (0.55 + 0.9 * e.skill) * leadFactor(e, p, d);
-      _s3.copy(p.pos).addScaledVector(p.vel, lead);
-      e.speedCap = def.attackSpeed; e.lonMax = def.attackAccel; e.latMax = def.attackTurnAccel * sk(e, 0.15);
+      // lead: full intercept time near the end of the run (skill sets how well it judges it)
+      const lf = d < def.terminalLead ? 1 : leadFactor(e, p, d);
+      const lead = clamp(d / Math.max(closing, 12), 0, 1.6) * (0.55 + 0.9 * e.skill) * lf;
+      predictPlayer(e, p, lead, _s3);
+      e.speedCap = vAttack; e.lonMax = def.attackAccel; e.latMax = latAttack;
       e.crashable = true; e.clearNow = def.attackClearance; e.climbMax = def.attackClimb;
       e.lookNow = Math.max(10, e.vel.length() * def.attackLook);
       const vs = e.vel.length(), nose = vs > 1 ? e.vel.dot(_s1) / vs : 1;
       // target drifting off the nose: bleed speed to tighten the turn (a hard pull, not an orbit)
-      seek(e, _s3, def.attackSpeed * clamp(0.35 + nose * 0.75, 0.6, 1), desired);
+      seek(e, _s3, vAttack * clamp(0.35 + nose * 0.75, 0.6, 1), desired);
+      // committed and nose-down, it pulls up weakly: lead it into the deck and pull out late
+      if (e.vel.y < 0) desired.y = Math.min(desired.y, e.vel.y + (latAttack * def.attackPull) / ctx.T.response);
       if (d < 30 && closing < 0) breakOff(e, ctx, 'pass');
       else if (nose < def.breakCone && d < def.commitRange) breakOff(e, ctx, 'outturned');
       else if (e.attackT > def.attackTime) breakOff(e, ctx, 'timeout');
-      else if (now - e.seenAt > 0.8) breakOff(e, ctx, 'lost');
+      else if (now - e.seenAt > 0.8) breakOff(e, ctx, e.shadow ? 'shadow' : 'lost');
       else return;
     }
   }
   if (e.state === 'extend') {
     e.timer -= dt;
-    e.speedCap = def.speed * 1.15;
-    desired.copy(e.jinkDir).multiplyScalar(def.speed * 1.15);
-    desired.y = 7;
-    if (e.timer > 0) return;
+    e.speedCap = vPursue;
+    desired.copy(e.jinkDir).multiplyScalar(vPursue);
+    // climb away, but only into a band above the ground (never up to the ceiling)
+    const top = groundAhead(e, ctx, 2) + e.altPref + def.extendBand;
+    desired.y = clamp((top - e.pos.y) * 0.8, -6, 7);
+    const far = e.fresh && ctx.airborne ? e.pos.distanceTo(p.pos) > def.freshDist : false;
+    if (e.timer > 0 && !far) return;
+    e.fresh = false;
     e.state = 'pursue';
-    e.reattackAt = now + def.reattackDelay * (1.4 - 0.8 * e.skill);
+    e.reattackAt = Math.max(e.reattackAt, now + def.reattackDelay * (1.3 - 0.6 * e.skill));
   }
   if (e.state === 'pursue') {
-    if (!ctx.airborne || now - e.seenAt > 4) { e.state = 'search'; e.timer = def.searchTime; }
+    if (!ctx.airborne || now - e.seenAt > (e.shadow ? 1.5 : 4)) { e.state = 'search'; e.timer = def.searchTime; }
     else {
       const tp = see ? p.pos : e.home;
       _s1.subVectors(tp, e.pos);
       const d = Math.max(_s1.length(), 1e-3);
-      const lead = see ? clamp(d / def.speed, 0, 2) * (0.5 + e.skill) * leadFactor(e, p, d) : 0;
-      _s3.copy(tp);
-      if (see) _s3.addScaledVector(p.vel, lead);
-      if (d > def.commitRange * 1.3) _s3.y += 25;          // height advantage before the run
+      const lead = see ? clamp(d / vPursue, 0, 2) * (0.5 + e.skill) * leadFactor(e, p, d) : 0;
+      if (see) predictPlayer(e, p, lead, _s3); else _s3.copy(tp);
+      // height advantage before the run (within its altitude band, never a climb to the ceiling)
+      if (d > def.commitRange * 1.3) _s3.y = Math.min(_s3.y + 25, Math.max(tp.y, groundAhead(e, ctx, 2) + e.altPref + def.extendBand));
       if (e.squad && squadCount(e.squad, 'hunter') > 1) {     // pincer: two bearings
         const side = e.slot % 2 ? 1 : -1, hl = Math.hypot(_s1.x, _s1.z) || 1;
         const off = Math.min(90, d * 0.35) * side;
         _s3.x += (-_s1.z / hl) * off; _s3.z += (_s1.x / hl) * off;
       }
-      const spd = d > 400 ? def.speed * 1.15 : def.speed;
+      const spd = d > def.commitMin * 1.7 ? vFar : vPursue;
       e.speedCap = spd;
       seek(e, _s3, spd, desired);
       const vs = e.vel.length(), nose = vs > 1 ? e.vel.dot(_s1) / (vs * d) : 0;
       const gate = !e.squad || now >= e.squad.nextAttackAt;
-      // too close to set up a run: open the distance first
-      if (d < def.commitMin && nose < 0.9) { breakOff(e, ctx, 'reposition'); e.timer = 0.9; return; }
+      // too close to set up a run: open the distance first (twice at most, then a fresh approach)
+      if (d < def.commitMin && nose < 0.9) {
+        e.repos++;
+        breakOff(e, ctx, 'reposition');
+        if (e.repos > 2) { e.repos = 0; e.fresh = true; e.timer = 6; } else e.timer = 0.9;
+        return;
+      }
       // time to reach him at attack speed, given how fast he runs away along the line
       const away = see ? (p.vel.x * _s1.x + p.vel.y * _s1.y + p.vel.z * _s1.z) / d : 0;
-      const tgo = d / Math.max(def.attackSpeed - away, 8);
-      if (see && d < def.commitRange * sk(e, 0.2) && tgo < def.attackTime * 0.75 && nose > def.commitCone && now >= e.reattackAt && gate) {
+      const tgo = d / Math.max(vAttack - away, 8);
+      // a lock-on means a run that can connect: the sideways accel needed to reach his lead point
+      let reachable = false;
+      if (see && vs > 1) {
+        predictPlayer(e, p, tgo * leadFactor(e, p, d), _s2).sub(e.pos);
+        const along = _s2.dot(e.vel) / vs, lat = Math.sqrt(Math.max(0, _s2.lengthSq() - along * along));
+        // plus part of what it takes to follow a turning target at the end of the run
+        const need = (2 * lat) / Math.max(tgo * tgo, 0.25) + vAttack * Math.abs(e.pW) * def.turnFollow;
+        reachable = along > 0 && vs > vPursue * 0.7 && need < latAttack * def.commitMargin;
+      }
+      const ps = p.vel.length();
+      if (see && ps > R.cruise * 0.8 && -p.vel.dot(_s1) / (ps * d) > 0.9) reachable = false;   // he faces it: no trade
+      if (see && reachable && d < def.commitRange * sk(e, 0.2) && tgo < def.attackTime * 0.75 && nose > def.commitCone && now >= e.reattackAt && gate) {
         e.commitHold += dt;
         if (e.commitHold >= lerp(0.6, 0.1, e.skill)) {         // reaction time
-          e.state = 'attack'; e.attackT = 0; e.commitHold = 0; e.lockedOn = true;
+          e.state = 'attack'; e.attackT = 0; e.commitHold = 0; e.lockedOn = true; e.repos = 0;
           if (e.squad) e.squad.nextAttackAt = now + 1.5;
           ctx.manager.emit('enemy:lockon', { enemy: e });
         }
@@ -1117,22 +1262,24 @@ function hunterBrain(e, ctx, desired) {
     e.timer -= dt;
     if (see) { e.state = 'pursue'; e.reattackAt = Math.max(e.reattackAt, now + 0.5); }
     else if (e.timer <= 0) e.state = 'stalk';
-    orbit(e, e.home.x, e.home.z, 140, def.speed * 0.8, e.orbitDir, desired);
-    holdAltitude(e, groundAhead(e, ctx, 2) + e.altPref, def.speed, desired, 0.6);
+    orbit(e, e.home.x, e.home.z, 140, vPursue * 0.75, e.orbitDir, desired);
+    e.speedCap = vPursue;
+    holdAltitude(e, groundAhead(e, ctx, 2) + e.altPref, vPursue, desired, 0.6);
     return;
   }
   // stalk
   e.state = 'stalk';
+  e.speedCap = vPursue;
   if (see) { e.state = 'pursue'; e.reattackAt = Math.max(e.reattackAt, now + 0.5); }
   const L = leaderOf(e);
   if (L) { followLeader(e, ctx, L, desired); return; }
   if (ctx.airborne) {                                       // rough track of the player's area
     const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, dh = Math.hypot(dx, dz) || 1;
-    desired.set((dx / dh) * def.speed, 0, (dz / dh) * def.speed);
+    desired.set((dx / dh) * vPursue, 0, (dz / dh) * vPursue);
   } else {                                                  // nobody to hunt: patrol over the site
     orbit(e, e.aim.x, e.aim.z, 260, def.speed * 0.7, e.orbitDir, desired);
   }
-  holdAltitude(e, groundAhead(e, ctx, 2) + e.altPref, def.speed, desired, 0.6);
+  holdAltitude(e, groundAhead(e, ctx, 2) + e.altPref, vPursue, desired, 0.6);
 }
 
 // ------------------------------------------------------------------------- courier
@@ -1153,7 +1300,7 @@ function courierBrain(e, ctx, desired) {
     return;
   }
   e.routeProgress = (e.routeI - 1) / (R.length - 1);
-  let speed = def.speed, off = 0;
+  let speed = playerRef().cruise + def.cruiseOver, off = 0;
   e.state = 'run';
   if (ctx.airborne) {
     const d = e.pos.distanceTo(p.pos);
@@ -1161,7 +1308,7 @@ function courierBrain(e, ctx, desired) {
       e.jinkT -= dt;
       if (e.jinkT <= 0) { e.jinkSide = e.jinkSide > 0 ? -1 : 1; e.jinkT = def.jinkPeriod * (0.6 + 0.8 * ctx.rng()); }
       off = e.jinkSide * def.jinkOffset * (0.6 + 0.8 * e.skill);
-      speed = def.jinkSpeed; e.state = 'jink';
+      speed -= def.jinkLoss; e.state = 'jink';        // jinking costs speed: a boosted tail chase closes
     }
   }
   e.speedCap = speed;
@@ -1189,6 +1336,17 @@ function heavyBrain(e, ctx, desired) {
   }
   e.state = 'approach';
   cruise(e, ctx, desired, def.speed);
+  // a player closing in: swing the armoured nose toward him (rear and top are its weak spots)
+  if (ctx.airborne) {
+    const p = ctx.player;
+    const d = e.pos.distanceTo(p.pos);
+    if (d < def.braceRange * sk(e, 0.2) && threatClosing(e, ctx, def.braceRange * sk(e, 0.2)) > 4) {
+      e.state = 'brace';
+      const hx = p.pos.x - e.pos.x, hz = p.pos.z - e.pos.z, hl = Math.hypot(hx, hz) || 1;
+      desired.x = (hx / hl) * def.speed * 0.7; desired.z = (hz / hl) * def.speed * 0.7;
+      return;
+    }
+  }
   if (e.skill > 0.5) weave(e, e.aim.x - e.pos.x, e.aim.z - e.pos.z, def.speed * 0.3 * (e.skill - 0.5) * 2, 0.6, desired);
 }
 
@@ -1217,6 +1375,7 @@ export function initBrain(e, ctx) {
   // new brains
   e.jamPower = 0; e.stationSet = false; e.stationSite = null; e.relocateAt = 0;
   e.seenAt = -1e9; e.losPAt = 0; e.losP = false; e.attackT = 0; e.reattackAt = 0; e.commitHold = 0; e.lockedOn = false;
+  e.repos = 0; e.fresh = false; e.pW = 0; e.pPsi = null; e.evadeCd = 0; e.jinked = false; e.passes = 0; e.deflectUntil = 0;
   e.jinkT = 0; e.jinkSide = ctx.rng() < 0.5 ? -1 : 1; e.routeProgress = 0;
   e.scatterCd = ctx.rng(); e.lowUntil = 0; e.planned = false; e.diveBearing = 0;
   e.initState = INIT_STATE[def.brain] || 'idle';

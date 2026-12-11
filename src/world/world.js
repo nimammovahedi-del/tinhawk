@@ -116,6 +116,16 @@ export function createWorld(game, themeId) {
     const up = wz.wind * g * 0.18 * Math.sin(wTime * 1.7 + pos.x * 0.02 + pos.z * 0.017);
     return out.set(windDir.x * s - windDir.z * sideways, up, windDir.z * s + windDir.x * sideways);
   };
+  /** Turn the wind: it blows toward (sin a, 0, cos a). Eases over `seconds` (default 8). world.weather.dir is the current angle. */
+  let windTarget = Math.atan2(windDir.x, windDir.z), windRate = 0;
+  world.weather.dir = windTarget;
+  world.setWindDir = (angle, seconds = 8) => { windTarget = angle; windRate = seconds > 0 ? 1 / seconds : Infinity; };
+  const turnWind = dt => {
+    let d = windTarget - world.weather.dir; d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) < 1e-4) return;
+    world.weather.dir += d * Math.min(1, dt * windRate * 2.2);
+    windDir.set(Math.sin(world.weather.dir), 0, Math.cos(world.weather.dir));
+  };
   world.reset = () => {
     for (const t of world.allTargets) { t.hp = t.maxHp; t.alive = true; }
     world.targets.length = 0; world.targets.push(...baseTargets);
@@ -126,6 +136,7 @@ export function createWorld(game, themeId) {
   world.update = (dt, time) => {
     world.sky.update(dt, time);
     wTime += dt;
+    turnWind(dt);
     const wz = world.weather;
     if (conditions) {
       const k = Math.min(1, dt / conditions.ease * 2.2);

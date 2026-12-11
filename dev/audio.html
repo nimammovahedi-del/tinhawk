@@ -74,7 +74,7 @@ const game = makeGame();
 const audio = createAudio(game);
 window.audio = audio; window.game = game;
 
-const ENEMY_TYPES = ['scout', 'kamikaze', 'bomber', 'swarmlet', 'jammer', 'hunter', 'courier', 'heavy'];
+const ENEMY_TYPES = ['scout', 'kamikaze', 'bomber', 'swarmlet', 'jammer', 'hunter', 'courier', 'heavy', 'carrier'];
 const mkEnemy = (type, i) => ({ id: i, type, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3() });
 const fakeEnemies = ENEMY_TYPES.map(mkEnemy);
 let enemyShow = new Set();
@@ -284,6 +284,81 @@ async function renderOne(fn, opts, spatialParams) {
   return { dur: +dur.toFixed(2), ...analyse(buf) };
 }
 
+// ---- spectral helpers ----
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+/** Average power spectrum (8192 window) of channel 0 between from and to seconds. */
+function powerSpectrum(buf, from = 0, to = Infinity) {
+  const d = buf.getChannelData(0), N = 8192, a0 = Math.floor(from * buf.sampleRate), a1 = Math.min(d.length, Math.floor(to * buf.sampleRate));
+  const pow = new Float64Array(N / 2); let frames = 0;
+  for (let o = a0; o + N <= a1; o += N / 2) {
+    const re = new Float64Array(N), im = new Float64Array(N);
+    for (let i = 0; i < N; i++) re[i] = d[o + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+    fftInPlace(re, im);
+    for (let i = 0; i < N / 2; i++) pow[i] += re[i] * re[i] + im[i] * im[i];
+    frames++;
+  }
+  return { pow, hz: buf.sampleRate / N, frames };
+}
+function spectralStats(buf, from, to) {
+  const { pow, hz, frames } = powerSpectrum(buf, from, to);
+  if (!frames) return { centroid: 0, low150: 0 };
+  let tot = 0, wsum = 0, low = 0;
+  for (let i = 1; i < pow.length; i++) { const f = i * hz; tot += pow[i]; wsum += pow[i] * f; if (f < 150) low += pow[i]; }
+  return { centroid: Math.round(wsum / Math.max(tot, 1e-12)), low150: +(low / Math.max(tot, 1e-12)).toFixed(3) };
+}
+function bandVec(buf) {
+  const { pow, hz } = powerSpectrum(buf, 0, 1.6), v = [];
+  for (let b = 0; b < 48; b++) {
+    const f0 = 150 * Math.pow(10000 / 150, b / 48), f1 = 150 * Math.pow(10000 / 150, (b + 1) / 48);
+    let e = 0; for (let i = Math.floor(f0 / hz); i < Math.ceil(f1 / hz) && i < pow.length; i++) e += pow[i];
+    v.push(10 * Math.log10(e + 1e-9));
+  }
+  return v;
+}
+function envVec(buf) {
+  const d = buf.getChannelData(0), step = Math.floor(buf.sampleRate * 0.02), v = [];
+  for (let i = 0; i < 60; i++) { let s2 = 0, n = 0; for (let j = i * step; j < (i + 1) * step && j < d.length; j++) { s2 += d[j] * d[j]; n++; } v.push(n ? Math.sqrt(s2 / n) : 0); }
+  return v;
+}
+function corr(a, b) {
+  const ma = a.reduce((x, y) => x + y, 0) / a.length, mb = b.reduce((x, y) => x + y, 0) / b.length;
+  let sab = 0, saa = 0, sbb = 0;
+  for (let i = 0; i < a.length; i++) { const x = a[i] - ma, y = b[i] - mb; sab += x * y; saa += x * x; sbb += y * y; }
+  return sab / Math.sqrt(Math.max(saa * sbb, 1e-12));
+}
+async function renderBuf(id, secs = 1.6) {
+  const sd = SOUND_BY_ID[id];
+  const ctx = new OfflineAudioContext(1, Math.ceil(secs * SR), SR);
+  sd.fn(ctx, ctx.destination, 0.01, sd.opts);
+  return ctx.startRendering();
+}
+const WARN = ['batteryLow', 'batteryCritical', 'underAttack', 'lockOn', 'klaxon', 'signalWeak', 'signalLost', 'armBeeps', 'objectiveDone', 'objectiveFailed', 'enemyEscaped', 'scramble', 'armFail', 'tick', 'missionPhase', 'gateChime'];
+async function similarity() {
+  const vecs = {};
+  for (const id of WARN) { const b = await renderBuf(id); vecs[id] = { spec: bandVec(b), env: envVec(b) }; }
+  const pairs = [];
+  for (let i = 0; i < WARN.length; i++) for (let j = i + 1; j < WARN.length; j++) {
+    const a = vecs[WARN[i]], b = vecs[WARN[j]];
+    pairs.push({ pair: WARN[i] + '/' + WARN[j], spec: +corr(a.spec, b.spec).toFixed(2), env: +corr(a.env, b.env).toFixed(2) });
+  }
+  pairs.sort((x, y) => Math.min(y.spec, y.env) - Math.min(x.spec, x.env));
+  return pairs;
+}
+
 /**
  * Render the real audio engine (createAudio on an OfflineAudioContext) for `secs` seconds, stepping update() every 50 ms.
  * setup(game) prepares the mock state, script(t, game) runs every step (set fields, emit events).
@@ -304,7 +379,7 @@ async function scenario(name, secs, setup, script) {
   const all = analyse(buf, 0.3);
   const win = [];
   for (let s = 0.5; s + 0.5 <= secs; s += 0.5) win.push(analyse(buf, s, s + 0.5).rms);
-  return { name, secs, ...all, win, issues: verdict(all), shots: a.stats().shots };
+  return { name, secs, ...all, win, issues: verdict(all), shots: a.stats().shots, ...spectralStats(buf, 1, secs), vec: name.startsWith('enemy-') ? bandVec(buf) : undefined };
 }
 const withEnemies = (g, types) => {
   g.enemies.list = types.map((ty, i) => { const e = mkEnemy(ty, i); e.pos.set(Math.sin(i * 1.3) * 30, 5, -25 - i * 6); e.vel.set(5, 0, -3); return e; });
@@ -314,6 +389,11 @@ const SCEN = () => [
     (tt, g) => { if (tt > 0.4) { g.player.flight.armed = true; g.player.state = 'landed'; g.player.flight.thrust = 0.06; } if (Math.abs(tt - 0.4) < 0.026) g.events.emit('player:armed', {}); }],
   ['takeoff-ramp', 5, g => { applyState(g, { ...REST, grounded: true, thrust: 0.06, speed: 0, agl: 0 }); },
     (tt, g) => { const f = g.player.flight; f.thrust = Math.min(0.8, 0.06 + Math.max(0, tt - 1) * 0.5); f.grounded = tt < 2; f.aglHint = Math.max(0, (tt - 2) * 6); if (Math.abs(tt - 1.5) < 0.026) g.events.emit('player:takeoff', {}); }],
+  ['motor-hover-only', 4, g => applyState(g, { ...REST, thrust: 0.45, speed: 0, agl: 30 }), null],
+  ['motor-idle-ground', 4, g => applyState(g, { ...REST, armed: true, grounded: true, thrust: 0.06, speed: 0, agl: 0 }), null],
+  ['motor-roll-rate', 4, g => applyState(g, { ...REST, thrust: 0.5, speed: 25 }), (tt, g) => { g.player.flight.roll = Math.sin(tt * 3) * 0.8; g.player.flight.pitch = Math.sin(tt * 2) * 0.3; }],
+  ['jam-only', 4, g => applyState(g, { ...REST, jammed: 1, signal: 0.3, thrust: 0.5 }), null],
+  ['bed-intensity-1', 4, g => applyState(g, { ...REST, intensity: 1, thrust: 0, speed: 0, armed: false, grounded: true }), null],
   ['cruise-30', 4, g => applyState(g, { ...REST }), null],
   ['full-power-boost-70', 4, g => applyState(g, { ...REST, thrust: 1, speed: 70, boost: true }), null],
   ['high-g-5', 4, g => applyState(g, { ...REST, thrust: 0.85, speed: 50, gLoad: 5 }), null],
@@ -396,6 +476,11 @@ async function survival() {
         report.scenarios.push(r);
       } catch (e) { report.problems.push(`scenario ${name} threw: ${e && e.message}`); }
     }
+    report.similarity = await similarity();
+    const vecOf = n => (report.scenarios.find(x => x.name === n) || {}).vec;
+    report.voicePairs = [['enemy-scout', 'enemy-kamikaze'], ['enemy-heavy', 'enemy-carrier']].map(([x, y]) => ({ pair: x + '/' + y, spec: +corr(vecOf(x), vecOf(y)).toFixed(2) }));
+    for (const sc of report.scenarios) delete sc.vec;
+    report.worstPair = report.similarity[0];
     report.survival = await survival();
     for (const [k, v] of Object.entries(report.survival)) if (v !== 'ok') report.problems.push(`survival ${k}: ${v}`);
   } catch (e) { report.problems.push('report failed: ' + (e && e.stack || e)); }
@@ -405,7 +490,8 @@ async function survival() {
   el.innerHTML = (report.ok ? 'ALL OK\n' : '<span class="bad">PROBLEMS: ' + report.problems.join('; ') + '</span>\n')
     + report.sounds.map(r => `${r.id.padEnd(18)} dur ${String(r.dur).padEnd(5)} peak ${String(r.peak).padEnd(6)} rms ${String(r.rms).padEnd(7)} ${r.issues.join(',')}`).join('\n')
     + '\n\nENGINE SCENARIOS (full mix through limiter)\n'
-    + report.scenarios.map(r => `${r.name.padEnd(26)} peak ${String(r.peak).padEnd(6)} rms ${String(r.rms).padEnd(7)} rms/0.5s ${r.win.join(' ')}`).join('\n')
+    + report.scenarios.map(r => `${r.name.padEnd(26)} peak ${String(r.peak).padEnd(6)} rms ${String(r.rms).padEnd(7)} cent ${r.centroid} <150Hz ${r.low150} rms/0.5s ${r.win.join(' ')}`).join('\n')
+    + '\n\nWARNING-CUE SIMILARITY (worst 6, spec = band-spectrum corr, env = envelope corr)\n' + report.similarity.slice(0, 6).map(x => `${x.pair.padEnd(34)} spec ${x.spec} env ${x.env}`).join('\n')
     + '\n' + JSON.stringify(report.survival);
   window.__ready = true;
 })();

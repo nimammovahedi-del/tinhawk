@@ -53,7 +53,7 @@ const game = {
   bot: Q.get('bot') === '1',
   mode: 'endless',          // 'campaign' | 'endless'
   // player options (persisted). Read them live: game.settings.flightMode etc.
-  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false },
+  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full' },
 };
 try { Object.assign(game.settings, JSON.parse(store.get('fpv-interceptor-settings', '{}')) || {}); } catch { /* corrupt settings */ }
 for (const k of Object.keys(game.settings)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v); }
@@ -79,9 +79,11 @@ game.fx = createFx(game);
 game.post = createPost(game);
 const rig = createCameraRig(camera);
 game.input = createInput(canvas);
+game.input.setOptions?.(game.settings);
 game.autopilot = createAutopilot(game);
 game.autopilot.enabled = game.bot || Q.get('demo') === '1';
 game.audio = createAudio(game);
+game.audio.setVolume?.(game.settings.volume);          // the saved volume applies from the first sound
 game.hud = createHud(game);
 game.menus = createMenus(game);
 game.debugPanel = createDebugPanel(game);
@@ -153,6 +155,7 @@ E.on('ui:retry', () => { game.audio.unlock(); startMission(lastMissionId); });
 E.on('ui:launch', p => { game.audio.unlock(); startMission(p?.id || 'm1'); });
 E.on('ui:next', () => { game.audio.unlock(); const n = game.campaign.next?.(lastMissionId); if (n) startMission(n); else toMenu('missions'); });
 E.on('ui:menu', p => toMenu(p?.menu || 'title'));
+E.on('settings:changed', () => game.input.setOptions?.(game.settings));
 E.on('ui:setting', p => { if (!p || !(p.key in game.settings)) return; game.settings[p.key] = p.value; store.set('fpv-interceptor-settings', JSON.stringify(game.settings)); E.emit('settings:changed', { key: p.key, value: p.value }); });
 E.on('ui:resume', resume);
 E.on('ui:theme', p => { if (p && THEMES[p.id]) { world.setTheme(p.id); store.set('fpv-interceptor-look', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
@@ -230,7 +233,6 @@ function frame(nowMs) {
     }
   }
   world.update(game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real), game.time.real);
-  game.fx.update(real, game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real));
 
   const p = game.player;
   if (game.freeCam) {                                                  // test / judge hook: look at the world from anywhere
@@ -248,6 +250,7 @@ function frame(nowMs) {
     overviewCamera(real, game.state === 'menu');
   }
   camera.updateMatrixWorld();
+  game.fx.update(real, game.state === 'paused' ? 0 : (game.state === 'playing' ? simDt : real));            // after the camera, so rain and halos do not lag a frame
 
   game.audio.update(real);
   game.hud.update(real); if (!game.hideHud) game.hud.draw(); else if (!hudCleared) { game.hud.clear?.(); hudCleared = true; }

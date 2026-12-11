@@ -212,3 +212,99 @@ test('performance: 90 enemies step well under a frame budget', () => {
   const per = (performance.now() - t0) / 300;
   assert.ok(per < 4, `${per.toFixed(3)} ms per step`);
 });
+
+// ============================================================================================
+// Campaign update
+// ============================================================================================
+import { NEW_TYPES } from '../../src/enemies/types.js';
+
+test('new types: data the HUD, score, models and missions use', () => {
+  for (const id of NEW_TYPES) {
+    const d = ENEMY_TYPES[id];
+    assert.ok(d, id);
+    for (const k of ['role', 'hint', 'label', 'threat', 'size', 'radius', 'visual', 'score']) assert.ok(d[k] !== undefined, `${id}.${k}`);
+    assert.ok(SPAWNABLE_TYPES.includes(id));
+  }
+  assert.ok(ENEMY_TYPES.jammer.jam.radius > 0 && ENEMY_TYPES.jammer.jam.strength > 0);
+  assert.ok(Math.abs(ENEMY_TYPES.heavy.armorSpeed - 42) < 5);
+  assert.equal(ENEMY_TYPES.hunter.huntsPlayer, true);
+});
+
+test('spawn opts: skill clamped, tag copied, squad joined, route copied; countTag; squads pruned', () => {
+  const { E } = makeSim();
+  const route = [new THREE.Vector3(800, 0, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(-800, 0, 0)];
+  const a = E.spawn('scout', new THREE.Vector3(800, 150, 0), { skill: 3, tag: 'wave-a', squad: 's' });
+  const b = E.spawn('scout', new THREE.Vector3(810, 150, 0), { skill: -1, tag: 'wave-a', squad: 's', route });
+  assert.equal(a.skill, 1); assert.equal(b.skill, 0);
+  assert.equal(E.spawn('scout', new THREE.Vector3(820, 150, 0)).skill, 0.5);
+  assert.equal(a.tag, 'wave-a');
+  assert.equal(E.countTag('wave-a'), 2);
+  assert.equal(E.squad('s').members.length, 2);
+  assert.equal(a.squad, b.squad);
+  assert.notEqual(a.slot, b.slot);
+  assert.ok(b.route && b.route.length === 3 && b.route[0] !== route[0], 'route copied');
+  E.kill(a, 'ram'); E.kill(b, 'ram');
+  assert.equal(E.squad('s'), null, 'empty squads are dropped');
+  assert.equal(E.countTag('wave-a'), 0);
+});
+
+test('jamAt: zero without jammers, rises next to an on-station jammer', () => {
+  const { E, step } = makeSim();
+  const p = new THREE.Vector3(0, 100, 0);
+  assert.equal(E.jamAt(p), 0);
+  const j = E.spawn('jammer', new THREE.Vector3(200, 150, 0));
+  assert.equal(E.jamAt(j.pos), 0, 'spins up from zero');
+  step(10);
+  assert.ok(E.jamAt(j.pos) > 0.3);
+});
+
+test('enemy.phase: null for ordinary enemies, a carrier phase string for the carrier', () => {
+  const { E, step } = makeSim();
+  const s = E.spawn('scout', new THREE.Vector3(800, 150, 0));
+  const c = E.spawn('carrier', new THREE.Vector3(900, 200, 300));
+  step(0.5);
+  assert.equal(s.phase, null);
+  assert.equal(c.phase, 'approach');
+});
+
+test('long mixed simulation with every type, squads, routes and a flying player: no NaN, no ground clipping', () => {
+  const { E, game } = makeSim(31);
+  const P = game.player;
+  P.alive = true; P.state = 'flying';
+  P.damage = function (a) { this.hull = Math.max(1, this.hull - a); };   // immortal for the soak
+  const types = SPAWNABLE_TYPES.filter(t => t !== 'carrier');
+  const route = [new THREE.Vector3(470, 0, -400), new THREE.Vector3(612, 0, -660), new THREE.Vector3(800, 0, -880)];
+  let n = 0;
+  const spawnSome = () => {
+    for (let i = 0; i < 24; i++, n++) {
+      const t = types[n % types.length];
+      E.spawnOnRing(t, n * 2.39996, { skill: (n % 5) / 4, squad: `sq${Math.floor(n / 3) % 6}`, route: t === 'courier' ? route : undefined, tag: 'soak' });
+    }
+  };
+  spawnSome();
+  E.spawnOnRing('carrier', 1.1);
+  let bad = 0, below = 0, steps = 0, t = 0;
+  for (let i = 0; i < 180 * 30; i++) {
+    game.time.now += DT; game.time.dt = DT; t += DT;
+    // the player flies figure eights around the valley, sometimes landing
+    P.state = (Math.floor(t / 20) % 4 === 3) ? 'landed' : 'flying';
+    P.vel.set(Math.cos(t * 0.21) * 38, Math.sin(t * 0.5) * 6, Math.sin(t * 0.42) * 38);
+    P.prevPos.copy(P.pos);
+    P.pos.addScaledVector(P.vel, DT);
+    P.pos.y = Math.max(P.pos.y, heightAt(P.pos.x, P.pos.z) + 30);
+    E.update(DT); game.combat.update(DT);
+    for (const e of E.list) {
+      steps++;
+      if (![e.pos.x, e.pos.y, e.pos.z, e.vel.x, e.vel.y, e.vel.z, e.quat.x, e.quat.w, e.aim.x].every(Number.isFinite)) bad++;
+      if (e.pos.y < heightAt(e.pos.x, e.pos.z) - 0.01 && !e.def.attached) below++;
+    }
+    if (i % 900 === 899 && E.aliveCount < 40) spawnSome();
+  }
+  assert.equal(bad, 0, `non-finite values ${bad}`);
+  assert.equal(below, 0, `below ground ${below}`);
+  assert.ok(steps > 50000);
+  assert.ok(Number.isFinite(E.jamAt(P.pos)));
+  // only hunters on a run, kamikazes on a dive or heavies ramming may meet the ground
+  const crashes = events(game, 'enemy:killed').filter(k => k.cause === 'crash' && !['kamikaze', 'hunter', 'heavy'].includes(k.enemy.type));
+  assert.equal(crashes.length, 0, crashes.map(c => c.enemy.type).join());
+});

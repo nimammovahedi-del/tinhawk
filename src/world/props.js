@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, smoothstep } from '../core/math.js';
-import { heightAt } from './terrain.js';
+import { heightAt, WATER_LEVEL } from './terrain.js';
 
 const HALF_PI = Math.PI / 2, TAU = Math.PI * 2;
 const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _x = new THREE.Vector3(), _z = new THREE.Vector3();
@@ -858,6 +858,146 @@ export function createProps(game, theme, mat) {
       }
       register(t, b, G.parts());
     },
+
+    // ---------- Brindle Bridge: one span per target; local +X runs along the bridge ----------
+    // The deck (slab, girders, parapets, lamps) is the target's collapsible body; the piers and
+    // abutments a span owns are a separate static mesh, so a destroyed span drops its deck into the
+    // Cut and leaves the piers standing. 12 m of clear air between the water and the girders.
+    bridge(t) {
+      const { span, len: L, width: W, deckY } = t.dims, ry = t.dims.rotY || 0, cr = Math.cos(ry), sr = Math.sin(ry);
+      const top = deckY - t.pos.y, slab = 0.9, gird = 1.5, under = top - slab - gird;
+      const toW = (lx, lz) => [t.pos.x + lx * cr + lz * sr, t.pos.z - lx * sr + lz * cr];
+      const b = new VC({ ao: 0 }), G = glowSet(), roadC = mul(theme.road, 0.9), markC = tint(theme.white, -0.05);
+      const deckC = tint(concC, -0.02), parC = tint(concC, 0.04), railC = mul(theme.metal, 0.7);
+      b.add(box(L - 0.1, slab, W + 1.6), deckC, 0, top - slab / 2, 0, 0, 0, 0, { ao: [0.7, 1] });
+      b.add(box(L - 0.1, 0.06, W - 1.2), roadC, 0, top + 0.03, 0);
+      for (const s of [-1, 1]) b.add(box(L - 0.1, 0.07, 0.16), markC, 0, top + 0.05, s * (W / 2 - 1.0));
+      for (let x = -L / 2 + 2; x < L / 2 - 1; x += 6) b.add(box(3, 0.07, 0.15), markC, x + 1.5, top + 0.05, 0);
+      for (const s of [-1, 1]) {
+        b.add(box(L - 0.1, 0.25, 1.1), parC, 0, top + 0.12, s * (W / 2 + 0.25));                       // kerb / footway
+        b.add(box(L - 0.1, 0.95, 0.35), parC, 0, top + 0.6, s * (W / 2 + 0.6), 0, 0, 0, { ao: [0.75, 1.05] });   // parapet
+        b.add(box(L - 0.1, 0.12, 0.2), railC, 0, top + 1.35, s * (W / 2 + 0.6));
+        for (let x = -L / 2 + 1; x < L / 2; x += 2.75) b.add(box(0.1, 0.35, 0.1), railC, x, top + 1.15, s * (W / 2 + 0.6));
+        b.add(box(L - 0.1, 0.5, 0.18), mul(concC, 0.62), 0, top - slab - 0.1, s * (W / 2 + 0.85));      // drip edge, dark under the slab
+        // lamp standard at mid span, arm out over the road
+        const lz = s * (W / 2 + 0.6);
+        b.add(cyl(0.11, 0.15, 7, 6), railC, 0, top + 3.5, lz); b.beam([0, top + 7, lz], [0, top + 7.4, lz - s * 1.6], 0.09, railC);
+        b.add(box(0.8, 0.22, 0.45), darkMetal, 0, top + 7.4, lz - s * 1.9);
+        G.w.add(box(0.6, 0.06, 0.32), '#ffffff', 0, top + 7.27, lz - s * 1.9);
+      }
+      for (const z of [-W * 0.36, 0, W * 0.36]) {          // steel girders under the slab, with stiffeners
+        b.add(box(L - 0.1, gird, 0.35), darkMetal, 0, top - slab - gird / 2, z);
+        b.add(box(L - 0.1, 0.12, 1.0), darkMetal, 0, under + 0.06, z);
+        for (let x = -L / 2 + 2; x < L / 2 - 1; x += 4) b.add(box(0.1, gird, 0.9), mul(theme.metal, 0.4), x, top - slab - gird / 2, z);
+      }
+      for (let x = -L / 2 + 5.5; x < L / 2 - 2; x += 11) b.add(box(0.2, 0.9, W * 0.72), darkMetal, x, top - slab - gird / 2, 0);   // cross frames
+      for (const e of [-1, 1]) b.add(box(0.12, 0.08, W - 1.2), blackC, e * (L / 2 - 0.1), top + 0.05, 0);                       // expansion joints
+      register(t, b, G.parts());
+      const v = visuals.get(t.id);
+      // owned supports, in the same local frame but static
+      const p = new VC({ ao: 0 }), pierC = tint(concC, -0.04), wetC = mul(concC, 0.45);
+      const pier = lx => {
+        const [wx, wz] = toW(lx, 0), bed = Math.min(heightAt(wx, wz) - t.pos.y, WATER_LEVEL - t.pos.y - 3), H = under - 0.6 - bed;
+        p.add(box(2.6, H, W - 1.5), pierC, lx, bed + H / 2, 0, 0, 0, 0, { ao: [0.7, 1] });
+        for (const s of [-1, 1]) p.add(cyl(1.3, 1.3, H, theme.flat ? 6 : 12), pierC, lx, bed + H / 2, s * (W / 2 - 0.75), 0, 0, 0, { ao: [0.7, 1] });
+        p.add(box(3.4, 1.2, W + 1.8), tint(concC, 0.02), lx, under - 0.6, 0);
+        for (const z of [-W * 0.36, 0, W * 0.36]) p.add(box(1.2, 0.35, 1.1), darkMetal, lx, under - 0.05 + 0.1, z);           // bearings
+        const wl = WATER_LEVEL - t.pos.y;      // tide mark and a wet band at the waterline
+        p.add(box(2.7, 1.6, W - 1.4), wetC, lx, wl + 0.3, 0);
+        for (const s of [-1, 1]) p.add(cyl(1.34, 1.34, 1.6, theme.flat ? 6 : 12), wetC, lx, wl + 0.3, s * (W / 2 - 0.75));
+        p.add(box(3.6, 2.0, W + 0.8), mul(theme.rock, 0.8), lx, bed + 0.4, 0, 0, 0, 0);                                      // scour apron
+      };
+      const abutment = lx => {
+        const e = Math.sign(lx), [wx, wz] = toW(lx + e * 6, 0), g = Math.max(heightAt(wx, wz), heightAt(...toW(lx, 0))) - t.pos.y;
+        const y0 = WATER_LEVEL - t.pos.y - 2, H = top - slab - y0;
+        p.add(box(4, H, W + 3), pierC, lx + e * 1.6, y0 + H / 2, 0, 0, 0, 0, { ao: [0.65, 1] });
+        for (const s of [-1, 1]) p.add(box(14, Math.max(2, g - y0 + 2), 1.0), pierC, lx + e * 7.5, y0 + Math.max(2, g - y0 + 2) / 2, s * (W / 2 + 1.5), 0, -s * e * 0.18, 0);   // wing walls
+        p.add(box(3.2, 1.2, W + 2), parC, lx + e * 1.6, top + 0.5, 0);
+      };
+      if (span === -1) { pier(L / 2); abutment(-L / 2); }
+      if (span === 1) { pier(-L / 2); abutment(L / 2); }
+      if (!p.empty) { const pm = new THREE.Mesh(p.build(), vcMat); pm.position.copy(t.pos); pm.rotation.y = ry; pm.name = 'bridge-supports'; group.add(pm); }
+      v.bridge = { baseY: t.pos.y, drop: span === 0 ? top - (WATER_LEVEL - t.pos.y) + 1.2 : 7.5, tilt: span === 0 ? 0.06 : -span * 0.3, roll: span === 0 ? 0.05 : 0.02 };
+    },
+
+    // ---------- Hollin Farm ----------
+    farmhouse(t) {
+      t.dims.wall = t.dims.wall ?? 2; t.dims.roof = t.dims.roof ?? 1;
+      build.house(t);
+      // a lean-to porch and a log pile against the long wall, inside the target footprint
+      const v = visuals.get(t.id), b = new VC({ ao: 0 }), { w, d } = t.dims, swap = d > w, L = Math.max(w, d), S = Math.min(w, d);
+      b.rotY = swap ? HALF_PI : 0;
+      for (let k = 0; k < 3; k++) for (let j = 0; j < 4 - k; j++) { const g = cyl(0.17, 0.17, 1.3, 6); b.add(g, mul(theme.rock, 0.9 + (j % 2) * 0.15), -L * 0.32 + j * 0.36 + k * 0.18, 0.2 + k * 0.31, -S / 2 - 0.55, HALF_PI, 0, 0); }
+      const m = new THREE.Mesh(b.build(), vcMat); v.group.add(m);
+    },
+    barn(t) {
+      const { w, h, d, roofH } = t.dims, b = new VC(), G = glowSet();
+      const sideC = tint(mul(theme.roofs[2 % nR], 0.85), (rng() - 0.5) * 0.05), plankC = mul(sideC, 0.72), roofC = tint(metalC, -0.02), trimC = tint(theme.white, -0.1);
+      b.add(box(w + 0.4, 0.8, d + 0.4), plinthC, 0, 0.1, 0);
+      b.add(wallBox(w, d, [0.5, 1.6, h - 0.5, h]), sideC, 0, 0, 0, 0, 0, 0, { eave: 0.8 });
+      for (const s of [-1, 1]) for (let x = -w / 2 + 0.8; x < w / 2; x += 0.8) b.add(plane(0.06, h - 0.6), plankC, x, h / 2 + 0.25, s * (d / 2 + 0.01), 0, s > 0 ? 0 : Math.PI, 0);
+      // gable ends (filled triangles) with a hay-loft door
+      const P = new Poly();
+      for (const e of [-1, 1]) P.tri([e * w / 2, h, -d / 2], [e * w / 2, h, d / 2], [e * w / 2, h + roofH, 0], [e, 0, 0]);
+      b.addM(P.geo(), sideC, new THREE.Matrix4());
+      for (const e of [-1, 1]) {
+        b.add(plane(2.6, 2.0), blackC, e * (w / 2 + 0.02), h + 0.7, 0, 0, e * HALF_PI, 0);
+        b.add(box(0.12, 0.12, 2.8), trimC, e * (w / 2 + 0.05), h + 1.75, 0);
+        b.beam([e * (w / 2 + 0.6), h + roofH - 0.5, 0], [e * (w / 2 + 1.6), h + roofH - 0.5, 0], 0.16, darkMetal);   // hoist beam
+      }
+      b.add(gableRoofGeo(w + 1.2, d + 1.4, h + roofH + 0.15, h - 0.2, 0.18), roofC);
+      for (let x = -w / 2; x <= w / 2; x += 1.2) for (const s of [-1, 1]) b.beam([x, h + roofH + 0.2, 0], [x, h - 0.05, s * (d / 2 + 0.7)], 0.03, mul(roofC, 0.8));
+      // big sliding doors on the long front with X braces, and a small door
+      const f = { ry: 0, cx: 0, cz: d / 2 };
+      for (const u of [-w * 0.2, w * 0.22]) {
+        b.add(box(5.2, 4.6, 0.15), mul(sideC, 0.9), fx(f, u, 0.1), 2.6, fz(f, u, 0.1));
+        b.beam(fp(f, u - 2.4, 0.2, 0.5), fp(f, u + 2.4, 0.2, 4.7), 0.18, trimC); b.beam(fp(f, u + 2.4, 0.2, 0.5), fp(f, u - 2.4, 0.2, 4.7), 0.18, trimC);
+        for (const s of [-1, 1]) b.add(box(0.16, 4.6, 0.2), trimC, fx(f, u + s * 2.55, 0.2), 2.6, fz(f, u + s * 2.55, 0.2));
+        b.add(box(5.4, 0.16, 0.2), trimC, fx(f, u, 0.2), 4.9, fz(f, u, 0.2));
+        G.w.add(box(0.4, 0.18, 0.3), '#ffffff', fx(f, u, 0.5), 5.5, fz(f, u, 0.5));
+      }
+      b.add(box(w + 0.2, 0.14, 0.24), darkMetal, 0, 5.15, d / 2 + 0.12);                  // door track
+      doorAt(b, { ry: Math.PI, cx: 0, cz: -d / 2 }, w * 0.3, 0.5, trimC, mul(sideC, 0.6));
+      for (const u of [-w * 0.3, 0, w * 0.15]) windowAt(b, G, 0.25, { ry: Math.PI, cx: 0, cz: -d / 2 }, u, 2.6, 1.0, 0.8, trimC);
+      // gutters, a vent on the ridge
+      for (const s of [-1, 1]) b.add(cyl(0.12, 0.12, w + 1.2, 6), darkMetal, 0, h - 0.25, s * (d / 2 + 0.75), 0, 0, HALF_PI);
+      b.add(box(2.0, 0.9, 1.2), roofC, 0, h + roofH + 0.55, 0); b.add(box(2.4, 0.12, 1.6), mul(roofC, 0.8), 0, h + roofH + 1.0, 0);
+      register(t, b, G.parts());
+    },
+    shed(t) {      // open-fronted machine shed with a mono-pitch roof, machines inside
+      const { w, h, d, roofH } = t.dims, b = new VC(), G = glowSet();
+      const wallC = tint(metalC, 0.04), roofC = mul(metalC, 0.85), postC = darkMetal;
+      b.add(box(w, 0.25, d), mul(concC, 0.9), 0, 0.12, 0);
+      b.add(box(w, h + roofH * 0.5, 0.15), wallC, 0, (h + roofH * 0.5) / 2, -d / 2, 0, 0, 0, { ao: [0.7, 1] });
+      for (const e of [-1, 1]) b.add(box(0.15, h, d), wallC, e * w / 2, h / 2, 0, 0, 0, 0, { ao: [0.7, 1] });
+      for (let x = -w / 2 + 1; x < w / 2; x += 1.0) b.add(plane(0.06, h), mul(wallC, 0.75), x, h / 2, -d / 2 + 0.09);
+      for (let x = -w / 2; x <= w / 2 + 0.01; x += w / 3) b.add(box(0.3, h, 0.3), postC, x, h / 2, d / 2 - 0.2);
+      b.add(box(w + 0.2, 0.5, 0.3), postC, 0, h - 0.25, d / 2 - 0.2);
+      const pitch = Math.atan2(roofH * 0.5, d);
+      b.add(box(w + 1.0, 0.15, Math.hypot(d + 1.2, roofH * 0.5)), roofC, 0, h + roofH * 0.25 + 0.1, 0, pitch, 0, 0);
+      b.add(plane(w - 0.4, h - 0.6), mul(blackC, 1.4), 0, h / 2, -d / 2 + 0.12);                 // shadowed interior
+      // a combine-ish machine and a trailer under the roof
+      const mC = theme.toon ? '#c84a3a' : mul(theme.accent, 0.8);
+      b.add(box(5, 2.4, 3), mC, -w * 0.2, 1.6, -0.5); b.add(box(1.8, 1.4, 1.8), glassC, -w * 0.2 + 1.6, 3.4, -0.5);
+      for (const s of [-1, 1]) b.add(cyl(0.9, 0.9, 0.5, 10), blackC, -w * 0.2 + 1.4, 0.9, -0.5 + s * 1.6, HALF_PI, 0, 0);
+      b.add(box(4.4, 1.0, 2.2), mul(theme.roofs[1 % nR], 0.8), w * 0.22, 1.2, 0.5); for (const s of [-1, 1]) b.add(cyl(0.5, 0.5, 0.3, 8), blackC, w * 0.22, 0.5, 0.5 + s * 1.15, HALF_PI, 0, 0);
+      G.w.add(box(0.5, 0.15, 0.3), '#ffffff', 0, h - 0.6, d / 2 - 0.5);
+      register(t, b, G.parts());
+    },
+    silo(t) {
+      const { r, h } = t.dims, b = new VC(), G = glowSet(), n = theme.flat ? 10 : 20;
+      const skin = tint(theme.white, -0.08), band = mul(metalC, 0.85);
+      b.add(cyl(r + 0.4, r + 0.6, 1.0, n), plinthC, 0, 0.3, 0);
+      b.add(cyl(r, r, h, n, 6), skin, 0, h / 2 + 0.8, 0, 0, 0, 0, { ao: [0.72, 1.05] });
+      for (let y = 2.5; y < h; y += 2.2) b.add(ringGeo(r, r + 0.07, y, y + 0.2, n), band);
+      b.add(new THREE.SphereGeometry(r + 0.05, n, 6, 0, TAU, 0, HALF_PI * 0.85), tint(metalC, 0.08), 0, h + 0.8, 0, 0, 0, 0, { ao: [0.9, 1.1] });
+      b.add(cyl(0.6, 0.6, 0.6, 8), darkMetal, 0, h + 0.8 + r * 0.95, 0);
+      ladder(b, 0.3, r + 0.05, 0.8, r + 0.05, h + 0.6, darkMetal, { cage: true });
+      b.beam([r * 0.4, h + r * 0.9, 0], [r + 4, 2.5, 0], 0.3, mul(metalC, 0.7), null, 8);          // filler pipe
+      b.add(box(1.2, 1.6, 1.2), darkMetal, -r - 0.5, 1.6, 0);                                   // unloader
+      G.beacon.add(new THREE.IcosahedronGeometry(0.28, 0), '#ffffff', 0, h + 0.8 + r + 0.3, 0);
+      register(t, b, G.parts(), { squash: 0.18 });
+    },
   };
   for (const t of targets) (build[t.kind] || build.hut)(t);
 
@@ -915,6 +1055,18 @@ export function createProps(game, theme, mat) {
   const steamM = new THREE.Matrix4(), steamS = new THREE.Vector3(), steamP = new THREE.Vector3(), steamQ = new THREE.Quaternion();
   let steamT = 0;
 
+  // ---------- smoke from damaged and burning structures ----------
+  const SMOKE_SRC = 24, SMOKE_P = 12;
+  const smokeMat = new THREE.MeshStandardMaterial({ color: theme.neon ? '#2a2238' : '#2c2a28', roughness: 1, transparent: true, opacity: 0.38, depthWrite: false, flatShading: !!theme.flat });
+  owned.push(smokeMat);
+  const smoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, theme.flat ? 1 : 2), smokeMat, SMOKE_SRC * SMOKE_P);
+  smoke.frustumCulled = false; smoke.name = 'damage-smoke'; smoke.count = 0; smoke.userData.noShadow = true; group.add(smoke);
+  function poseBridge(v, e) {
+    const B = v.bridge;
+    v.group.position.y = B.baseY - B.drop * e;
+    v.group.rotation.z = B.tilt * e; v.group.rotation.x = B.roll * e;
+  }
+
   // ---------- damage visuals ----------
   function onDamaged({ target }) {
     const v = visuals.get(target.id); if (!v || v.state === 'destroyed') return;
@@ -934,7 +1086,8 @@ export function createProps(game, theme, mat) {
       const t = v.target;
       if (!t.alive) {
         v.state = 'destroyed'; v.mesh.material = rubbleMat; v.collapse = 1;
-        v.group.scale.set(1.12, v.squash, 1.12); v.group.rotation.z = v.tilt; v.group.rotation.x = v.tiltX;
+        if (v.bridge) poseBridge(v, 1);
+        else { v.group.scale.set(1.12, v.squash, 1.12); v.group.rotation.z = v.tilt; v.group.rotation.x = v.tiltX; }
         for (const g of v.glows) g.visible = false;
       } else if (t.hp / t.maxHp < 0.55) { v.state = 'damaged'; v.mesh.material = scorchedMat; }
     }
@@ -944,6 +1097,7 @@ export function createProps(game, theme, mat) {
     for (const v of visuals.values()) {
       v.state = 'ok'; v.collapse = 0; v.pulse = 0; v.mesh.material = vcMat;
       v.group.scale.set(1, 1, 1); v.group.rotation.x = 0; v.group.rotation.z = 0;
+      if (v.bridge) v.group.position.y = v.bridge.baseY;
       for (const g of v.glows) g.visible = true;
     }
   }
@@ -957,8 +1111,11 @@ export function createProps(game, theme, mat) {
     const blink = (Math.sin(time * 3.2) > 0.2) ? 1 : 0.25;
     beaconMat.color.setRGB(1 * blink, 0.19 * blink, 0.19 * blink);
     for (const v of visuals.values()) {
-      if (v.pulse > 0) { v.pulse = Math.max(0, v.pulse - dt * 5); if (v.state !== 'destroyed') { const k = 1 + Math.sin(v.pulse * Math.PI) * 0.035; v.group.scale.set(k, 1 / k, k); } }
-      if (v.collapse > 0 && v.collapse < 1) {
+      if (v.pulse > 0) { v.pulse = Math.max(0, v.pulse - dt * 5); if (v.state !== 'destroyed' && !v.bridge) { const k = 1 + Math.sin(v.pulse * Math.PI) * 0.035; v.group.scale.set(k, 1 / k, k); } }
+      if (v.collapse > 0 && v.collapse < 1 && v.bridge) {
+        v.collapse = Math.min(1, v.collapse + dt / 1.6);
+        poseBridge(v, v.collapse * v.collapse);           // falls, accelerating
+      } else if (v.collapse > 0 && v.collapse < 1) {
         v.collapse = Math.min(1, v.collapse + dt / 0.8);
         const e = 1 - Math.pow(1 - v.collapse, 3);
         v.group.scale.set(1 + e * 0.12, 1 - e * (1 - v.squash), 1 + e * 0.12);
@@ -978,6 +1135,18 @@ export function createProps(game, theme, mat) {
       }
     }
     steam.instanceMatrix.needsUpdate = true;
+    // smoke: a dark column from every damaged or destroyed structure (heavier when destroyed)
+    let si = 0;
+    for (const v of visuals.values()) {
+      if (v.state === 'ok' || si >= SMOKE_SRC * SMOKE_P) continue;
+      const t = v.target, big = v.state === 'destroyed' ? 1.5 : 1, h0 = v.bridge ? t.dims.deckY - (v.state === 'destroyed' ? 4 : 0) : t.pos.y + (t.height || 8) * (v.state === 'destroyed' ? 0.35 : 0.8);
+      for (let k = 0; k < SMOKE_P; k++, si++) {
+        const life = (steamT * 0.12 + k / SMOKE_P + Math.abs(t.pos.x * 0.37 % 1)) % 1, r = (1.0 + life * 4.2) * big * Math.min(1, life * 6) * (1 - smoothstep(0.8, 1, life));
+        steamP.set(t.pos.x + wx * life * 9 + Math.sin(k * 5.3) * 1.5, h0 + life * 30 * big, t.pos.z + wz * life * 9 + Math.cos(k * 3.1) * 1.5);
+        steamS.set(r, r * 0.9, r); steamM.compose(steamP, steamQ, steamS); smoke.setMatrixAt(si, steamM);
+      }
+    }
+    smoke.count = si; smoke.instanceMatrix.needsUpdate = true;
   }
 
   function dispose() {

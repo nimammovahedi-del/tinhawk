@@ -1,21 +1,26 @@
-// FPV camera rig: the camera sits at the drone and copies flight.quat, plus
-//   - a small fixed uptilt (FPV cameras are tilted up so a forward lean still looks ahead),
-//   - a smoothed extra bank (exaggerates the roll a little for a sense of carving),
-//   - FOV that widens with speed and kicks on boost (smoothed), plus an fx-driven fovPunch,
-//   - trauma-based shake: intensity = shake^2, driven by smooth value noise (not random jitter),
-//     rotating the view and nudging its position a few centimetres.
+// FPV camera rig. The camera sits in the drone and copies flight.quat, which already is the FPV view:
+//   - acro / rigid angle: the camera is fixed to the frame with an uptilt (flight builds it),
+//   - angle: the aimed nose, carrying a share of the frame's bank and its dip / rear-up (flight builds it).
+// On top of that the rig adds:
+//   - FOV that widens with speed, kicks on boost and widens a little more in ground rush (fast and low),
+//   - trauma-based shake (fx), driven by smooth value noise, squared so small knocks stay subtle,
+//   - physical vibration: prop wash wobble, motor buzz at idle on the ground, a strain buzz under high g,
+//     all small and high frequency so mouse aim never gets seasick,
+//   - a tiny gear-height sag while the drone sits on the ground (spin-up wobble when arming).
 import * as THREE from 'three';
 import { registerTuning, TUNING } from '../config.js';
-import { clamp01, DEG, vnoise } from '../core/math.js';
+import { clamp01, smoothstep, DEG, vnoise } from '../core/math.js';
 
 export const CAMERA = registerTuning('camera', {
   baseFov: 82,          // vertical degrees at hover
   speedFov: 9,          // extra degrees at boostSpeed (scales with speed / boostSpeed)
-  boostFov: 9,          // extra degrees while boosting
+  boostFov: 8,          // extra degrees while boosting
+  rushFov: 5,           // extra degrees flying fast within rushHeight of the ground
+  rushHeight: 8,
   fovResponse: 4,       // 1/s smoothing
   maxFov: 115,
-  uptiltDeg: 4,
-  bankExtra: 0.12,      // extra roll as a fraction of flight.roll
+  uptiltDeg: 2,         // extra uptilt on top of the flight view (angle mode)
+  bankExtra: 0,         // extra roll as a fraction of flight.roll
   bankResponse: 5,
   shakeYawDeg: 2.6,
   shakePitchDeg: 2.6,
@@ -23,14 +28,21 @@ export const CAMERA = registerTuning('camera', {
   shakeOffset: 0.22,    // metres
   shakeFreq: 16,        // noise samples per second (higher = more violent)
   speedRumble: 0.04,    // tiny constant trauma at boost speed (0 = off)
+  washShakeDeg: 1.6,    // prop wash camera wobble (on top of the real frame wobble)
+  idleBuzzDeg: 0.12,    // motors idling on the ground
+  strainBuzzDeg: 0.25,  // under high g
+  rushShakeDeg: 0.35,   // fast and low: turbulence off the ground
 }, {
   baseFov: { min: 50, max: 120, step: 1 }, speedFov: { min: 0, max: 30, step: 0.5 },
-  boostFov: { min: 0, max: 30, step: 0.5 }, fovResponse: { min: 0.5, max: 20, step: 0.5 },
+  boostFov: { min: 0, max: 30, step: 0.5 }, rushFov: { min: 0, max: 20, step: 0.5 }, rushHeight: { min: 1, max: 40, step: 0.5 },
+  fovResponse: { min: 0.5, max: 20, step: 0.5 },
   maxFov: { min: 60, max: 150, step: 1 }, uptiltDeg: { min: -10, max: 30, step: 0.5 },
   bankExtra: { min: 0, max: 1, step: 0.01 }, bankResponse: { min: 0.5, max: 30, step: 0.5 },
   shakeYawDeg: { min: 0, max: 15, step: 0.1 }, shakePitchDeg: { min: 0, max: 15, step: 0.1 },
   shakeRollDeg: { min: 0, max: 20, step: 0.1 }, shakeOffset: { min: 0, max: 2, step: 0.01 },
   shakeFreq: { min: 1, max: 60, step: 0.5 }, speedRumble: { min: 0, max: 0.4, step: 0.01 },
+  washShakeDeg: { min: 0, max: 10, step: 0.1 }, idleBuzzDeg: { min: 0, max: 2, step: 0.01 },
+  strainBuzzDeg: { min: 0, max: 3, step: 0.01 }, rushShakeDeg: { min: 0, max: 3, step: 0.01 },
 });
 
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _off = new THREE.Vector3();
@@ -40,40 +52,57 @@ export function createCameraRig(camera) {
   let fov = CAMERA.baseFov, bank = 0, t = 0;
   const rig = {
     fov,
+    rush: 0,       // 0..1 ground rush amount (HUD / audio may use it)
     update(dt, flight, { shake = 0, fovPunch = 0 } = {}) {
       const C = CAMERA, F = TUNING.flight || {};
       t += dt;
-      const boostSpeed = F.boostSpeed || 62;
+      const boostSpeed = F.boostSpeed || 60;
 
-      // FOV: speed fraction + boost kick, smoothed so it breathes rather than snaps
+      // FOV: speed fraction + boost kick + ground rush, smoothed so it breathes rather than snaps
       const spd = clamp01(flight.speed / boostSpeed);
-      const target = C.baseFov + C.speedFov * spd + (flight.boosting ? C.boostFov : 0);
+      const agl = typeof flight.aglHint === 'number' ? flight.aglHint : 100;
+      const rush = flight.grounded ? 0 : (1 - smoothstep(C.rushHeight * 0.4, C.rushHeight, agl)) * smoothstep(18, 40, flight.speed);
+      rig.rush = rush;
+      const target = C.baseFov + C.speedFov * spd + (flight.boosting ? C.boostFov : 0) + C.rushFov * rush;
       fov += (target - fov) * (1 - Math.exp(-C.fovResponse * dt));
       const outFov = Math.min(C.maxFov, fov + fovPunch);
       rig.fov = outFov;
       if (camera && Math.abs(camera.fov - outFov) > 1e-3) { camera.fov = outFov; camera.updateProjectionMatrix(); }
 
-      bank += (flight.roll * C.bankExtra - bank) * (1 - Math.exp(-C.bankResponse * dt));
+      bank += ((flight.roll || 0) * C.bankExtra - bank) * (1 - Math.exp(-C.bankResponse * dt));
 
       // trauma: squared so small knocks are subtle and big hits are violent
       const trauma = clamp01(shake + (flight.boosting ? C.speedRumble * spd : 0));
       const s = trauma * trauma;
       const nt = t * C.shakeFreq;
-      const sy = s * C.shakeYawDeg * DEG * n1(nt, 11.3);
-      const sp = s * C.shakePitchDeg * DEG * n1(nt, 47.9);
-      const sr = s * C.shakeRollDeg * DEG * n1(nt, 83.1);
+      let sy = s * C.shakeYawDeg * DEG * n1(nt, 11.3);
+      let sp = s * C.shakePitchDeg * DEG * n1(nt, 47.9);
+      let sr = s * C.shakeRollDeg * DEG * n1(nt, 83.1);
+
+      // physical vibration (high frequency, small)
+      const wash = flight.propWash || 0;
+      const armedGround = flight.armed && flight.grounded;
+      const strain = smoothstep(2.5, 5, flight.gLoad || 1);
+      const buzz = (armedGround ? C.idleBuzzDeg * (0.4 + (flight.spool ?? 1)) : 0) + strain * C.strainBuzzDeg + rush * C.rushShakeDeg;
+      if (wash > 0.01 || buzz > 0) {
+        const wt = t * 9, bt = t * 55;
+        sp += (wash * C.washShakeDeg * n1(wt, 3.7) + buzz * n1(bt, 7.1)) * DEG;
+        sr += (wash * C.washShakeDeg * n1(wt, 9.2) + buzz * n1(bt, 2.9)) * DEG;
+        sy += buzz * 0.5 * n1(bt, 5.5) * DEG;
+      }
 
       if (!camera) return;
       camera.position.copy(flight.pos);
       camera.quaternion.copy(flight.quat);
-      _e.set(C.uptiltDeg * DEG + sp, sy, bank + sr, 'YXZ');
+      const up = flight.mode === 'angle' && !flight.rigid ? C.uptiltDeg : 0;
+      _e.set(up * DEG + sp, sy, bank + sr, 'YXZ');
       camera.quaternion.multiply(_q.setFromEuler(_e));
       if (s > 0) {
         _off.set(n1(nt, 5.1), n1(nt, 91.7), 0).multiplyScalar(s * C.shakeOffset).applyQuaternion(camera.quaternion);
         camera.position.add(_off);
       }
     },
-    reset() { fov = CAMERA.baseFov; bank = 0; },
+    reset() { fov = CAMERA.baseFov; bank = 0; rig.rush = 0; },
   };
   return rig;
 }

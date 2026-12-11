@@ -260,3 +260,25 @@ test('reset returns to idle; works without an enemy manager', () => {
   waves.start();
   assert.doesNotThrow(() => run(game, 30, [waves]));
 });
+
+// ---------------------------------------------------------------- campaign update: new enemy types
+test('new enemy types join from wave 6 on, and every loop adds hunters and a heavy', () => {
+  const types = n => new Set(waveDef(n).groups.map(g => g.type));
+  for (let n = 1; n <= 5; n++) for (const t of ['jammer', 'hunter', 'heavy', 'courier']) assert.ok(!types(n).has(t), `wave ${n} ${t}`);
+  const later = new Set([6, 7, 8, 9, 10].flatMap(n => [...types(n)]));
+  for (const t of ['jammer', 'hunter', 'heavy']) assert.ok(later.has(t), t);
+  assert.ok(types(11).has('hunter') && types(11).has('heavy'));
+  const hunters = n => waveDef(n).groups.filter(g => g.type === 'hunter').reduce((a, g) => a + g.count, 0);
+  assert.ok(hunters(41) > hunters(11));
+  assert.ok(waveDef(21).groups.find(g => g.type === 'hunter').skill > waveDef(11).groups.find(g => g.type === 'hunter').skill);
+});
+test('new-type spawns carry a skill and survive a manager without the type (stand-in)', () => {
+  const { game, waves } = setup();
+  const calls = [];
+  game.enemies = { list: [], aliveCount: 0, update() {}, kill() {}, spawn(type, pos, opts) { if (!['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier'].includes(type)) throw new Error('unknown'); calls.push([type, opts]); return { type, pos, alive: true }; } };
+  for (let i = 0; i < 6; i++) waves.skip();
+  run(game, 20, [waves], 0.5);
+  assert.ok(waves.index >= 6);
+  const heavy = calls.find(c => c[1] && c[1].skill != null);
+  assert.ok(heavy, 'heavy spawned as a stand-in with skill');
+});

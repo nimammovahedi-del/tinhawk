@@ -10,7 +10,7 @@
 //   - win / fail (scripted, sites below their limit, airframes gone) and the result with a medal
 // Interface: docs/CAMPAIGN.md ("Missions and systems"). Script API: the `M` object below.
 import * as THREE from 'three';
-import { missionById, ENDLESS, CONTROL, PILOT } from './missions.js';
+import { missionById, ENDLESS, CONTROL, PILOT, RATING } from './missions.js';
 import { mulberry32, clamp, clamp01, damp } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
@@ -24,6 +24,7 @@ export const DEFAULT_FAIL = { village: 0.35, plant: 0.35, relay: 0.3, bridge: 0.
 const COMMS_GAP = 2.6;          // s between radio lines
 const COMMS_KEEP = 6;           // lines kept in mission.comms
 const POINTS = { primary: 500, bonus: 800 };
+
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 
@@ -123,6 +124,8 @@ export function createMissionDirector(game) {
     near(pos, r) { const p = game.player; return !!p && p.alive !== false && p.pos.distanceTo(pos) <= r; },
     route: name => getRoute(game.world, name),
     landmark: name => landmark(game.world, name),
+    /** The world's landmark record (masts, piers, list...) or null when the world does not publish it. */
+    landmarkData: name => game.world?.landmarks?.[name] || null,
     path: points => makePath(points),
     gate: (id, pos, o = {}) => addGate(id, pos, o),
     actor: (kind, o = {}) => addActor(kind, o),
@@ -140,8 +143,15 @@ export function createMissionDirector(game) {
     /** Timed state for HUD / fx (e.g. powercut, jamming): mission.active[id] counts down. */
     setActive(id, seconds) { if (seconds > 0) mission.active[id] = seconds; else delete mission.active[id]; },
     reinforce(group, text) { schedule(group); M.event('reinforcements', { type: group.type, count: group.count }); if (text) M.say(text, 'warn'); },
+    onPad: id => onPad(id),
+    /** Drive an enemy kinematically along a path (Vector3[] or makePath) at speed; dispatches 'arrive'. */
+    drive(e, path, speed, o = {}) { if (!e) return null; const d = { e, path: path.sample ? path : makePath(path), s: o.start || 0, speed, paused: false }; R.driven.push(d); return d; },
+    driveOf: e => R.driven.find(d => d.e === e) || null,
+    get scramble() { return R?.scramble || null; },
     signalSource(pos, range, name) { return game.systems?.signal?.addSource?.(pos, range, { name }) || null; },
   };
+
+  mission.script = M;       // the script API, for tests and the debug console
 
   // ------------------------------------------------------------------ comms
   function queueComms(from, text, kind) {
@@ -188,7 +198,13 @@ export function createMissionDirector(game) {
     if (b === undefined) return R.rng() * Math.PI * 2;
     return (b + (R.rng() - 0.5) * 36) * Math.PI / 180;
   }
-  function countScale() { const a = mission.adapt, d = R.def.adaptive || {}; return a >= 0 ? 1 + ((d.max ?? 1.3) - 1) * a : 1 - (1 - (d.min ?? 0.75)) * -a; }
+  /** Spawn budget scale from the pressure model, bounded to +-25% (or the mission's own bounds); frozen in the final phase. */
+  function countScale() {
+    if (finalPhase()) return 1;
+    const a = mission.adapt, d = R.def.adaptive || {};
+    return a >= 0 ? 1 + (Math.min(1.25, d.max ?? 1.25) - 1) * a : 1 - (1 - Math.max(0.75, d.min ?? 0.75)) * -a;
+  }
+  function finalPhase() { return R.phaseIndex >= R.phases.length - 1; }
 
   function schedule(g) {
     if (!R) return null;
@@ -236,6 +252,7 @@ export function createMissionDirector(game) {
     if (target) opts.target = target;
     if (typeof g.target === 'string') opts.site = g.target;
     if (g.route) opts.route = g.route;
+    if (g.anchor) opts.anchor = g.anchor;
     const e = safeSpawn(game, g.type, at, opts);
     if (!e) return null;
     e.tag = g.tag ?? e.tag ?? null;
@@ -263,9 +280,11 @@ export function createMissionDirector(game) {
 
   // ------------------------------------------------------------------ gates, actors, movers
   function addGate(id, pos, o) {
-    const g = { id, pos: new THREE.Vector3().copy(pos), radius: o.radius || 12, yaw: o.yaw || 0, label: o.label || 'GATE', passed: false, actor: null, index: o.index ?? R.gates.length };
-    g.actor = game.world?.actors?.spawn?.('gate', { pos: g.pos, yaw: g.yaw, radius: g.radius, label: g.label }) || null;
+    const g = { id, pos: new THREE.Vector3().copy(pos), radius: o.radius || 12, yaw: o.yaw || 0, label: o.label || 'GATE', passed: false, actor: null,
+      index: o.index ?? R.gates.length, ordered: !!o.ordered, ring: o.ring !== false };
+    if (g.ring) { try { g.actor = game.world?.actors?.spawn?.('gate', { pos: g.pos, yaw: g.yaw, radius: g.radius, label: g.label }) || null; } catch { g.actor = null; } }
     if (g.actor) R.actors.push(g.actor);
+    if (g.ordered) g.actor?.setState?.(R.gates.some(x => x.ordered && !x.passed) ? 'open' : 'next');
     M.marker(id, 'gate', g.pos, g.label, { radius: g.radius });
     R.gates.push(g);
     return g;
@@ -277,16 +296,19 @@ export function createMissionDirector(game) {
     for (let i = 0; i < R.gates.length; i++) {
       const g = R.gates[i];
       if (g.passed) continue;
+      if (g.ordered && nextOrdered() !== g) continue;      // a course: only the next ring counts
       if (segDist(g.pos, prev, p.pos) <= g.radius) {
         g.passed = true;
         M.unmark(g.id);
-        if (g.actor) { game.world?.actors?.remove?.(g.actor); }
+        g.actor?.setState?.('passed');
+        if (g.ordered) { const n = nextOrdered(); if (n) { n.actor?.setState?.('next'); const m = mission.markers.find(k => k.id === n.id); if (m) m.next = true; } }
         E.emit('mission:event', { id: 'gate', gate: g.id, index: g.index });
         dispatch('gate', g);
       }
     }
   }
 
+  function nextOrdered() { for (const g of R.gates) if (g.ordered && !g.passed) return g; return null; }
   function addActor(kind, o) {
     const pos = o.pos ? _b.copy(o.pos) : _b.set(0, 0, 0);
     let a = null;
@@ -310,7 +332,7 @@ export function createMissionDirector(game) {
     return a;
   }
   function addMover(actor, path, o) {
-    const m = { actor, path: path.length != null && path.sample ? path : makePath(path), s: o.start || 0, speed: o.speed || 8, cur: 0, accel: o.accel || 2,
+    const m = { actor, path: path.length != null && path.sample ? path : makePath(path), s: o.start || 0, speed: o.speed ?? 8, cur: 0, accel: o.accel || 2,
       stopped: false, arrived: false, ground: o.ground !== false, offset: o.offset || 0, id: o.id || actor.id };
     R.movers.push(m);
     return m;
@@ -325,7 +347,7 @@ export function createMissionDirector(game) {
       m.s = Math.min(m.path.length, m.s + m.cur * dt);
       const px = a.pos.x, pz = a.pos.z;
       m.path.sample(Math.max(0, m.s), a.pos);
-      if (m.ground) a.pos.y = roadY(a.pos.x, a.pos.z);
+      if (m.ground) a.pos.y = (game.world?.plan?.roadY || roadY)(a.pos.x, a.pos.z);
       a.yaw = m.path.heading(Math.max(0, m.s));
       if (dt > 0) a.vel.set((a.pos.x - px) / dt, 0, (a.pos.z - pz) / dt);
       a.stopped = m.cur < 0.2;
@@ -378,7 +400,7 @@ export function createMissionDirector(game) {
   // ------------------------------------------------------------------ events
   const LISTEN = ['player:armed', 'player:takeoff', 'player:launch', 'player:landed', 'player:destroyed', 'player:out', 'player:recharge',
     'enemy:killed', 'enemy:escaped', 'enemy:lockon', 'target:damaged', 'target:destroyed', 'skill:bonus', 'ram', 'ram:deflect',
-    'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'boss:exposed'];
+    'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'boss:exposed', 'battery:low', 'site:critical'];
   for (const name of LISTEN) E.on(name, p => onEvent(name, p));
 
   function dispatch(name, payload) {
@@ -391,11 +413,15 @@ export function createMissionDirector(game) {
   function onEvent(name, p) {
     if (!R || R.ended || mission.state === 'idle') return;
     switch (name) {
+      case 'player:armed':
+        if (R.armedAt == null) { R.armedAt = mission.time; startHot(); }
+        break;
       case 'player:takeoff': case 'player:launch':
+        if (R.armedAt == null) { R.armedAt = mission.time; startHot(); }
         if (R.takeoffAt == null) {
           R.takeoffAt = mission.time;
           if (mission.state === 'prelaunch') mission.state = 'active';
-          if (R.def === ENDLESS) { const w = game.systems?.waves; if (w && w.state === 'idle') w.start(); }
+          if (R.def === ENDLESS) { const w = game.systems?.waves; if (w && w.state === 'idle') w.start(); if (R.phases.length > 1) enterPhase(1); }
           dispatch('takeoff', p);
         }
         if (name === 'player:launch' && R.sawTakeoffEvent) return;     // legacy echo of a takeoff
@@ -423,7 +449,7 @@ export function createMissionDirector(game) {
           else if (p.cause === 'impact') { if (st) st.impacts++; }
           else { R.kills++; if (st) st.killed++; }
         }
-        if (p?.byPlayer) R.killEMA += 1;
+        if (p?.byPlayer) { R.killEMA += 1; scramble(); }
         break;
       }
       case 'enemy:escaped': {
@@ -436,6 +462,51 @@ export function createMissionDirector(game) {
         break;
     }
     dispatch(name, p);
+  }
+
+  // hot launch: the first threat is already inbound when the player arms; a fast first kill scores SCRAMBLE
+  function startHot() {
+    const h = R.def.hotLaunch;
+    if (!h || R.hot) return;
+    R.hot = true;
+    for (const g of h.groups || []) schedule({ ...g, fixed: true });
+    if (h.text) queueComms(CONTROL, h.text, 'warn');
+  }
+  function scramble() {
+    const h = R.def.hotLaunch;
+    if (!h || !R.hot || R.scrambled || R.armedAt == null) return;
+    R.scrambled = true;
+    const t = mission.time - R.armedAt, win = h.window ?? 40;
+    const pts = Math.round(900 * clamp01((win - t) / (win - 12)));
+    R.scramble = { seconds: +t.toFixed(1), points: pts };
+    mission.events.push({ id: 'scramble', t: +mission.time.toFixed(1) });
+    E.emit('mission:event', { id: 'scramble', seconds: R.scramble.seconds, points: pts });
+    if (pts > 0) { award(pts, 'SCRAMBLE'); queueComms(CONTROL, `Scramble to first kill: ${Math.round(t)} seconds.`, 'good'); }
+  }
+
+  /** True while the player sits on (or hovers slowly just above) the given pad. */
+  function onPad(padId) {
+    const p = game.player;
+    if (!p || !p.pos) return false;
+    if (p.onPad) return !padId || p.onPad.id === padId;
+    const pad = padId ? M.pad(padId) : (game.world?.pads || []).find(q => Math.hypot(p.pos.x - q.pos.x, p.pos.z - q.pos.z) < 10);
+    if (!pad || !(p.state === 'landed' || p.state === 'flying' || p.state === 'ready')) return false;
+    return Math.hypot(p.pos.x - pad.pos.x, p.pos.z - pad.pos.z) < 10 && p.pos.y - pad.pos.y < 4 && (p.speed ?? 0) < 3.5;
+  }
+
+  // kinematic driving of enemies along a path (stand-in couriers, the carrier's transit)
+  function stepDriven(dt) {
+    for (let i = R.driven.length - 1; i >= 0; i--) {
+      const d = R.driven[i], e = d.e;
+      if (!e.alive) { R.driven.splice(i, 1); continue; }
+      if (d.paused) { e.vel?.set?.(0, 0, 0); continue; }
+      d.s = Math.min(d.path.length, d.s + d.speed * dt);
+      d.path.sample(d.s, e.pos);
+      e.prevPos?.copy?.(e.pos);
+      const h = d.path.heading(Math.min(d.s, d.path.length - 0.5));
+      e.vel?.set?.(Math.sin(h) * d.speed, 0, Math.cos(h) * d.speed);
+      if (d.s >= d.path.length) { R.driven.splice(i, 1); dispatch('arrive', e); }
+    }
   }
 
   // fallbacks for events the piloting module may not emit yet
@@ -476,7 +547,7 @@ export function createMissionDirector(game) {
       else d.done = true;
     }
     const rf = R.def.reinforce;
-    if (rf && mission.adapt > (rf.minAdapt ?? 0.45) && mission.flightTime - R.lastReinforce > (rf.cooldown ?? 75) && (!rf.phases || rf.phases.includes(ph.id)) && R.reinforcements < (rf.max ?? 2)) {
+    if (rf && !finalPhase() && mission.adapt > (rf.minAdapt ?? 0.45) && mission.flightTime - R.lastReinforce > (rf.cooldown ?? 75) && (!rf.phases || rf.phases.includes(ph.id)) && R.reinforcements < (rf.max ?? 2)) {
       R.lastReinforce = mission.flightTime; R.reinforcements++;
       M.reinforce(typeof rf.group === 'function' ? rf.group(M) : rf.group, rf.text);
     }
@@ -543,7 +614,7 @@ export function createMissionDirector(game) {
       gates: [], actors: [], virtual: [], movers: [], addedTargets: [], timer: null, gust: null,
       takeoffAt: null, sawTakeoffEvent: false, sawLanded: false, lastLanded: -99, lastUnder: -99, landHold: 0,
       killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
-      objectivePoints: 0, localScore: 0, ended: false, startScore: 0,
+      objectivePoints: 0, localScore: 0, ended: false, startScore: 0, driven: [], armedAt: null, hot: false, scrambled: false, scramble: null,
     };
     mission.plan = R.plan;
     const w = game.world;
@@ -559,8 +630,10 @@ export function createMissionDirector(game) {
     if (game.systems?.battery) game.systems.battery.capacityScale = def.batteryScale ?? 1;
     const sig = game.systems?.signal;
     sig?.clearSources?.();
+    // every forward post carries a repeater so the link reaches the far corners of the valley
+    if (def !== ENDLESS) for (const id of def.pads || []) { const pad = M.pad(id); if (pad?.forward) sig?.addSource?.(pad.pos, 950, { name: `${pad.name} repeater`, height: 14 }); }
     for (const r of def.repeaters || []) { const pad = M.pad(r.pad); const pos = pad ? pad.pos : r.pos; if (pos) sig?.addSource?.(pos, r.range || 900, { name: r.name || pad?.name }); }
-    mission.sites = (def.sites || []).map(sid => ({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: def.siteFail?.[sid] ?? DEFAULT_FAIL[sid] ?? 0.35 }));
+    mission.sites = (def.sites || []).map(sid => ({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: def.siteFail && sid in def.siteFail ? def.siteFail[sid] : (DEFAULT_FAIL[sid] ?? 0.35) }));
     for (const sid of def.watch || []) mission.sites.push({ id: sid, name: SITE_NAMES[sid] || sid, integrity: 1, failAt: null });
     mission.objectives = (def.objectives || []).map(o => ({ id: o.id, text: o.text, kind: o.kind || 'primary', state: o.hidden ? 'hidden' : 'active', progress: o.total ? 0 : null, count: o.total ? `0/${o.total}` : null, total: o.total || 0, points: o.points }));
     R.objMap = Object.fromEntries(mission.objectives.map(o => [o.id, o]));
@@ -584,7 +657,7 @@ export function createMissionDirector(game) {
 
     if (R.def === ENDLESS) { updateEndless(dt); return; }
 
-    if (mission.state === 'active') spawnDue();
+    if (mission.state === 'active' || R.hot) spawnDue();
     if (R.timer && mission.timer) {
       mission.timer.seconds = Math.max(0, mission.timer.seconds - dt);
       mission.timer.warn = mission.timer.seconds <= R.timer.warnAt;
@@ -593,6 +666,7 @@ export function createMissionDirector(game) {
     for (const m of mission.markers) if (m.follow) { m.pos.copy(m.follow.pos); m.pos.y += m.offsetY; }
     for (let i = mission.markers.length - 1; i >= 0; i--) { const m = mission.markers[i]; if (m.follow && m.follow.alive === false && !m.keep) mission.markers.splice(i, 1); }
     stepMovers(dt);
+    stepDriven(dt);
     checkGates();
     fallbackChecks(dt);
     stepWeather(dt);
@@ -628,6 +702,7 @@ export function createMissionDirector(game) {
     const def = R.def;
     if (def === ENDLESS) return;              // endless ends with game:over
     R.ended = true;
+    if (game.systems?.battery) game.systems.battery.capacityScale = 1;     // a mission's pack scale never leaks out
     if (success) def.finalize?.(M, true); else def.finalize?.(M, false);
     for (const o of mission.objectives) {
       if (o.state === 'done' || o.state === 'failed') continue;
@@ -647,9 +722,11 @@ export function createMissionDirector(game) {
     }
     const total = Math.max(0, score() - R.startScore);
     const sc = game.systems?.score;
+    const rating = rate(def, success);
     const result = {
       missionId: def.id, name: def.name, success, reason, reasonText: text || (success ? 'Mission complete.' : 'Mission failed.'),
-      score: total, medal: success ? medalFor(total, def.medals) : null, medals: def.medals, par: def.par,
+      score: total, rating: rating.total, ratingParts: rating.parts, medal: success ? medalFor(rating.total, def.medals) : null, medals: def.medals, par: def.par,
+      scramble: R.scramble,
       time: +mission.flightTime.toFixed(1), missionTime: +mission.time.toFixed(1), integrity,
       objectives: mission.objectives.map(o => ({ id: o.id, text: o.text, kind: o.kind, state: o.state, count: o.count, points: o.points ?? POINTS[o.kind] })),
       objectivePoints: R.objectivePoints, bonuses, losses: mission.losses, airframes: def.airframes ?? Infinity,
@@ -662,7 +739,28 @@ export function createMissionDirector(game) {
     mission.markers.length = 0;
     if (text && !success) { mission.comms.push({ from: CONTROL, text, kind: 'bad', t: mission.time }); E.emit('mission:comms', { from: CONTROL, text, kind: 'bad' }); }
     else if (success && def.outro) { mission.comms.push({ from: CONTROL, text: def.outro, kind: 'good', t: mission.time }); E.emit('mission:comms', { from: CONTROL, text: def.outro, kind: 'good' }); }
+    while (mission.comms.length > COMMS_KEEP) mission.comms.shift();
     E.emit(success ? 'mission:complete' : 'mission:failed', { result });
+  }
+  /**
+   * Mission rating (what medals are judged on): objectives, site integrity, time against par, airframes
+   * left and piloting skill. Kill count does not enter it, so adaptive spawning cannot move medals.
+   */
+  function rate(def, success) {
+    const parts = [];
+    let prim = 0, bonus = 0;
+    for (const o of mission.objectives) if (o.state === 'done') { if (o.kind === 'bonus') bonus += RATING.bonus; else prim += RATING.primary; }
+    parts.push({ label: 'Objectives', points: prim }, { label: 'Bonus objectives', points: bonus });
+    const ids = mission.sites.filter(s => s.failAt != null);
+    if (ids.length) parts.push({ label: 'Sites', points: Math.round(RATING.sites * ids.reduce((a, s) => a + s.integrity, 0) / ids.length) });
+    const par = def.par?.time || 300;
+    parts.push({ label: 'Time', points: success ? Math.round(RATING.time * clamp01((par * 1.5 - mission.flightTime) / (par * 0.7))) : 0 });
+    const af = def.airframes;
+    parts.push({ label: 'Airframes', points: Number.isFinite(af) && af > 0 ? Math.round(RATING.airframes * clamp01((af - mission.losses) / af)) : (mission.losses === 0 ? RATING.airframes : 0) });
+    const skill = (game.systems?.score?.stats?.skillPoints || 0) + (R.scramble?.points || 0);
+    parts.push({ label: 'Skill', points: Math.round(Math.min(RATING.skill, skill * 0.5)) });
+    const total = success ? parts.reduce((a, p) => a + p.points, 0) : 0;
+    return { total, parts };
   }
   function setObjForce(o, state) { if (o.state === state) return; if (state === 'done') { setObj(o.id, 'done'); return; } o.state = state; E.emit('mission:objective', { objective: o }); }
 
@@ -686,6 +784,7 @@ export function createMissionDirector(game) {
     mission.def = null; mission.state = 'idle'; mission.phase = null; mission.objectives = []; mission.markers = []; mission.timer = null;
     mission.comms = []; mission.result = null; mission.time = 0; mission.flightTime = 0; mission.intensity = 0; mission.adapt = 0;
     mission.sites = []; mission.events = []; mission.active = {}; mission.plan = null; mission.losses = 0; mission.airframes = Infinity;
+    if (game.systems?.battery) game.systems.battery.capacityScale = 1;
   }
 
   return mission;

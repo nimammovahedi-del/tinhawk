@@ -23,12 +23,14 @@ const U = {
 };
 
 function bodyMaterial(key) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.2, flatShading: true });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, flatShading: true });
   m.onBeforeCompile = sh => {
     sh.uniforms.uBody = U.uBody; sh.uniforms.uPanel = U.uPanel;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uBody, uPanel;')
-      .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(mix(uBody, uPanel, vColor.r), vec3(0.42, 0.42, 0.4), vColor.b) * vColor.g;');
+      .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(mix(uBody * 1.25, uPanel * 1.45, vColor.r), vec3(0.2, 0.2, 0.19), vColor.b) * vColor.g;')
+      // faint sky rim so dark hulls keep a readable outline against dark ground
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.07, 0.075, 0.085) * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.5);');
   };
   m.customProgramCacheKey = () => key;
   return m;
@@ -43,7 +45,7 @@ lightMat.onBeforeCompile = sh => {
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uTime; uniform vec3 uGlow; varying vec2 vLight;')
     .replace('#include <color_fragment>', `
-      vec3 lc = vColor; float lk = vLight.x;
+      vec3 lc = vColor.rgb; float lk = vLight.x;
       if (lk < 0.5) lc = uGlow * (0.85 + 0.15 * sin(uTime * 6.0 + vLight.y * 6.283));
       else if (lk < 1.5) {}
       else if (lk < 2.5) { float ph = fract(uTime * 0.85 + vLight.y); lc *= 0.06 + step(ph, 0.06) * 1.6 + step(abs(ph - 0.16), 0.03) * 1.2; }

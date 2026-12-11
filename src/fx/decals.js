@@ -4,7 +4,9 @@ import * as THREE from 'three';
 
 export const DECAL = { SCORCH: 0, RIPPLE: 1, FOAM: 2, CRATER: 3 };
 
-export function createDecals(n = 64) {
+export function createDecals(n = 144, nPersist = 48) {
+  // two rings in one mesh: [0, nPersist) holds scorches / craters, the rest holds short-lived ripples and foam,
+  // so rain ripples and rotor-wash foam never recycle a scorch
   const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
   const uniforms = { fogColor: { value: new THREE.Color() }, fogNear: { value: 1e8 }, fogFar: { value: 2e8 }, uDark: { value: new THREE.Color('#0d0b0a') }, uFoam: { value: new THREE.Color('#d8dcd8') } };
   const mat = new THREE.ShaderMaterial({
@@ -28,8 +30,8 @@ export function createDecals(n = 64) {
           a = m * 0.88 * (1.0 - smoothstep(0.6, 1.0, t));
         } else if (kind < 1.5) {                // ripple: expanding ring that thins and fades
           float w = 0.08 + 0.1 * t;
-          a = (1.0 - smoothstep(0.0, w, abs(r - (0.25 + 0.7 * t)))) * (1.0 - t) * 0.55;
-          a += (1.0 - smoothstep(0.0, w, abs(r - (0.1 + 0.6 * t)))) * (1.0 - t) * 0.3;
+          a = (1.0 - smoothstep(0.0, w, abs(r - (0.25 + 0.7 * t)))) * (1.0 - t) * 0.32;
+          a += (1.0 - smoothstep(0.0, w, abs(r - (0.1 + 0.6 * t)))) * (1.0 - t) * 0.18;
           col = uFoam;
         } else {                                // foam patch
           float n = vn(q * 9.0 + sd);
@@ -48,14 +50,15 @@ export function createDecals(n = 64) {
 
   const D = { mesh, uniforms, n,
     x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), size: new Float32Array(n), grow: new Float32Array(n),
-    age: new Float32Array(n), life: new Float32Array(n), kind: new Uint8Array(n), seed: new Float32Array(n), rot: new Float32Array(n), cursor: 0 };
+    age: new Float32Array(n), life: new Float32Array(n), kind: new Uint8Array(n), seed: new Float32Array(n), rot: new Float32Array(n), cP: 0, cT: 0 };
   D.life.fill(0);
   const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 
   /** kind DECAL.*, size metres, life seconds, grow: final size multiplier. */
   D.add = (kind, x, y, z, size, life, grow = 1) => {
-    // scorches are long-lived: prefer recycling the oldest ripple / foam before an old scorch
-    let i = D.cursor; D.cursor = (D.cursor + 1) % n;
+    let i;
+    if (kind === DECAL.SCORCH || kind === DECAL.CRATER) { i = D.cP; D.cP = (D.cP + 1) % nPersist; }
+    else { i = nPersist + D.cT; D.cT = (D.cT + 1) % (n - nPersist); }
     D.x[i] = x; D.y[i] = y + (kind === DECAL.RIPPLE || kind === DECAL.FOAM ? 0.06 : 0.12); D.z[i] = z; D.size[i] = size; D.grow[i] = grow;
     D.age[i] = 0; D.life[i] = life; D.kind[i] = kind; D.seed[i] = Math.random(); D.rot[i] = Math.random() * 6.283;
     return i;

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { makeTestGame } from './helpers.js';
 import { createEnemyManager } from '../../src/enemies/manager.js';
 import { createCombat, COMBAT_TUNING } from '../../src/combat/combat.js';
+import { playerRef } from '../../src/enemies/ai.js';
 import { ENEMY_TYPES } from '../../src/enemies/types.js';
 import { heightAt } from '../../src/world/terrain.js';
 import { TUNING_META } from '../../src/config.js';
@@ -263,4 +264,234 @@ test('aim assist is zero outside the cone, out of range, or with nothing alive',
   assert.equal(C.getAimAssist(out).length(), 0);
   P.alive = false;
   assert.equal(C.getAimAssist(out).length(), 0);
+});
+
+// ============================================================================================
+// Campaign update: armour, hunters, grounded player
+// ============================================================================================
+
+test('heavy: a ram below armorSpeed (player speed) deflects with ram:deflect; a fast boosted ram kills', () => {
+  {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -35);
+    const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, -20));
+    step(20);
+    assert.equal(e.alive, true);
+    assert.equal(e.hp, ENEMY_TYPES.heavy.hp, 'no damage');
+    const d = events(game, 'ram:deflect');
+    assert.equal(d.length, 1);
+    assert.equal(d[0].enemy, e);
+    assert.ok(Math.abs(d[0].speed - 35) < 1.5, `measured player speed ${d[0].speed}`);
+    assert.equal(d[0].need, ENEMY_TYPES.heavy.armorSpeed);
+    assert.equal(events(game, 'ram').length, 0);
+    assert.ok(P.log.some(l => l[0] === 'damage' && l[2] === 'armor'));
+    assert.ok(P.vel.z > -10, 'bounced');
+  }
+  {
+    // head-on at cruise: the heavy's own speed does not help the player
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -38);
+    hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, -40), new THREE.Vector3(0, 0, 16));
+    step(20);
+    assert.equal(events(game, 'ram:deflect').length, 1, 'closing 54 m/s, own speed 38: still deflected');
+  }
+  {
+    // hp 3: a boosted ram does 2, so it takes two good passes
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -50); P.boosting = true;
+    const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, -25));
+    step(20);
+    assert.equal(ENEMY_TYPES.heavy.hp, 3);
+    assert.equal(e.alive, true);
+    assert.equal(e.hp, 1);
+    assert.equal(events(game, 'ram:deflect').length, 0);
+    assert.equal(events(game, 'ram')[0].killed, false);
+    const dmg = events(game, 'enemy:damaged');
+    assert.equal(dmg.length, 1);
+    assert.equal(dmg[0].hp, 1); assert.equal(dmg[0].enemy, e);
+    P.pos.set(0, 150, e.pos.z + 25); P.vel.set(0, 0, -50); e.noHitUntil = 0;
+    step(20);
+    assert.equal(e.alive, false, 'second pass kills');
+  }
+});
+
+test('heavy armour: a glancing hit inside the 50 degree cone counts the total speed, outside only the normal part', () => {
+  // 44 m/s at 30 degrees off the contact line: inside the cone, total speed 44 >= 42 = a ram
+  {
+    const { game, E, P, step } = makeSim();
+    const a = 30 * Math.PI / 180;
+    P.pos.set(-Math.sin(a) * 20, 150, 20 * Math.cos(a)); P.vel.set(Math.sin(a) * 44, 0, -Math.cos(a) * 44); P.boosting = true;
+    const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));
+    step(20);
+    assert.equal(events(game, 'ram:deflect').length, 0, 'inside the cone');
+    assert.ok(e.hp < 3);
+  }
+  // 44 m/s skimming past at 70 degrees: outside the cone, only ~15 m/s along the normal = deflect
+  {
+    const { game, E, P, step } = makeSim();
+    const R = 0.9 + COMBAT_TUNING.hitBonus + ENEMY_TYPES.heavy.radius;
+    P.pos.set(-30, 150, R * 0.88); P.vel.set(44, 0, 0);       // contact ~62 degrees off his flight line
+    hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));
+    step(20);
+    const d = events(game, 'ram:deflect');
+    assert.equal(d.length, 1, 'outside the cone');
+    assert.ok(d[0].speed < 42 && d[0].speed > 0, `normal speed ${d[0].speed}`);
+  }
+});
+
+test('heavy armour: rear and top are weak spots (weakSpot x armorSpeed), and repeat deflects cost hull once per second', () => {
+  // from behind at 34 m/s: 34 >= 42 x 0.75 = a ram
+  {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, -20); P.vel.set(0, 0, 34);
+    const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));    // yaw 0: nose to +Z
+    step(20);
+    assert.equal(events(game, 'ram:deflect').length, 0, 'rear hit at 34');
+    assert.ok(e.hp < 3);
+  }
+  // from above at 34
+  {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 170, 0); P.vel.set(0, -34, 0);
+    const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));
+    step(20);
+    assert.equal(events(game, 'ram:deflect').length, 0, 'top hit at 34');
+    assert.ok(e.hp < 3);
+  }
+  // nose at 34: deflected, payload says it was not a weak spot
+  {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 20); P.vel.set(0, 0, -34);
+    const e = hoverEnemy(E, 'heavy', new THREE.Vector3(0, 150, 0));
+    step(15);
+    const d = events(game, 'ram:deflect');
+    assert.equal(d.length, 1); assert.equal(d[0].weak, false); assert.equal(d[0].need, 42);
+    assert.equal(P.log.filter(l => l[0] === 'damage' && l[2] === 'armor')[0][1], ENEMY_TYPES.heavy.deflectHull);
+    assert.equal(ENEMY_TYPES.heavy.deflectHull, 8);
+    // straight back in within the second: bounced again, no extra hull or event
+    P.pos.set(0, 150, e.pos.z + 6); P.vel.set(0, 0, -34); e.noHitUntil = 0;
+    step(10);
+    assert.equal(events(game, 'ram:deflect').length, 1);
+    assert.equal(P.log.filter(l => l[0] === 'damage' && l[2] === 'armor').length, 1);
+  }
+});
+
+test('a (nearly) parked player is no rammer: a fast scout into him is a bump, 1 damage each way', () => {
+  const { game, E, P, step } = makeSim();
+  P.pos.set(0, 150, 0); P.vel.set(0, 0, 0);
+  const e = hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -20), new THREE.Vector3(0, 0, 30));
+  step(20);
+  assert.equal(events(game, 'ram').length, 0);
+  assert.equal(events(game, 'bump').length, 1);
+  assert.ok(P.log.some(l => l[0] === 'damage' && l[2] === 'bump'));
+  const k = events(game, 'enemy:killed')[0] || events(game, 'enemy:damaged')[0];
+  assert.ok(k && k.enemy === e, 'the scout took a hit');
+});
+
+/** A hunter parked with a heading, its steering frozen. */
+function parkHunter(E, pos, vel) {
+  const e = hoverEnemy(E, 'hunter', pos, vel);
+  const s = vel.length() || 1, R = playerRef();
+  // speeds are relative to the player: pin pursuit and run speed to its current speed
+  e.def = { ...e.def, attackSpeed: s, attackAccel: 0, attackTurnFrac: 0, pursueOver: s - R.cruise, farOver: 0, attackUnderBoost: R.boost - s, attackTime: 99 };
+  return e;
+}
+
+test('hunter rule: a fast player hitting its flank or rear kills it', () => {
+  // crossing in front (meets the player's path), and flying away just ahead of him
+  for (const [hp, hv] of [[new THREE.Vector3(-14.3, 150, -30), new THREE.Vector3(20, 0, 0)], [new THREE.Vector3(0, 150, -4.5), new THREE.Vector3(0, 0, -40)]]) {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -42);
+    const e = parkHunter(E, hp, hv);
+    step(40);
+    assert.equal(e.alive, false, `hunter vel ${hv.toArray()}`);
+    assert.equal(events(game, 'hunter:hit').length, 0);
+    assert.equal(events(game, 'enemy:killed')[0].cause, 'ram');
+  }
+});
+
+test('hunter rule: nose-on into a slow or fleeing player hurts badly (cause hunter) and it breaks off', () => {
+  const { game, E, P, step } = makeSim();
+  P.pos.set(0, 150, 0); P.vel.set(0, 0, -8);                 // slow, flying away from it
+  const e = parkHunter(E, new THREE.Vector3(0, 150, 20), new THREE.Vector3(0, 0, -50));
+  e.state = 'attack'; e.lockedOn = true;
+  step(20);
+  assert.equal(e.alive, true);
+  const hit = events(game, 'hunter:hit');
+  assert.equal(hit.length, 1);
+  assert.ok(hit[0].damage > 30);
+  const dmg = P.log.find(l => l[0] === 'damage');
+  assert.equal(dmg[2], 'hunter');
+  assert.ok(dmg[1] > 30);
+  assert.equal(events(game, 'enemy:lockoff').length, 1, 'breaks off');
+  assert.equal(events(game, 'ram').length, 0);
+});
+
+test('hunter rule: nose to nose is a trade (it dies, the player takes about half its hit), cruise or boost', () => {
+  for (const [spd, boost] of [[42, false], [58, true]]) {
+    const { game, E, P, step } = makeSim();
+    P.pos.set(0, 150, 0); P.vel.set(0, 0, -spd); P.boosting = boost;
+    const e = parkHunter(E, new THREE.Vector3(0, 150, -40), new THREE.Vector3(0, 0, 50));
+    step(20);
+    assert.equal(e.alive, false, `${spd}: the hunter dies`);
+    const hit = events(game, 'hunter:hit');
+    assert.equal(hit.length, 1); assert.equal(hit[0].trade, true);
+    const dmg = P.log.find(l => l[0] === 'damage' && l[2] === 'hunter');
+    assert.ok(dmg, 'player hurt too');
+    const full = ENEMY_TYPES.hunter.hitDamage;
+    assert.ok(dmg[1] > full * 0.4 && dmg[1] < full * 0.6, `trade damage ${dmg[1]} (hit ${full})`);
+    assert.equal(events(game, 'enemy:killed')[0].cause, 'ram');
+  }
+});
+
+test('a player on the ground (ready / landed) is not rammable, not hit, not blasted', () => {
+  for (const state of ['ready', 'landed']) {
+    const { game, E, P, step } = makeSim();
+    P.state = state; P.pos.set(0, 150, 0); P.vel.set(0, 0, -40);
+    parkHunter(E, new THREE.Vector3(0, 150, 20), new THREE.Vector3(0, 0, -50));
+    hoverEnemy(E, 'scout', new THREE.Vector3(0, 150, -20));
+    step(20);
+    assert.equal(events(game, 'ram').length + events(game, 'bump').length + events(game, 'hunter:hit').length, 0, state);
+    game.events.emit('bomb:explode', { pos: P.pos.clone(), radius: 18 });
+    assert.equal(P.hull, 100, state);
+  }
+});
+
+test('a hunter that crashes into the ground while locked on emits enemy:lockoff', () => {
+  const { game, E, P } = makeSim();
+  P.alive = false; P.state = 'dead';
+  const x = 600, z = 600, g = heightAt(x, z);
+  const h = E.spawn('hunter', new THREE.Vector3(x, g + 3, z), { vel: new THREE.Vector3(0, -30, 0) });
+  h.lockedOn = true;
+  E.kill(h, 'crash');
+  assert.equal(events(game, 'enemy:lockoff').length, 1);
+});
+
+test('enemies impact targets of any site, including enabled extra sites added after start', () => {
+  const { game, E, hits, step, P } = makeSim();
+  P.alive = false; P.state = 'dead';
+  step(1);                                           // site cache built
+  const span = { id: 'span-x', site: 'bridge', kind: 'bridge', pos: new THREE.Vector3(500, heightAt(500, 500), 500), radius: 8, height: 6, hp: 50, maxHp: 50, alive: true, weight: 1 };
+  game.world.targets.push(span);
+  const e = E.spawn('kamikaze', new THREE.Vector3(500, span.pos.y + span.height + 3, 503), { vel: new THREE.Vector3(0, -30, 0), target: span });
+  step(10);
+  assert.equal(e.alive, false);
+  assert.equal(hits[0].t, span);
+});
+
+test('flying under Brindle Bridge along the river is no building crash (bridge targets skip the player test)', async () => {
+  const { createExtraTargets } = await import('../../src/world/targets.js');
+  const { LAYOUT } = await import('../../src/world/layout.js');
+  const { game, P, step } = makeSim();
+  const spans = createExtraTargets().filter(t => t.site === 'bridge');
+  game.world.targets.push(...spans);
+  const B = LAYOUT.bridge, c = spans.find(t => t.dims.span === 0);
+  const rx = -B.axis[1], rz = B.axis[0];                  // along the river, across the bridge axis
+  const y = c.pos.y + 2;                                   // under the deck, inside the old cylinder
+  P.pos.set(c.pos.x - rx * 60, y, c.pos.z - rz * 60); P.prevPos.copy(P.pos); P.vel.set(rx * 40, 0, rz * 40);
+  step(180);
+  assert.ok(Math.hypot(P.pos.x - c.pos.x, P.pos.z - c.pos.z) > 40, 'flew through');
+  assert.equal(P.alive, true);
+  assert.equal(P.log.filter(l => l[0] === 'damage' || l[0] === 'destroy').length, 0, JSON.stringify(P.log));
+  assert.equal(game.combat.stats?.buildingHits ?? 0, 0);
 });

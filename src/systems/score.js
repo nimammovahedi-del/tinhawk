@@ -57,8 +57,15 @@ export function createScore(game) {
 
   const score = {
     score: 0, combo: 1, comboTimer: 0, kills: 0, best: loadBest(), stats: newStats(),
-    update, reset, save, award, medalFor,
+    update, reset, save, award, medalFor, extendCombo,
   };
+  /** Skill reward (diveram, headon, highg, boostram): more time to chain the next kill. Only a live combo is extended. */
+  function extendCombo(seconds) {
+    if (!(seconds > 0) || timeLeft <= 0) return false;
+    timeLeft = Math.min(T.comboWindow * 2, timeLeft + seconds);
+    score.comboTimer = Math.min(1, timeLeft / T.comboWindow);
+    return true;
+  }
   const endless = () => game.mode !== 'campaign';
 
   function save() {
@@ -144,7 +151,7 @@ export function createScore(game) {
     if (timeLeft > 0) {
       timeLeft -= dt;
       if (timeLeft <= 0) breakCombo();
-      else score.comboTimer = timeLeft / T.comboWindow;
+      else score.comboTimer = Math.min(1, timeLeft / T.comboWindow);
     }
   }
 

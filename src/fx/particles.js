@@ -29,7 +29,7 @@ const VERT = `
       vec2 d = (cH.xy / cH.w - cT.xy / cT.w) * vec2(aspect, 1.0);
       float L = length(d);
       vec2 dir = L > 1e-6 ? d / L : vec2(0.0, 1.0);
-      vec2 perp = vec2(-dir.y, dir.x);
+      vec2 perp = vec2(dir.y, -dir.x);   // (perp, dir) keeps the quad's winding front-facing
       vec4 c = mix(cT, cH, q.y + 0.5);
       float w = max(sz * P11, 1.6 / uRes.y * c.w * 2.0);
       c.xy += perp * vec2(1.0 / aspect, 1.0) * q.x * w;
@@ -59,10 +59,10 @@ const FRAG = `
       col *= 0.72 + 0.5 * vUv.y + (n - 0.5) * 0.25;
       a *= m;
     } else if (s < 1.5) {              // fire: hot core, ragged rim
-      float n = vn(q * 4.0 + vSeed * 13.0 + vec2(0.0, -uTime * 2.0));
-      float m = 1.0 - smoothstep(0.15, 1.0, r + (n - 0.5) * 0.6);
-      col *= 0.7 + 1.4 * pow(m, 2.0);
-      a *= m;
+      float n = vn(q * 3.5 + vSeed * 13.0 + vec2(0.0, -uTime * 1.5)) * 0.6 + vn(q * 9.0 - vSeed * 5.0 + vec2(uTime, 0.0)) * 0.4;
+      float m = 1.0 - smoothstep(0.1, 0.95, r + (n - 0.5) * 0.9);
+      col *= 0.35 + 1.5 * pow(m, 1.5) * (0.6 + n * 0.8);
+      a *= m * (0.55 + 0.45 * n);
     } else if (s < 2.5) {              // streak: bright head, fading tail
       float across = 1.0 - smoothstep(0.0, 0.5, abs(q.x));
       a *= across * (0.2 + 0.8 * vUv.y) * smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.92, 1.0, vUv.y));
@@ -86,7 +86,11 @@ const FRAG = `
       a *= step(r + (n - 0.5) * 0.6, 0.75);
     }
     float f = smoothstep(fogNear, fogFar, vDepth);
-    if (uAdd > 0.5) { col *= a * (1.0 - f * 0.92); gl_FragColor = vec4(col, 1.0); }
+    if (uAdd > 0.5) {
+      // premultiplied: fire also occludes what is behind it (so it stays orange over a bright sky); sparks and glows only add
+      float occ = (s > 0.5 && s < 1.5) ? 0.8 : 0.0;
+      gl_FragColor = vec4(col * a * (1.0 - f * 0.92), a * occ * (1.0 - f));
+    }
     else { col = mix(col, fogColor, f); gl_FragColor = vec4(col, a); }
     if (gl_FragColor.a < 0.002 && uAdd < 0.5) discard;
     #include <colorspace_fragment>
@@ -130,8 +134,9 @@ export function createSprites(n, opts = {}) {
   };
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent: true, depthWrite: false, depthTest: opts.depthTest !== false,
-    blending: opts.add ? THREE.AdditiveBlending : THREE.NormalBlending,
+    blending: opts.add ? THREE.CustomBlending : THREE.NormalBlending,
   });
+  if (opts.add) { mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor; }
   const mesh = new THREE.Mesh(quad, mat);
   mesh.frustumCulled = false; mesh.renderOrder = opts.order ?? 5;
   P.mesh = mesh; P.uniforms = uniforms;
@@ -175,6 +180,7 @@ export function createSprites(n, opts = {}) {
       const size = P.s0[i] + (P.s1[i] - P.s0[i]) * Math.sqrt(t);
       let a = P.a0[i] + (P.a1[i] - P.a0[i]) * t;
       const fi = P.fadeIn[i]; if (fi > 0 && t < fi) a *= t / fi;
+      if (t > 0.75) a *= (1 - t) * 4;
       const o = k * 4;
       pa[o] = P.x[i]; pa[o + 1] = P.y[i]; pa[o + 2] = P.z[i]; pa[o + 3] = size;
       ca[o] = P.r0[i] + (P.r1[i] - P.r0[i]) * t; ca[o + 1] = P.g0[i] + (P.g1[i] - P.g0[i]) * t; ca[o + 2] = P.b0[i] + (P.b1[i] - P.b0[i]) * t; ca[o + 3] = a;

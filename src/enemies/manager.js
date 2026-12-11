@@ -23,6 +23,10 @@ export const ENEMY_TUNING = registerTuning('enemies', {
   bombSlack: 6,         // m of extra radius when deciding to drop on a target
   maxAlive: 90,         // carrier launches stop at this many enemies
   damageScale: 1,       // multiplies impact / bomb damage dealt to targets
+  // the player's measured performance (src/player/flight.js): enemy speeds are offsets from these
+  playerCruise: 44,     // level full-throttle top speed (m/s; flight model gives 42-45)
+  playerBoost: 60,      // boost top speed (about 56-63)
+  playerLatAccel: 44,   // max sideways accel (m/s^2, 80 degree bank about 4.5 g): hunter turn limits
 }, {
   speedScale: { min: 0.3, max: 2, step: 0.05 },
   accelScale: { min: 0.3, max: 3, step: 0.05 },
@@ -34,6 +38,8 @@ export const ENEMY_TUNING = registerTuning('enemies', {
   bombSlack: { min: 0, max: 20, step: 0.5 },
   maxAlive: { min: 10, max: 200, step: 1 },
   damageScale: { min: 0, max: 3, step: 0.05 },
+  playerCruise: { min: 10, max: 100, step: 0.5 }, playerBoost: { min: 10, max: 150, step: 0.5 },
+  playerLatAccel: { min: 10, max: 100, step: 1 },
 });
 
 const _desired = new THREE.Vector3(), _acc = new THREE.Vector3(), _v = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -102,7 +108,8 @@ export function createEnemyManager(game, opts = {}) {
   // ------------------------------------------------------------------ spawn / kill
   /**
    * opts: { target?, route?: Vector3[] (XZ path; y ignored), skill?: 0..1 (default 0.5), squad?: id,
-   *         tag?: any (copied to enemy.tag for mission scripts), vel?, parent?, site? (bias) }
+   *         tag?: any (copied to enemy.tag for mission scripts), vel?, parent?, site? (bias),
+   *         anchor?: {x, z} (jammers: stations stay within def.anchorRange of it; default the relay) }
    */
   function spawn(typeId, pos, o = {}) {
     const def = ENEMY_TYPES[typeId];
@@ -121,6 +128,7 @@ export function createEnemyManager(game, opts = {}) {
       hitFlash: 0, noHitUntil: 0, lastHitAt: -1, retargets: 0,
       // campaign update
       skill: Math.min(1, Math.max(0, o.skill ?? 0.5)), tag: o.tag ?? null, squad: null, slot: 0,
+      anchor: o.anchor ? { x: o.anchor.x, z: o.anchor.z } : null, shadow: false,
       pinned: !!o.target, phase: null, phaseIndex: -1,
       route: o.route && o.route.length >= 2 ? o.route.map(p => new THREE.Vector3(p.x, p.y || 0, p.z)) : null,
       routeI: 1, routeDone: false,
@@ -234,6 +242,7 @@ export function createEnemyManager(game, opts = {}) {
   function removeFromList(e) {
     const i = list.indexOf(e);
     if (i >= 0) list.splice(i, 1);
+    if (e.squad) pruneSquads();
   }
   function compact() {
     let j = 0;

@@ -155,3 +155,44 @@ test('reset and missing player are safe', () => {
   game.player = null;
   assert.doesNotThrow(() => run(game, 1, [signal]));
 });
+
+// ---------------------------------------------------------------- campaign update: repeaters and jamming
+test('addSource: a repeater restores the link far from the mast, without a line-of-sight test', () => {
+  const { game, signal, p } = setup();
+  const far = new THREE.Vector3(700, heightAt(700, -800) + 15, -800);
+  place(p, far.x, far.y, far.z);
+  game.events.emit('player:takeoff', {});
+  run(game, 0.5, [signal]);
+  const before = signal.quality;
+  assert.ok(before < 0.6, `far from the mast ${before}`);
+  const s = signal.addSource(new THREE.Vector3(600, heightAt(600, -700), -700), 900, { name: 'Rim' });
+  assert.equal(signal.sources.length, 1);
+  run(game, 3, [signal]);
+  assert.equal(signal.quality, 1);
+  signal.removeSource(s);
+  assert.equal(signal.sources.length, 0);
+  signal.addSource(far, 500); signal.clearSources(); assert.equal(signal.sources.length, 0);
+  signal.addSource(far, 500); signal.reset(); assert.equal(signal.sources.length, 0, 'reset clears sources');
+});
+
+test('jamming: enemies with def.jam (or e.jam) lower the link and emit signal:jammed', () => {
+  const { game, signal, p } = setup();
+  nearMast(game, p);
+  const jammer = { alive: true, pos: p.pos.clone().add(new THREE.Vector3(60, 0, 0)), def: { jam: { radius: 400, strength: 0.7 } } };
+  game.enemies = { list: [jammer] };
+  run(game, 3, [signal]);
+  assert.ok(signal.jammed > 0.6 && signal.jammed <= 0.7, `jam ${signal.jammed}`);
+  assert.equal(signal.jammers, 1);
+  assert.ok(signal.quality < 0.4);
+  const ev = game.eventLog.filter(e => e.name === 'signal:jammed');
+  assert.ok(ev.length >= 1 && ev.at(-1).payload.level > 0);
+  // a second jammer stacks but is capped
+  game.enemies.list.push({ alive: true, pos: jammer.pos.clone(), jam: { radius: 400, strength: 0.9 } });
+  run(game, 4, [signal]);
+  assert.ok(signal.jammed <= 0.921 && signal.jammed > 0.85);
+  // out of range -> clears with a level 0 event
+  for (const e of game.enemies.list) e.pos.set(5000, 0, 5000);
+  run(game, 4, [signal]);
+  assert.equal(signal.jammed, 0);
+  assert.equal(game.eventLog.filter(e => e.name === 'signal:jammed').at(-1).payload.level, 0);
+});

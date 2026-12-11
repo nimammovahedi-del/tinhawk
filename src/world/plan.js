@@ -222,7 +222,19 @@ export function createPlan(targets, pads) {
     { x: padE.x, z: padE.z, r: POST.r + 6 },                       // the post plateau
     { x: padF.x - 12, z: padF.z, r: 34 },                          // lakeside camp
   ];
-  const siteDist = (x, z) => { let b = stripDist(x, z); for (const s of siteZones) b = Math.min(b, Math.hypot(x - s.x, z - s.z) - s.r); return b; };
+  /** in front of a launch rail: the first ~110 m along every pad's heading stay open (forward = (-sin yaw, -cos yaw)) */
+  const railDist = (x, z) => {
+    let b = 1e9;
+    for (const p of pads) {
+      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), dx = x - p.x, dz = z - p.z, a = dx * fx + dz * fz;
+      if (a < -4 || a > 120) continue;
+      b = Math.min(b, Math.abs(dx * fz - dz * fx) - (8 + Math.max(0, a) * 0.22));
+    }
+    return b;
+  };
+  const FS = LAYOUT.sites.farms;
+  const farmSite = FS ? { x: FS.x, z: FS.z, r: FS.radius, rot: 0.4 } : null;
+  const siteDist = (x, z) => { let b = stripDist(x, z); for (const s of siteZones) b = Math.min(b, Math.hypot(x - s.x, z - s.z) - s.r); if (farmSite) b = Math.min(b, Math.hypot(x - farmSite.x, z - farmSite.z) - farmSite.r + 8); return b; };
 
   // ---------- ponds ----------
   const [cpx, cpz] = plantW(-141, 28);
@@ -294,13 +306,13 @@ export function createPlan(targets, pads) {
     const a = rng() * Math.PI * 2, r = 330 + rng() * 800, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (!openGround(x, z, 45)) continue;
     if (Math.hypot(x - V.x, z - V.z) < 300 || Math.hypot(x - P.x, z - P.z) < 320 || Math.hypot(x - R.x, z - R.z) < 240) continue;
-    if (pads.some(p => Math.hypot(p.x - x, p.z - z) < 150) || stripDist(x, z) < 90) continue;
+    if (pads.some(p => Math.hypot(p.x - x, p.z - z) < 150) || stripDist(x, z) < 90 || (farmSite && Math.hypot(x - farmSite.x, z - farmSite.z) < 260)) continue;
     if (steads.some(f => Math.hypot(f.x - x, f.z - z) < 290)) continue;
     // snap to the middle of a field cell so the yard sits inside one parcel
     const iu = Math.floor(fieldU(x, z) / FIELD.U), iv = Math.floor(fieldV(x, z) / FIELD.V);
     const u = (iu + 0.5) * FIELD.U, v = (iv + 0.5) * FIELD.V;
     const fx = fieldX(u, v), fz = fieldZ(u, v);
-    if (!openGround(fx, fz, 45) || stripDist(fx, fz) < 90) continue;
+    if (!openGround(fx, fz, 45) || stripDist(fx, fz) < 90 || (farmSite && Math.hypot(fx - farmSite.x, fz - farmSite.z) < 260)) continue;
     steads.push({ x: fx, z: fz, y: heightAt(fx, fz), rot: FIELD.angle + Math.floor(rng() * 2) * Math.PI, iu, iv, seed: Math.floor(rng() * 1e6) });
   }
   // the three steads furthest out (in different directions) become hamlets
@@ -394,11 +406,13 @@ export function createPlan(targets, pads) {
   }
   // lake jetty and boathouse on the west shore, reached by a track from the relay lane
   const jetty = { x: 48, z: 798, rotY: 0, len: 36, w: 2.6 };       // runs east from the shore
-  for (let k = 0; k < 40 && aboveWater(jetty.x, jetty.z) < 0.6; k++) jetty.x -= 1;
-  const boathouse = { x: jetty.x - 6, z: jetty.z - 22, rotY: 0 };
+  for (let k = 0; k < 80 && aboveWater(jetty.x, jetty.z) > 1.0; k++) jetty.x += 1;      // start at the shore
+  const boathouse = { x: jetty.x, z: jetty.z - 20, rotY: 0 };
+  for (let k = 0; k < 80 && aboveWater(boathouse.x, boathouse.z) > 0.4; k++) boathouse.x += 1;
+  boathouse.x -= 2;
   {
-    const start = [0, 200], goal = [boathouse.x - 16, boathouse.z + 4];
-    const ctrl = gradePath(start, goal, [-200, 180, 110, 830], 10, 0.12, (x, z) => avoidWet(x, z) || Math.hypot(x - R.x, z - R.z) < 70);
+    const start = [0, 200], goal = [boathouse.x - 26, boathouse.z + 2];
+    const ctrl = gradePath(start, goal, [-280, 180, 110, 840], 10, 0.17, (x, z) => avoidWet(x, z) || Math.hypot(x - R.x, z - R.z) < 70);
     if (ctrl) addRoad('track', 3.2, ctrl, 6, 'jetty');
   }
   // farm tracks (only where they reach a road without crossing water)
@@ -630,7 +644,7 @@ export function createPlan(targets, pads) {
   }
   // jetty and boathouse on Lake Marrow, a rowing boat
   put('jetty', jetty.x, jetty.z, jetty.rotY, { len: jetty.len, w: jetty.w, deckY: WATER_LEVEL + 1.1 });
-  put('boathouse', boathouse.x, boathouse.z, Math.PI / 2, { w: 10, d: 7, h: 4.2 });
+  put('boathouse', boathouse.x, boathouse.z, Math.PI / 2, { w: 10, d: 8, h: 4.2, floorY: WATER_LEVEL + 0.9 });
   put('boat', jetty.x + 18, jetty.z + 3.2, 0.05, { len: 5.2, float: true });
   put('boat', jetty.x + 27, jetty.z - 3.4, -0.1, { len: 4.4, float: true });
   windsocks.push({ x: jetty.x + jetty.len - 1, z: jetty.z - 1, y: WATER_LEVEL + 1.1, h: 5 });
@@ -663,10 +677,10 @@ export function createPlan(targets, pads) {
     const m = add('radioMast', 14, 10, 0, { h: 24 });
     add('generator', 20, 2, 0.3, {});
     add('sandbags', 0, -22, 0, { r: 7, arc: 2.2 });
-    add('sandbags', -10, 21, Math.PI, { r: 6, arc: 1.8 });
+    add('sandbags', -22, -6, -Math.PI / 2, { r: 6, arc: 1.8 });
     add('crates', -6, -19, 0.4, { n: 4 });
     add('netting', 20, -4, 0.2, { w: 8, d: 6, h: 2.8 });
-    car(...L(-4, 22), 0.35 + 1.2, 'car');
+    car(...L(-6, -28), 0.35 + 1.2, 'car');
     windsocks.push({ ...(([x, z]) => ({ x, z }))(L(-24, -18)), y, h: 6 });
     beacons.push({ x: m.x, z: m.z, y: y + 24.4, kind: 'mast' });
     sites.post = { id: 'pad-e', x: padE.x, z: padE.z, y, mast: m };
@@ -699,6 +713,51 @@ export function createPlan(targets, pads) {
     }
     for (let s = 120; s < 880; s += 110) { const [x, z, dx, dz] = lineAt(GORGE, s), o = GORGE_HALF - 6, bx = x + dz * o, bz = z - dx * o; beacons.push({ x: bx, z: bz, y: heightAt(bx, bz) + 3, kind: 'marker', amber: true }); put('post', bx, bz, 0, { h: 3 }); }
   }
+  // KESTREL GAP pass gate: two lit lattice masts and a cable across the floor, near the top of the pass
+  const passGate = (() => {
+    const s = 700, [x, z, dx, dz] = lineAt(GORGE, s), half = GORGE_HALF + 3;
+    const a = [x - dz * half, z + dx * half], b = [x + dz * half, z - dx * half];
+    const h = 26, y = heightAt(x, z);
+    for (const p of [a, b]) { put('beaconMast', p[0], p[1], 0, { h, lattice: true }); beacons.push({ x: p[0], z: p[1], y: heightAt(p[0], p[1]) + h + 0.4, kind: 'pass' }); }
+    put('gateSpan', x, z, Math.atan2(-dx, -dz) + Math.PI / 2, { a, b, ya: heightAt(a[0], a[1]) + h - 1, yb: heightAt(b[0], b[1]) + h - 1, sag: 3.5 });
+    return { s, x, z, y, dx, dz, half, h, a, b };
+  })();
+  // a footbridge across the Cut downstream of Brindle Bridge (a threading gap for the pilot)
+  const footbridge = (() => {
+    const s0 = (riverQ(BR.x, BR.z, _rq), _rq.s) + 330, [x, z, dx, dz] = lineAt(RIVER, s0), o = riverHalfAt(s0) + 27;
+    const a = [x - dz * o, z + dx * o], b = [x + dz * o, z - dx * o];
+    const y = Math.max(heightAt(a[0], a[1]), heightAt(b[0], b[1])) + 0.6;
+    put('footbridge', x, z, Math.atan2(-(b[1] - a[1]), b[0] - a[0]), { a, b, deckY: y, w: 2.2 });
+    return { a, b, y, s: s0, x, z };
+  })();
+  // Hollin Farm (extra site 'farms'): a working yard, fences, a track to the road, machines
+  let farmYard = null;
+  if (farmSite) {
+    const L = frame(farmSite.x, farmSite.z, farmSite.rot);
+    farmYard = { x: farmSite.x, z: farmSite.z, rotY: farmSite.rot, hw: 66, hd: 46 };
+    car(...L(-14, 4), farmSite.rot + 0.3, 'tractor');
+    car(...L(20, 30), farmSite.rot + Math.PI / 2, 'trailer');
+    car(...L(-48, 6), farmSite.rot + 1.4, 'car');
+    put('baleStack', ...L(56, -34), farmSite.rot, { n: 4 });
+    put('baleStack', ...L(-50, -30), farmSite.rot + 0.1, { n: 3 });
+    put('crates', ...L(-20, 30), 0.2, { n: 3 });
+    { const [x, z] = L(-34, 18); chimneys.push([x, heightAt(x, z) + 10.5, z]); }
+    const j = dryJoin(roads.filter(r => r.kind === 'main' || r.kind === 'lane'), ...L(66, 0), 900);
+    if (j) addRoad('track', 3.4, [L(0, 0), L(66, 0), mid(L(66, 0), j, 0.5, 0.05), j], 6, 'farm');
+  }
+  // nothing in front of a launch rail: slide decor and parked vehicles sideways out of the corridors
+  const fixedKinds = new Set(['slipway', 'jetty', 'footbridge', 'gateSpan', 'beaconMast', 'sign', 'post', 'lightTower']);
+  for (const d of [...decor, ...vehicles]) {
+    if (fixedKinds.has(d.kind)) continue;
+    for (let it = 0; it < 30; it++) {
+      const r = (d.r || Math.hypot(d.w || 4, d.d || d.len || 4) / 2) + 1, rd = railDist(d.x, d.z);
+      if (rd > r) break;
+      let best = null;
+      for (const p of pads) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), dx = d.x - p.x, dz = d.z - p.z, a = dx * fx + dz * fz; if (a < -4 || a > 120) continue; const side = dx * fz - dz * fx >= 0 ? 1 : -1; best = [fz * side, -fx * side]; }
+      if (!best) break;
+      d.x += best[0] * 2; d.z += best[1] * 2; d.y = d.float ? d.y : heightAt(d.x, d.z);
+    }
+  }
   const decorClear = (x, z) => { let b = 1e9; for (const d of decor) b = Math.min(b, Math.hypot(d.x - x, d.z - z) - (d.r || Math.hypot(d.w || 4, d.d || d.len || 4) / 2)); return b; };
 
   // ---------- queries ----------
@@ -711,7 +770,7 @@ export function createPlan(targets, pads) {
     f *= smoothstep(1, 10, pondDist(x, z));
     for (const p of homePads) f *= smoothstep(16, 28, Math.hypot(p.x - x, p.z - z));
     f *= smoothstep(R.radius + 40, R.radius + 120, Math.hypot(x - R.x, z - R.z));
-    if (f > 0) { const re = riverEdge(x, z); if (re < 60) f *= smoothstep(41, 50, re); }
+    if (f > 0) { const re = riverEdge(x, z); if (re < 60) f *= smoothstep(27, 36, re); }
     if (f > 0) f *= smoothstep(1.48, 1.62, lakeField(x, z));
     if (f > 0) f *= smoothstep(2, 10, siteDist(x, z));
     return f;
@@ -743,6 +802,8 @@ export function createPlan(targets, pads) {
     for (const p of pads) if (Math.hypot(p.x - x, p.z - z) < 13 + pad) return true;
     if (siteDist(x, z) < pad) return true;
     if (bridgeDist(x, z) < pad + 16) return true;
+    if (railDist(x, z) < pad) return true;
+    if (footbridge && segDist(x, z, footbridge.a[0], footbridge.a[1], footbridge.b[0], footbridge.b[1]) < pad + 5) return true;
     if (Math.hypot(x - weir.x, z - weir.z) < weir.half + 6) return true;
     return false;
   };
@@ -753,6 +814,13 @@ export function createPlan(targets, pads) {
   // trees: [x, y, z, scale, rot, tint 0..1]; hedges: [x, y, z, rotY, length, height]; fences: [x, y, z, rotY, length]
   // rocks / outcrops / scree: [x, y, z, scale, rot, tint, tilt]; reeds: [x, y, z, scale, rot, tint]; bales: [x, y, z, rotY]
   const veg = { conifers: [], broadleaf: [], willows: [], bushes: [], hedges: [], fences: [], rocks: [], outcrops: [], reeds: [], bales: [] };
+  if (farmYard) {   // post-and-rail fence round Hollin Farm, with a gap where the track leaves
+    const L = frame(farmYard.x, farmYard.z, farmYard.rotY), { hw, hd, rotY } = farmYard;
+    for (const [lx0, lz0, lx1, lz1] of [[-hw, -hd, hw, -hd], [-hw, hd, hw, hd], [-hw, -hd, -hw, hd], [hw, -hd, hw, -9], [hw, 9, hw, hd]]) {
+      const len = Math.hypot(lx1 - lx0, lz1 - lz0), n = Math.round(len / 9.6);
+      for (let k = 0; k < n; k++) { const t = (k + 0.5) / n, [x, z] = L(lx0 + (lx1 - lx0) * t, lz0 + (lz1 - lz0) * t); if (roadDist(x, z) > 1 && solidClear(x, z) > 1) veg.fences.push([x, heightAt(x, z), z, rotY + (lx0 === lx1 ? Math.PI / 2 : 0), len / n]); }
+    }
+  }
   {
     const vr = mulberry32(555);
     const tree = (x, z, kind, s) => {
@@ -856,16 +924,16 @@ export function createPlan(targets, pads) {
           }
           // willows on the lower bank
           if (vr() < 0.09) {
-            const o = hw + 6 + vr() * 14, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
-            if (aw > 1.0 && aw < 6.5 && !blocked(x, z, 1)) veg.willows.push([x, heightAt(x, z), z, 0.8 + vr() * 0.55, vr() * 6.28, vr()]);
+            const o = hw + 4 + vr() * 15, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
+            if (aw > 1.0 && aw < 9 && !blocked(x, z, 1)) veg.willows.push([x, heightAt(x, z), z, 0.8 + vr() * 0.55, vr() * 6.28, vr()]);
           }
           // alders and bushes along the top of the trench
           if (vr() < 0.07) {
-            const o = hw + 30 + vr() * 14, x = cx + nx * o, z = cz + nz * o;
+            const o = hw + 23 + vr() * 12, x = cx + nx * o, z = cz + nz * o;
             if (!blocked(x, z, 2.5) && fieldness(x, z) < 0.6 && steadDist(x, z) > 2) { if (vr() < 0.6) tree(x, z, 1, 0.8 + vr() * 0.6); else veg.bushes.push([x, heightAt(x, z), z, 0.9 + vr() * 0.8, vr() * 6.28, vr()]); }
           }
           if (vr() < 0.12) {
-            const o = hw + 8 + vr() * 24, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
+            const o = hw + 6 + vr() * 17, x = cx + nx * o, z = cz + nz * o, aw = aboveWater(x, z);
             if (aw > 1.4 && !blocked(x, z, 1)) veg.bushes.push([x, heightAt(x, z), z, 0.6 + vr() * 0.8, vr() * 6.28, vr()]);
           }
         }
@@ -893,15 +961,16 @@ export function createPlan(targets, pads) {
       veg.rocks.push([x, h, z, 0.6 + vr() * vr() * 3.2, vr() * 6.28, vr(), 0]);
     }
     // ---- Kestrel Gap: rock outcrops on the walls, scree fans at their feet ----
+    const passClear = (x, z) => Math.hypot(x - passGate.a[0], z - passGate.a[1]) > 9 && Math.hypot(x - passGate.b[0], z - passGate.b[1]) > 9;
     {
       const L = Math.min(980, GORGE[GORGE.length - 1][2]);
       for (let s = 0; s < L; s += 3) {
         const [cx, cz, dx, dz] = lineAt(GORGE, s), floor = heightAt(cx, cz);
         for (const side of [-1, 1]) {
           const nx = -dz * side, nz = dx * side;
-          if (vr() < 0.28) {   // outcrops: big slabs stuck into the wall
+          if (vr() < 0.2) {   // outcrops: big slabs stuck into the wall
             const o = GORGE_HALF + 4 + vr() * 46, x = cx + nx * o, z = cz + nz * o, h = heightAt(x, z), sl = slopeAt(x, z);
-            if (sl > 0.5 && h > floor + 3) veg.outcrops.push([x, h, z, 3 + vr() * 6 + sl * 2.5, Math.atan2(nx, nz) + (vr() - 0.5) * 0.8, vr(), 0.25 + vr() * 0.4]);
+            if (sl > 0.5 && h > floor + 3 && railDist(x, z) > 14 && passClear(x, z) && roadDist(x, z) > 9) veg.outcrops.push([x, h, z, 2.2 + vr() * 3.2 + sl * 0.8, Math.atan2(nx, nz) + (vr() - 0.5) * 0.8, vr(), 0.25 + vr() * 0.4]);
           }
           if (vr() < 0.5) {    // scree at the foot of the walls
             const o = GORGE_HALF - 6 + vr() * 14, x = cx + nx * o, z = cz + nz * o;
@@ -914,8 +983,8 @@ export function createPlan(targets, pads) {
         const x = 300 + vr() * 900, z = -1250 + vr() * 900, h = heightAt(x, z);
         if (Math.hypot(x, z) > 1500 || h < 20) continue;
         const sl = slopeAt(x, z); if (sl < 0.75 || vr() > 0.5) continue;
-        if (siteDist(x, z) < 6) continue;
-        veg.outcrops.push([x, h, z, 3 + vr() * 7, vr() * 6.28, vr(), 0.2 + vr() * 0.4]);
+        if (siteDist(x, z) < 6 || railDist(x, z) < 16 || !passClear(x, z) || roadDist(x, z) < 12) continue;
+        veg.outcrops.push([x, h, z, 2.5 + vr() * 4.5, vr() * 6.28, vr(), 0.2 + vr() * 0.4]);
       }
     }
   }
@@ -932,7 +1001,7 @@ export function createPlan(targets, pads) {
     decor, vehicles, lamps, fenceRuns, pipes, carPark, veg, beacons, windsocks, flags, chimneys, searchlights,
     fieldness, forest, blocked, solidClear, slopeAt, streetVia: via, streetClear, gates: { south: gateS, north: gateN },
     water: { level: WATER_LEVEL, edge: waterEdge, riverEdge, lakeEdge, aboveWater, inTrench, weir, bars, jetty, boathouse },
-    bridge: BR, bridgeDist, sites, siteDist, stripDist,
+    bridge: BR, bridgeDist, sites, siteDist, stripDist, railDist, passGate, footbridge, farmYard,
     tracks: { post: postTrack, gorge: gorgeTrack },
     routeData: { convoy: convoyRoute, gorge: gorgeRoute, river: riverRoute, east: eastPts.slice() },
   };

@@ -138,3 +138,52 @@ test('suppression flag', () => {
   setInputSuppressed('x', true); assert.equal(isInputSuppressed(), true);
   setInputSuppressed('x', false); assert.equal(isInputSuppressed(), false);
 });
+
+// ---------------------------------------------------------------- flight modes, arming, throttle (piloting)
+import { stickThrottle, hoverStick } from '../../src/core/input.js';
+
+test('arm (E) and mode toggle (M) are edges; arm is also reported as held', () => {
+  const c = createInputCore();
+  c.keyDown('KeyE');
+  let k = c.update(dt); assert.equal(k.arm, true); assert.equal(k.armHeld, true);
+  k = c.update(dt); assert.equal(k.arm, false); assert.equal(k.armHeld, true, 'held for the turtle flip');
+  c.keyUp('KeyE'); assert.equal(c.update(dt).armHeld, false);
+  c.keyDown('KeyM'); assert.equal(c.update(dt).modeToggle, true); assert.equal(c.update(dt).modeToggle, false);
+  // gamepad: BACK arms, LS toggles the mode
+  c.setGamepad(padState([0, 0, 0, 0], { BACK: 1, LS: 1 }));
+  k = c.update(dt); assert.equal(k.arm, true); assert.equal(k.modeToggle, true);
+  assert.equal(c.update(dt).arm, false);
+});
+
+test('options: sensitivity and invert from settings; rate layout in acro or with a rigid camera', () => {
+  const c = createInputCore({ sensitivity: 2, invertY: true });
+  c.mouseMove(10, 10);
+  const k = c.update(dt);
+  assert.ok(Math.abs(k.lookYaw - 20 * INPUT.mouseSensitivity) < 1e-12);
+  assert.ok(k.lookPitch > 0, 'inverted');
+  assert.equal(c.layout, 'angle');
+  c.setOptions({ flightMode: 'acro' }); assert.equal(c.layout, 'rate');
+  c.setOptions({ flightMode: 'angle', rigidCam: true }); assert.equal(c.layout, 'rate');
+  // rate layout: A/D roll instead of strafe, throttle untouched on keyboard (-1 = keyboard throttle)
+  c.keyDown('KeyD');
+  const r = c.update(dt);
+  assert.equal(r.rollRate, 1); assert.equal(r.strafe, 0); assert.equal(r.throttle, -1);
+});
+
+test('gamepad acro: RT is throttle 0..1 by default; stick-centre mode puts hover at the centre with a dead band', () => {
+  const c = createInputCore({ flightMode: 'acro' });
+  c.setGamepad(padState([0, 0, 0.5, -0.5], { RT: 0.5 }));
+  let k = c.update(dt);
+  assert.ok(k.throttle > 0.45 && k.throttle < 0.5, `RT throttle ${k.throttle}`);
+  assert.ok(k.rollRate > 0 && k.pitchRate < 0, 'right stick: roll right, stick forward pitches nose down');
+  c.setOptions({ throttleMode: 'stick' });
+  c.setGamepad(padState([0, 0.03, 0, 0])); k = c.update(dt);
+  assert.ok(Math.abs(k.throttle - hoverStick()) < 1e-9, 'centre = hover');
+  c.setGamepad(padState([0, -1, 0, 0])); assert.equal(c.update(dt).throttle, 1);
+  c.setGamepad(padState([0, 1, 0, 0])); assert.equal(c.update(dt).throttle, 0);
+  assert.ok(stickThrottle(0.5, 0.33, 0.05) > 0.33 && stickThrottle(-0.5, 0.33, 0.05) < 0.33);
+  // expo setting softens the centre
+  const soft = createInputCore({ flightMode: 'acro', expo: 0.6 }), lin = createInputCore({ flightMode: 'acro', expo: 0 });
+  soft.setGamepad(padState([0, 0, 0.5, 0])); lin.setGamepad(padState([0, 0, 0.5, 0]));
+  assert.ok(soft.update(dt).rollRate < lin.update(dt).rollRate);
+});

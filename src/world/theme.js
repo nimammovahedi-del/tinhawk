@@ -33,7 +33,7 @@ const MOODS_GRITTY = [
   { id: 'rain', name: 'Steady rain', sky: ['#5d646b', '#777d82', '#92958f', '#74766f'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
     fog: ['#868a86', 50, 760], hemi: ['#aab0b6', '#55534c', 1.2], dir: ['#bcc0c2', 0.6], exposure: 1.4, night: 0.3, stars: 0, cloud: null, bloom: 0, wind: 8 },
   { id: 'night', name: 'Overcast night', sky: ['#07090d', '#10141a', '#232830', '#12151a'], sun: '#b8c8e0', sunDir: [0.3, 0.6, 0.55], sunDisc: 0.25,
-    fog: ['#171b22', 70, 900], hemi: ['#56607a', '#1a1c22', 1.1], dir: ['#8ea2c8', 0.7], exposure: 1.5, night: 1, stars: 0.1, cloud: null, bloom: 0.35, wind: 4 },
+    fog: ['#1b212b', 80, 1000], hemi: ['#6c7a9c', '#242832', 1.5], dir: ['#9fb4dc', 1.05], exposure: 1.7, night: 1, stars: 0.1, cloud: null, bloom: 0.35, wind: 4 },
   { id: 'clear', name: 'Cold clear day', sky: ['#6f8296', '#a3b0b8', '#cdd0c8', '#a8aaa2'], sun: '#fff6e0', sunDir: [-0.45, 0.6, 0.3], sunDisc: 1,
     fog: ['#bfc4c0', 200, 1900], hemi: ['#d6dadc', '#7c7a6c', 1.2], dir: ['#fff0d2', 2.0], exposure: 1.3, night: 0, stars: 0, cloud: null, bloom: 0.05, wind: 3 },
 ];

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { hash2, smoothstep } from '../core/math.js';
 import { LAYOUT } from './layout.js';
-import { heights, GRID_N, GRID_V } from './terrain.js';
+import { heights, GRID_N, GRID_V, WATER_LEVEL } from './terrain.js';
 import { MACRO_EXT } from './groundMap.js';
 
 /**
@@ -79,11 +79,13 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
       sh.uniforms.gMacro = { value: tex.macro };
       sh.uniforms.gDetail = { value: tex.detail ? tex.detail.noise : null };
       sh.uniforms.gAmt = { value: tex.detail ? amt : 0 };
+      sh.uniforms.gRock = { value: new THREE.Color(theme.rock) };
+      sh.uniforms.gWet = { value: WATER_LEVEL };
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 gWPos;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  gWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 gWPos; varying vec3 gWN;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  gWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; gWN = normalize(mat3(modelMatrix) * objectNormal);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; varying vec3 gWPos;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D gMacro; uniform sampler2D gDetail; uniform float gAmt; uniform vec3 gRock; uniform float gWet; varying vec3 gWPos; varying vec3 gWN;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec2 gUv = gWPos.xz / ${(MACRO_EXT * 2).toFixed(1)} + 0.5;
@@ -99,10 +101,25 @@ export function buildTerrainMesh(theme, mat, tex = {}) {
             diffuseColor.rgb *= 1.0 + gN * gAmt;
             float gDry = clamp((gL.g - 0.45) * 3.0, 0.0, 1.0) * 0.4 * gAmt * (1.0 - gM.a * 0.7);
             diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.14, 1.03, 0.82), gDry);
+            // stone on steep ground: triplanar grain, strata bands and dark joints (gorge walls, massif, rim)
+            vec3 gNa = abs(normalize(gWN));
+            float gRk = smoothstep(0.2, 0.4, 1.0 - gNa.y);
+            if (gRk > 0.0) {
+              vec2 gPu = gNa.x > gNa.z ? gWPos.zy : gWPos.xy;
+              vec3 gT1 = texture2D(gDetail, gPu * 0.045).rgb, gT2 = texture2D(gDetail, gPu * 0.012 + 0.37).rgb;
+              float gStr = sin(gWPos.y * 0.85 + (gT2.g - 0.5) * 10.0 + (gT1.b - 0.5) * 3.0);
+              float gJoint = smoothstep(0.86, 0.99, abs(sin(gPu.x * 0.21 + (gT2.r - 0.5) * 7.0)));
+              vec3 gRc = gRock * (0.66 + 0.62 * gT1.r + 0.3 * (gT2.b - 0.5)) * (0.86 + 0.2 * gStr) * (1.0 - 0.35 * gJoint);
+              gRc = mix(gRc, gRc * vec3(1.08, 1.0, 0.86), clamp((gT2.g - 0.5) * 2.5, 0.0, 1.0));     // iron staining
+              diffuseColor.rgb = mix(diffuseColor.rgb, gRc, gRk * (1.0 - gM.a * 0.6));
+            }
+            // a damp dark band just above the waterline
+            float gW = gWPos.y - gWet;
+            diffuseColor.rgb *= 1.0 - 0.32 * (1.0 - smoothstep(0.0, 0.9, gW)) * step(-0.5, gW);
           }
         }`);
     };
-    material.customProgramCacheKey = () => 'terrain-macro';
+    material.customProgramCacheKey = () => 'terrain-macro-2';
   }
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = 'terrain';

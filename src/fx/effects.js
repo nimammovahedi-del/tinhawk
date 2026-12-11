@@ -24,7 +24,7 @@ const T = registerTuning('fx', {
   ramShake: 0.45,
   explosionScale: 1,
   smokeRate: 1,
-  fireBright: 2.4,        // HDR multiplier on fire so it punches through the analog grade
+  fireBright: 1.5,        // HDR multiplier on fire so it punches through the analog grade
   haloScale: 1,
   wreckChance: 1,
 }, {
@@ -67,11 +67,12 @@ export function createFx(game) {
   const fireHot = new THREE.Color(), fireMid = new THREE.Color(), fireDeep = new THREE.Color(), smokeCol = new THREE.Color(), smokeDark = new THREE.Color();
   const dustCol = new THREE.Color(), sparkCol = new THREE.Color(), sparkEnd = new THREE.Color(), white = new THREE.Color(1, 1, 1), steamCol = new THREE.Color('#c8ccce');
   const flashCol = new THREE.Color(), waterCol = new THREE.Color('#cdd4d4');
+  const jamCol = new THREE.Color('#8fd8ff');
   function applyTheme() {
     const th = game.theme || {};
     const f = th.fire || ['#fff0b0', '#ffb44a', '#f0683a', '#6a5e5a'];
     // fire keeps some heat even in a desaturated theme: blend the palette towards real flame colours
-    fireHot.set(f[0]).lerp(_c.set('#fff2c8'), 0.5); fireMid.set(f[1]).lerp(_c.set('#ff9a3a'), 0.55); fireDeep.set(f[2]).lerp(_c.set('#c23c18'), 0.45);
+    fireHot.set(f[0]).lerp(_c.set('#ffc66a'), 0.75); fireMid.set(f[1]).lerp(_c.set('#ff7a1c'), 0.75); fireDeep.set(f[2]).lerp(_c.set('#9a2a0a'), 0.7);
     smokeCol.set(f[3]).lerp(_c.set('#57534f'), 0.3); smokeDark.copy(smokeCol).multiplyScalar(0.42);
     dustCol.set(th.road || '#a89a80').lerp(_c.set(th.rock || '#8a7f70'), 0.4);
     sparkCol.set('#fff4d6'); sparkEnd.copy(fireMid);
@@ -159,22 +160,22 @@ export function createFx(game) {
     const B = T.fireBright * (opts.bright ?? 1);
     // 1. flash
     flash(pos, k * 7, 0.11, 1);
-    gl(pos.x, pos.y, pos.z, bx, by, bz, 0.45, k * 2, k * 3.6, hdr(fireMid, B * 0.9), fireDeep, 0.7, 2, 0, SHAPE.GLOW);
+    gl(pos.x, pos.y, pos.z, bx, by, bz, 0.6, k * 3, k * 6, hdr(fireMid, B * 0.9), fireDeep, 0.7, 2, 0, SHAPE.GLOW);
     // 2. fireball: expanding, rising, cooling
-    const nFire = Math.round(clamp(8 + k * 3, 8, 34) * q);
+    const nFire = Math.round(clamp(10 + k * 4, 10, 44) * q);
     for (let i = 0; i < nFire; i++) {
-      _v.set(rnd(1), rnd(1) * 0.8 + 0.2, rnd(1)).normalize().multiplyScalar((1.5 + k * 2.4) * (0.4 + Math.random() * 0.8));
-      const j = gl(pos.x + _v.x * 0.15, pos.y + _v.y * 0.15, pos.z + _v.z * 0.15, bx + _v.x, by + _v.y + k * 0.4, bz + _v.z,
-        0.4 + Math.random() * 0.55 + k * 0.03, k * (0.45 + Math.random() * 0.35), k * (1.1 + Math.random() * 0.6), hdr(fireHot, B * 1.3), fireDeep, 1, 3.2, -2.5);
-      glow.r1[j] *= B * 0.5; glow.g1[j] *= B * 0.5; glow.b1[j] *= B * 0.5;
+      _v.set(rnd(1), rnd(1) * 0.8 + 0.2, rnd(1)).normalize().multiplyScalar((1.5 + k * 2.6) * (0.3 + Math.random() * 0.8));
+      const j = gl(pos.x + _v.x * 0.2, pos.y + _v.y * 0.2, pos.z + _v.z * 0.2, bx + _v.x, by + _v.y + k * 0.4, bz + _v.z,
+        0.65 + Math.random() * 0.75 + k * 0.06, k * (1.2 + Math.random() * 0.6), k * (3.0 + Math.random() * 1.4), hdr(fireHot, B * 1.2), fireDeep, 1, 2.6, -2.5);
+      glow.r1[j] *= B; glow.g1[j] *= B; glow.b1[j] *= B; glow.a1[j] = 0.7;
     }
     // 3. smoke: dark core rolling up out of the fireball, then a grey column that drifts with the wind
     const nSmoke = Math.round(clamp(6 + k * 2.2, 6, 30) * q);
     for (let i = 0; i < nSmoke; i++) {
       _v.set(rnd(1), Math.random() * 0.8 + 0.3, rnd(1)).normalize().multiplyScalar((1 + k * 1.3) * (0.4 + Math.random() * 0.7));
       const j = sm(pos.x + _v.x * 0.3, pos.y + _v.y * 0.3, pos.z + _v.z * 0.3, bx * 0.6 + _v.x, by * 0.4 + _v.y + 1, bz * 0.6 + _v.z,
-        2.6 + Math.random() * 3 + k * 0.25, k * (0.5 + Math.random() * 0.3), k * (2 + Math.random() * 1.4), smokeDark, smokeCol, 0.9, 1.1, -1.4, 1);
-      smoke.fadeIn[j] = 0.1 + Math.random() * 0.1;
+        3.5 + Math.random() * 3.5 + k * 0.3, k * (0.6 + Math.random() * 0.3), k * (2.6 + Math.random() * 1.6), smokeDark, smokeCol, 0.95, 1.1, -1.4, 1);
+      smoke.fadeIn[j] = 0.12 + Math.random() * 0.1;
     }
     // 4. sparks and 5. debris
     sparkBurst(pos, Math.round(clamp(18 + k * 9, 18, 110)), 12 + k * 5, vel, { bias: 0.3, life: 0.8 });
@@ -230,11 +231,11 @@ export function createFx(game) {
         }
       }
       if (DB.burn[i]) {
-        DB.acc[i] += dt * (DB.burn[i] === 1 ? 26 : 4);
+        DB.acc[i] += dt * (DB.burn[i] === 1 ? 16 : 4);
         while (DB.acc[i] >= 1) {
           DB.acc[i] -= 1;
           if (Math.random() < 0.6) gl(DB.x[i], DB.y[i], DB.z[i], 0, 1, 0, 0.25 + Math.random() * 0.2, DB.s[i] * 2.2, DB.s[i] * 0.8, hdr(fireMid, T.fireBright), fireDeep, 0.9, 2, -2);
-          sm(DB.x[i], DB.y[i], DB.z[i], 0, 0.8, 0, 1.2 + Math.random(), DB.s[i] * 1.5, DB.s[i] * 5, smokeDark, smokeCol, 0.55, 1.2, -1.2, 1);
+          sm(DB.x[i], DB.y[i], DB.z[i], 0, 0.8, 0, 1.4 + Math.random(), DB.s[i] * 2, DB.s[i] * 9, smokeDark, smokeCol, 0.3, 1.2, -1.2, 1);
         }
       }
       const t = DB.life[i];
@@ -346,6 +347,10 @@ export function createFx(game) {
     const list = game.enemies.list;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
+      if (e.jamPower > 0.25 || (e.def?.jam && e.jamPower == null)) {
+        e._fxPulse = (e._fxPulse || 0) - step;
+        if (e._fxPulse <= 0) { e._fxPulse = 1.1 + Math.random() * 0.4; ring(e.pos, 14 + 22 * (e.jamPower ?? 0.6), 0.9, hdr(jamCol, 0.9 * (e.jamPower ?? 0.6)), 0.5); }
+      }
       const diving = typeof e.state === 'string' && e.state.indexOf('div') === 0;
       const hurt = e.maxHp > 1 && e.hp < e.maxHp, crit = hurt && e.hp / e.maxHp <= 0.5;
       if (diving) sm(e.pos.x, e.pos.y, e.pos.z, rnd(0.4), rnd(0.4), rnd(0.4), 0.9, e.radius * 0.2, e.radius * 0.7, steamCol, smokeCol, 0.35, 1, -0.2, 1);
@@ -368,14 +373,16 @@ export function createFx(game) {
     const put = (e, lights) => {
       for (let j = 0; j < lights.length; j++) {
         const L = lights[j]; if (L.size <= 0) continue;
-        let lv = lightLevel(L.kind, L.phase, t);
+        let lv = lightLevel(L.kind, L.phase, t), sz = 1;
+        if (L.kind === 0 && e.lockedOn) { lv *= 1.3 + 0.7 * (Math.sin(t * 22) > 0 ? 1 : 0); sz = 2.2; }
+        if (L.kind === 4 && e.jamPower != null) { lv *= 0.25 + 1.2 * e.jamPower; sz = 0.8 + e.jamPower * 1.6; }
         if (e.hp < e.maxHp && e.hp / e.maxHp <= 0.5 && Math.sin(t * 31 + j * 7) > 0.55) lv *= 0.15;   // damaged: lights stutter
         if (lv < 0.08) continue;
         _v.set(L.x, L.y, L.z); if (e.quat) _v.applyQuaternion(e.quat); _v.add(e.pos);
         _v2.subVectors(cp, _v); const d = _v2.length(); _v.addScaledVector(_v2, Math.min(0.9, L.size * 0.6) / Math.max(d, 0.01));
         const r = L.kind === 0 ? gc.r : L.r, g = L.kind === 0 ? gc.g : L.g, b = L.kind === 0 ? gc.b : L.b;
         const strobe = L.kind === 2 ? 1.6 : 1, a = Math.min(1.6, lv * aK * strobe) * (d > 900 ? Math.max(0, 1 - (d - 900) / 700) : 1);
-        halo.put(_v.x, _v.y, _v.z, L.size * sizeK * (L.kind === 2 ? 1.5 : 1), r * 1.6, g * 1.6, b * 1.6, a, SHAPE.GLOW);
+        halo.put(_v.x, _v.y, _v.z, L.size * sizeK * sz * (L.kind === 2 ? 1.5 : 1), r * 1.6, g * 1.6, b * 1.6, a, SHAPE.GLOW);
       }
     };
     for (let i = 0; i < list.length; i++) { const e = list[i], ls = e.mesh?.userData?.lights; if (ls && e.mesh.visible !== false) put(e, ls); }
@@ -469,7 +476,29 @@ export function createFx(game) {
     fx.feed.glitch = Math.max(fx.feed.glitch, clamp(a / 25, 0.15, 0.9));
   });
   on('skill:bonus', p => { fx.fovPunch += 2; fx.feed.bonus = 1; });
-  on('enemy:escaped', () => { fx.feed.tear = Math.max(fx.feed.tear, 0.35); });
+  on('enemy:escaped', p => {
+    const e = p?.enemy; fx.feed.tear = Math.max(fx.feed.tear, 0.35);
+    if (!e?.pos) return;
+    // it is gone: a smear of light along its track and a fading heat shimmer
+    _v2.copy(e.vel || _v2.set(0, 0, 1)); const sp = Math.max(20, _v2.length()); _v2.normalize();
+    for (let i = 0; i < 18; i++) {
+      const j = gl(e.pos.x - _v2.x * i * 1.5, e.pos.y - _v2.y * i * 1.5, e.pos.z - _v2.z * i * 1.5, _v2.x * sp * 1.6, _v2.y * sp * 1.6, _v2.z * sp * 1.6, 0.5, 0.25, 0.1, hdr(fireMid, 1.4), fireDeep, 0.7, 0, 0, SHAPE.STREAK);
+      glow.stretch[j] = 0.06;
+    }
+    flash(e.pos, 4, 0.1, 0.4);
+  });
+  on('hunter:hit', p => {
+    fx.trauma = Math.min(1, fx.trauma + 0.7); fx.feed.glitch = Math.max(fx.feed.glitch, 0.95); fx.feed.tear = Math.max(fx.feed.tear, 0.8);
+    const pos = p?.enemy?.pos || game.player?.pos; if (pos) sparkBurst(pos, 40, 18, game.player?.vel, { life: 0.5 });
+  });
+  on('boss:phase', p => {
+    const e = p?.enemy; if (!e?.pos) return;
+    const r = e.radius || 9;
+    // armour and hull plates blowing off as the carrier changes phase
+    for (let i = 0; i < 3; i++) { _v.set(e.pos.x + rnd(r), e.pos.y + rnd(r * 0.4), e.pos.z + rnd(r)); explosion(_v, r * 0.28, { vel: e.vel, scorch: false }); }
+    const d = camDist(e.pos); fx.trauma = Math.min(1, fx.trauma + clamp(r * 8 / (d + 40), 0, 0.4));
+  });
+  on('enemy:relocate', p => { const e = p?.enemy; if (e?.pos) ring(e.pos, 30, 0.6, hdr(jamCol, 1.2), 0.5); });
   on('mission:event', p => {
     const id = p?.id || '';
     if (id === 'powercut') { fx.feed.tear = Math.max(fx.feed.tear, 0.5); fx.feed.glitch = Math.max(fx.feed.glitch, 0.3); }

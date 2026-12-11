@@ -8,19 +8,23 @@ canvas{display:block}
 <script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
 </head><body><div id="info"></div><div id="help">drag: orbit   wheel: zoom   1-4: views
 s scout  k kamikaze  b bomber  p splitter  w swarm  c carrier
+j jammer  h hunter  u courier  a heavy (armour)
+scenarios: F2 hunter  F3 courier  F4 jammer  F5 heavy  F6 squads  F7 carrier
+g: bot mode (chase / circle / straight / landed)
 space: pause   f: x4 speed   x: clear
-?mix=60 &bot=1 &view=wide|top|plant|village|follow &seed=N</div>
+?mix=60 &bot=1 &view=wide|top|plant|village|follow &seed=N &scenario=hunter</div>
 <script type="module">
 // Enemy sandbox: simple terrain, target markers, overview camera, enemy trails.
 // Hooks for tools/shot.cjs --script: window.sandbox = { game, spawn, mix, advance, view, stats, follow }.
 import * as THREE from 'three';
 import { createEvents } from '../src/core/events.js';
 import { LAYOUT } from '../src/world/layout.js';
-import { heightAt, GRID_V } from '../src/world/terrain.js';
+import { heightAt, GRID_V, WATER_LEVEL, GORGE, RIVER } from '../src/world/terrain.js';
 import { createTargets, createPads } from '../src/world/targets.js';
 import { createEnemyManager } from '../src/enemies/manager.js';
 import { createCombat } from '../src/combat/combat.js';
 import { ENEMY_TYPES, SPAWNABLE_TYPES } from '../src/enemies/types.js';
+import { inRadarShadow } from '../src/enemies/ai.js';
 
 const q = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -39,7 +43,7 @@ let models;
 try { models = await import('../src/enemies/models.js'); }
 catch (e) {
   console.warn('models.js missing, using primitives', e.message);
-  const COL = { scout: '#ff5a4a', kamikaze: '#ffb020', bomber: '#b040ff', splitter: '#30c0ff', swarmlet: '#ff80c0', carrier: '#222', carrierPod: '#ff3030' };
+  const COL = { scout: '#ff5a4a', kamikaze: '#ffb020', bomber: '#b040ff', splitter: '#30c0ff', swarmlet: '#ff80c0', carrier: '#222', carrierPod: '#ff3030', jammer: '#40ff90', hunter: '#ff1060', courier: '#ffff40', heavy: '#606878' };
   models = {
     createEnemyMesh(t) {
       const r = ENEMY_TYPES[t]?.radius || 1.5;
@@ -73,6 +77,10 @@ catch (e) {
   const ring = [];
   for (let a = 0; a <= 128; a++) { const t = a / 128 * Math.PI * 2, x = Math.cos(t) * LAYOUT.playRadius, z = Math.sin(t) * LAYOUT.playRadius; ring.push(new THREE.Vector3(x, heightAt(x, z) + 3, z)); }
   scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring), new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.4 })));
+  // river / lake water surface
+  const wg = new THREE.PlaneGeometry(half * 2, half * 2); wg.rotateX(-Math.PI / 2);
+  const water = new THREE.Mesh(wg, new THREE.MeshLambertMaterial({ color: '#3a6f9a', transparent: true, opacity: 0.85 }));
+  water.position.y = WATER_LEVEL; scene.add(water);
 }
 
 // ---- game
@@ -119,7 +127,11 @@ game.enemies = enemies; game.combat = combat;
 
 // ---- optional bot player that chases the nearest enemy (to watch rams)
 const flashes = [];
-if (q.get('bot')) {
+const BOT_MODES = ['chase', 'circle', 'straight', 'landed'];
+let botMode = q.get('botmode') || 'chase';
+let playerMat = null;
+function ensurePlayer() {
+  if (game.player) return game.player;
   const pos = new THREE.Vector3(0, 120, 0);
   const P = {
     flight: { pos, vel: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1), boosting: false, applyImpulse(dv) { this.vel.add(dv); } },
@@ -128,13 +140,31 @@ if (q.get('bot')) {
   };
   P.vel = P.flight.vel;
   game.player = P;
-  const body = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 8), new THREE.MeshBasicMaterial({ color: '#00e0ff' }));
+  playerMat = new THREE.MeshBasicMaterial({ color: '#00e0ff' });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 8), playerMat);
   scene.add(body); P.mesh = body;
   events.on('ram', ({ pos }) => flashes.push({ pos: pos.clone(), t: 0 }));
+  return P;
 }
+if (q.get('bot') || q.get('scenario')) ensurePlayer();
 const _d = new THREE.Vector3(), _assist = new THREE.Vector3();
+let botT = 0;
+const botCentre = new THREE.Vector3(0, 160, 0);
 function botStep(dt) {
   const P = game.player; if (!P) return;
+  botT += dt;
+  P.state = botMode === 'landed' ? 'landed' : 'flying';
+  if (window.sandbox?.botControl) { window.sandbox.botControl(P, dt, botT); P.prevPos.copy(P.pos); P.pos.addScaledVector(P.vel, dt); return; }
+  if (botMode === 'landed') { P.vel.set(0, 0, 0); P.prevPos.copy(P.pos); P.pos.y = Math.max(WATER_LEVEL, heightAt(P.pos.x, P.pos.z)) + 0.5; return; }
+  if (botMode === 'circle' || botMode === 'straight') {
+    if (botMode === 'circle') {
+      const R = 50, w = 32 / R;
+      P.vel.set(-Math.sin(w * botT) * 32, (botCentre.y - P.pos.y) * 1.5, Math.cos(w * botT) * 32);
+    } else P.vel.set(0, (botCentre.y - P.pos.y) * 1.5, -24);
+    P.flight.forward.copy(P.vel).normalize();
+    P.prevPos.copy(P.pos); P.pos.addScaledVector(P.vel, dt);
+    return;
+  }
   let best = null, bd = Infinity;
   for (const e of enemies.list) { const d = e.pos.distanceToSquared(P.pos); if (d < bd && !(e.def.immuneWhilePods && e.podsAlive)) { bd = d; best = e; } }
   const speed = bd < 160 * 160 ? 55 : 40;
@@ -158,17 +188,18 @@ tGeo.setAttribute('position', new THREE.BufferAttribute(tPos, 3));
 tGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
 tGeo.setDrawRange(0, 0);
 { const ls = new THREE.LineSegments(tGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 })); ls.frustumCulled = false; scene.add(ls); }
-const TCOL = { scout: '#ff3b2f', kamikaze: '#ffae00', bomber: '#a020ff', splitter: '#0090ff', swarmlet: '#ff4fa8', carrier: '#111111', carrierPod: '#111111' };
+const TCOL = { scout: '#ff3b2f', kamikaze: '#ffae00', bomber: '#a020ff', splitter: '#0090ff', swarmlet: '#ff4fa8', carrier: '#111111', carrierPod: '#111111', jammer: '#10c060', hunter: '#ff0050', courier: '#e8e800', heavy: '#404858', player: '#00e0ff' };
 const tColors = Object.fromEntries(Object.entries(TCOL).map(([k, v]) => [k, new THREE.Color(v)]));
 let tHead = 0, tCount = 0, tTimer = 0;
 const lastTrail = new WeakMap();
 function trails(dt) {
   tTimer += dt; if (tTimer < 0.2) return; tTimer = 0;
-  for (const e of enemies.list) {
-    if (e.def.attached) continue;
+  const P = game.player;
+  for (const e of P ? [...enemies.list, P] : enemies.list) {
+    if (e.def?.attached) continue;
     const last = lastTrail.get(e);
     if (last) {
-      const o = tHead * 6, c = tColors[e.type];
+      const o = tHead * 6, c = tColors[e.type || 'player'];
       tPos.set([last.x, last.y, last.z, e.pos.x, e.pos.y, e.pos.z], o);
       tCol.set([c.r, c.g, c.b, c.r, c.g, c.b], o);
       tHead = (tHead + 1) % TRAIL_MAX; tCount = Math.min(TRAIL_MAX, tCount + 1);
@@ -209,6 +240,65 @@ function mix(n = 40) {
   for (let i = 0; i < n; i++) enemies.spawnOnRing(table[i % table.length], i * 2.39996);
 }
 
+// ---- jam rings (one flat circle per jammer at its jam radius, brightness = jamPower)
+const ringGeo = new THREE.RingGeometry(0.97, 1, 96); ringGeo.rotateX(-Math.PI / 2);
+const jamRings = new Map();
+function syncRings() {
+  for (const [e, m] of jamRings) if (!e.alive) { scene.remove(m); jamRings.delete(e); }
+  for (const e of enemies.list) {
+    if (!e.def.jam) continue;
+    let m = jamRings.get(e);
+    if (!m) { m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#40ff90', transparent: true, side: THREE.DoubleSide })); scene.add(m); jamRings.set(e, m); }
+    m.position.set(e.pos.x, heightAt(e.pos.x, e.pos.z) + 4, e.pos.z);
+    m.scale.setScalar(e.def.jam.radius);
+    m.material.opacity = 0.15 + 0.7 * e.jamPower;
+  }
+  if (playerMat) playerMat.color.set(enemies.lockedOn ? '#ff2040' : game.player && inRadarShadow(game.player.pos, { game }) ? '#2040ff' : '#00e0ff');
+}
+
+// ---- scenarios: one behaviour each, camera placed to watch it
+const route = (poly, step, maxR) => { const out = []; for (let i = 0; i < poly.length; i += step) { const [x, z] = poly[i]; if (Math.hypot(x, z) <= maxR) out.push(new THREE.Vector3(x, 0, z)); } return out; };
+const at = (x, z, up) => new THREE.Vector3(x, Math.max(WATER_LEVEL, heightAt(x, z)) + up, z);
+const SCENARIOS = {
+  hunter() {            // two hunters on a circling player: pincer, lock-on runs, overshoots, break-offs
+    botMode = 'circle'; botCentre.set(0, 160, 0); placePlayer(50, 160, 0);
+    enemies.spawn('hunter', at(500, 300, 120), { squad: 'h', skill: 0.6 });
+    enemies.spawn('hunter', at(-400, -450, 120), { squad: 'h', skill: 0.6 });
+    Object.assign(orbit, { target: new THREE.Vector3(0, 150, 0), yaw: -0.6, pitch: 0.5, dist: 520, follow: null });
+  },
+  courier() {           // courier runs the gorge with a hunter escort; a second courier takes the river trench
+    botMode = 'straight'; placePlayer(-900, 300, 900);
+    const g = route(GORGE, 3, 1420), r = route(RIVER, 3, 1150);
+    enemies.spawn('courier', at(g[0].x, g[0].z, 8), { route: g, squad: 'c', tag: 'gorge' });
+    enemies.spawn('hunter', at(g[0].x - 20, g[0].z + 20, 30), { squad: 'c' });
+    enemies.spawn('courier', at(r[0].x, r[0].z, 8), { route: r, tag: 'river' });
+    Object.assign(orbit, { target: new THREE.Vector3(450, 0, -450), yaw: -0.2, pitch: 1.3, dist: 1900, follow: null });
+  },
+  jammer() {            // jammers on station round the relay; the bot chases one to make it run
+    botMode = 'chase'; placePlayer(-500, 200, 900);
+    for (let i = 0; i < 3; i++) enemies.spawnOnRing('jammer', 1.2 + i * 2.1, { radius: 900 });
+    Object.assign(orbit, { target: new THREE.Vector3(40, 0, 400), yaw: 0, pitch: 1.35, dist: 2200, follow: null });
+  },
+  heavy() {             // armoured raiders in formation with scout escorts; the bot rams at cruise and bounces
+    botMode = 'chase'; placePlayer(600, 200, -300);
+    for (let i = 0; i < 3; i++) enemies.spawn('heavy', at(1000 + i * 20, -500 + i * 25, 70), { squad: 'hv' });
+    for (let i = 0; i < 2; i++) enemies.spawn('scout', at(1010 + i * 30, -470, 75), { squad: 'hv' });
+    Object.assign(orbit, { target: new THREE.Vector3(800, 60, -380), yaw: -1.2, pitch: 0.45, dist: 700, follow: null });
+  },
+  squads() {            // kamikaze squad diving on staggered lines, a scout pincer, a bomber with escorts
+    botMode = 'straight'; placePlayer(-1000, 300, -1000);
+    const plant = game.world.targets.filter(t => t.site === 'plant').sort((a, b) => b.weight - a.weight)[0];
+    for (let i = 0; i < 4; i++) enemies.spawn('kamikaze', at(1000 + i * 25, -700 + i * 20, 200), { squad: 'k', target: plant });
+    for (let i = 0; i < 4; i++) enemies.spawn('scout', at(-1100 + i * 10, 500, 60), { squad: 's' });
+    enemies.spawn('bomber', at(900, 700, 120), { squad: 'b' });
+    for (let i = 0; i < 2; i++) enemies.spawn('scout', at(910 + i * 20, 710, 120), { squad: 'b' });
+    view('top');
+  },
+  carrier() { botMode = 'chase'; placePlayer(0, 200, 0); spawn('carrier', 1, -0.6); view('plant'); orbit.dist = 1100; },
+};
+function placePlayer(x, y, z) { const P = game.player; if (!P) return; P.pos.set(x, y, z); P.prevPos.copy(P.pos); P.vel.set(0, 0, 0); botT = 0; }
+function scenario(name) { ensurePlayer(); enemies.clear(); window.sandbox.botControl = null; game.player.hull = 100; SCENARIOS[name]?.(); return name; }
+
 // ---- simulation
 function simStep(dt) {
   game.time.now += dt; game.time.dt = dt;
@@ -218,12 +308,14 @@ function simStep(dt) {
   trails(dt);
   fxStep(dt);
 }
-function advance(seconds, dt = 1 / 60) { const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) simStep(dt); syncMarkers(); render(); return stats(); }
+function advance(seconds, dt = 1 / 60) { const n = Math.round(seconds / dt); for (let i = 0; i < n; i++) simStep(dt); syncMarkers(); syncRings(); render(); return stats(); }
 function stats() {
   const byType = {};
   for (const e of enemies.list) byType[e.type] = (byType[e.type] || 0) + 1;
   const dead = game.world.targets.filter(t => !t.alive).length;
-  return { t: +game.time.now.toFixed(1), alive: enemies.aliveCount, bombs: enemies.bombs.length, byType, events: { ...counters }, targetsDestroyed: dead, floorClamps: enemies.stats.floorClamps, minClearance: +enemies.stats.minClearance.toFixed(1) };
+  const states = {};
+  for (const e of enemies.list) if (!e.def.attached) { const k = e.type + ':' + e.state + (e.phase ? '/' + e.phase : ''); states[k] = (states[k] || 0) + 1; }
+  return { states, hull: game.player ? +game.player.hull.toFixed(0) : null, jam: game.player ? +enemies.jamAt(game.player.pos).toFixed(2) : null, t: +game.time.now.toFixed(1), alive: enemies.aliveCount, bombs: enemies.bombs.length, byType, events: { ...counters }, targetsDestroyed: dead, floorClamps: enemies.stats.floorClamps, minClearance: +enemies.stats.minClearance.toFixed(1) };
 }
 
 // ---- camera
@@ -255,7 +347,11 @@ addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); ca
 let paused = false, speed = 1;
 addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
-  const map = { s: 'scout', k: 'kamikaze', b: 'bomber', p: 'splitter', w: 'swarmlet', c: 'carrier' };
+  const map = { s: 'scout', k: 'kamikaze', b: 'bomber', p: 'splitter', w: 'swarmlet', c: 'carrier', j: 'jammer', h: 'hunter', a: 'heavy' };
+  if (k === 'u') { const g = route(GORGE, 3, 1420); enemies.spawn('courier', at(g[0].x, g[0].z, 8), { route: g }); }
+  if (k === 'g') botMode = BOT_MODES[(BOT_MODES.indexOf(botMode) + 1) % BOT_MODES.length];
+  const sc = { F2: 'hunter', F3: 'courier', F4: 'jammer', F5: 'heavy', F6: 'squads', F7: 'carrier' }[e.key];
+  if (sc) { e.preventDefault(); scenario(sc); }
   if (map[k]) spawn(map[k], k === 'w' ? 6 : 1);
   if (k === ' ') paused = !paused;
   if (k === 'f') speed = speed === 1 ? 4 : 1;
@@ -272,6 +368,8 @@ function render() {
   const s = stats();
   info.textContent = `t ${s.t}s  alive ${s.alive}  bombs ${s.bombs}  targets lost ${s.targetsDestroyed}\n` +
     Object.entries(s.byType).map(([k, v]) => `${k} ${v}`).join('  ') + '\n' +
+    `bot ${botMode}  hull ${s.hull}  jam ${s.jam}  ${enemies.lockedOn ? 'LOCKED ON' : ''}\n` +
+    Object.entries(s.states).map(([k, v]) => `${k} ${v}`).join('  ') + '\n' +
     Object.entries(s.events).filter(([k]) => !k.startsWith('fx')).map(([k, v]) => `${k} ${v}`).join('\n');
 }
 let last = performance.now(), frames = 0;
@@ -279,14 +377,17 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (!paused) { const n = Math.max(1, Math.round(dt * 60)) * speed; for (let i = 0; i < Math.min(n, 16); i++) simStep(1 / 60); }
   syncMarkers();
+  syncRings();
   render();
   if (++frames === 3) window.__ready = true;
   requestAnimationFrame(frame);
 }
 
-window.sandbox = { game, enemies, combat, spawn, mix, advance, view, follow, stats, pause(v = true) { paused = v; }, SPAWNABLE_TYPES };
+window.sandbox = { game, enemies, combat, spawn, mix, advance, view, follow, stats, pause(v = true) { paused = v; }, SPAWNABLE_TYPES,
+  scenario, orbit, setBotMode(m) { botMode = m; }, botControl: null, placePlayer };
 view(q.get('view') || 'wide');
-if (q.get('mix') !== '0') mix(Number(q.get('mix') || 40));
+if (q.get('scenario')) scenario(q.get('scenario'));
+else if (q.get('mix') !== '0') mix(Number(q.get('mix') || 40));
 if (q.get('boss')) spawn('carrier', 1, -0.6);
 if (q.get('view') === 'follow') view('follow');
 if (q.get('paused')) paused = true;

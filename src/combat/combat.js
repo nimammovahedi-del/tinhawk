@@ -45,6 +45,8 @@ export const COMBAT_TUNING = registerTuning('combat', {
   hunterNose: 0.5,        // cos of the angle off the hunter's nose that counts as "it is pointing at you"
   hunterMinHit: 14,       // m/s of hunter approach speed below which a nose-on contact is just a bump
   hunterDamageScale: 1,   // multiplies def.hitDamage
+  hunterTrade: 0.5,       // nose to nose: the hunter dies and the player takes this x hitDamage
+  ramOwnSpeed: 0.5,       // a clean ram also needs the player's own speed >= this x ramMinSpeed
   hitstopHunter: 0.09, shakeHunter: 0.7,
 }, {
   ramMinSpeed: { min: 0, max: 40, step: 0.5 },
@@ -85,6 +87,8 @@ export const COMBAT_TUNING = registerTuning('combat', {
   hunterNose: { min: -1, max: 1, step: 0.05 },
   hunterMinHit: { min: 0, max: 40, step: 0.5 },
   hunterDamageScale: { min: 0, max: 3, step: 0.05 },
+  hunterTrade: { min: 0, max: 1.5, step: 0.05 },
+  ramOwnSpeed: { min: 0, max: 1, step: 0.05 },
   hitstopHunter: { min: 0, max: 0.3, step: 0.005 },
   shakeHunter: { min: 0, max: 1, step: 0.05 },
 });
@@ -160,24 +164,25 @@ export function createCombat(game) {
     }
 
     const pSpeed = P.vel.length();
-    if (def.huntsPlayer && hunterContact(P, E, e, closing, pSpeed, boosted)) return;
-    if (def.armorSpeed && closing < def.armorSpeed * T.armorScale && (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed)) {
-      // armour: too slow, the player bounces off
-      const need = def.armorSpeed * T.armorScale;
-      stats.deflects++;
-      _dv.copy(_n).multiplyScalar(-(Math.max(closing, 0) * 0.9 + (def.deflectKnock || T.bumpKnock)));
-      applyImpulse(P, _dv);
-      e.vel.addScaledVector(_n, Math.max(closing, 0) * 0.3 / mass);
-      e.noHitUntil = tNow + T.bumpCooldown;
-      e.shieldFlash = 1;
-      emit('ram:deflect', { enemy: e, speed: closing, need, pos: _hitPos });
-      emit('fx:shake', { amount: T.shakeBump * 1.4 });
-      emit('fx:hitstop', { duration: T.hitstopRam });
-      const hull = def.deflectHull ?? T.bumpHull;
-      if (hull > 0 && P.alive) P.damage(hull, 'armor');
-      return;
+    // a clean ram needs the player to be moving himself (a parked drone is not a rammer)
+    const fast = (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) && pSpeed >= T.ramMinSpeed * T.ramOwnSpeed;
+    if (def.huntsPlayer && hunterContact(P, E, e, closing, pSpeed, boosted, fast)) return;
+    // armour: the PLAYER's own speed must reach armorSpeed (boost or a dive), whatever the enemy
+    // does. Measured as his total speed when the hit is within armorCone of his flight direction,
+    // else his speed along the contact normal. Rear and top hits need weakSpot x armorSpeed.
+    if (def.armorSpeed && fast) {
+      const pFacing = pSpeed > 1 ? P.vel.dot(_n) / pSpeed : 0;
+      const measured = pFacing >= Math.cos(def.armorCone ?? 0.87) ? pSpeed : Math.max(0, P.vel.dot(_n));
+      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+      const front = -(fx * _n.x + fz * _n.z);         // > 0: the player hits its nose
+      const weak = front < -0.3 || -_n.y > 0.6;        // rear, or from above
+      const need = def.armorSpeed * T.armorScale * (weak ? (def.weakSpot ?? 1) : 1);
+      if (measured < need) {
+        deflectArmor(P, e, closing, measured, need, weak, def, mass, tNow);
+        return;
+      }
     }
-    if (pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed) {
+    if (fast) {
       const dmg = boosted ? T.boostRamDamage : T.ramDamage;
       const killed = E.damage(e, dmg, 'ram', { byPlayer: true, boosted });
       stats.rams++;
@@ -196,50 +201,80 @@ export function createCombat(game) {
       emit('fx:shake', { amount: killed ? (e.isBoss ? 1 : T.shakeKill) : T.shakeRam });
       if (hull > 0 && P.alive) P.damage(hull, 'ram');
     } else {
-      stats.bumps++;
       _dv.copy(_n).multiplyScalar(-(Math.max(closing, 0) + T.bumpKnock));
       applyImpulse(P, _dv);
       e.vel.addScaledVector(_n, T.bumpKnock / mass);
       e.noHitUntil = tNow + T.bumpCooldown;
+      // armoured types (deflectCooldown) shove a slow player about without hurting him every frame
+      if (def.deflectCooldown) { if (tNow < (e.deflectUntil || 0)) return; e.deflectUntil = tNow + def.deflectCooldown; }
+      stats.bumps++;
       emit('bump', { enemy: e, pos: _hitPos, speed: closing });
       emit('fx:shake', { amount: T.shakeBump });
+      // it slammed into a (nearly) parked player: both get hurt (armour shrugs it off)
+      if (closing >= T.ramMinSpeed && !def.armorSpeed) E.damage(e, 1, 'bump', { byPlayer: true });
       const hull = T.bumpHull;
       if (hull > 0 && P.alive) P.damage(hull, 'bump');
     }
   }
 
+  /** Armour deflect: bounce the player off, hull cost at most once per deflectCooldown per enemy. */
+  function deflectArmor(P, e, closing, measured, need, weak, def, mass, tNow) {
+    _dv.copy(_n).multiplyScalar(-(Math.max(closing, 0) * 0.9 + (def.deflectKnock || T.bumpKnock)));
+    applyImpulse(P, _dv);
+    e.vel.addScaledVector(_n, Math.max(closing, 0) * 0.3 / mass);
+    e.noHitUntil = tNow + T.bumpCooldown;
+    if (tNow < (e.deflectUntil || 0)) return true;     // still bouncing off the same plate: no extra cost
+    e.deflectUntil = tNow + (def.deflectCooldown ?? 1);
+    stats.deflects++;
+    e.shieldFlash = 1;
+    emit('ram:deflect', { enemy: e, speed: measured, need, weak, pos: _hitPos, closing });
+    emit('fx:shake', { amount: T.shakeBump * 1.4 });
+    emit('fx:hitstop', { duration: T.hitstopRam });
+    const hull = def.deflectHull ?? T.bumpHull;
+    if (hull > 0 && P.alive) P.damage(hull, 'armor');
+    return true;
+  }
+
   /**
    * Player vs hunter: who rammed whom. _n points from the player to the hunter.
-   * - The player wins when fast enough (as a normal ram) AND either the hunter's nose is not on him
-   *   (flank / rear hit) or he is closing faster than the hunter (beats it head-on, e.g. boosting).
-   * - The hunter wins when its nose is on the player and it closes at >= hunterMinHit: heavy hull
-   *   damage (cause 'hunter') scaled by its speed, knockback, and it breaks off.
-   * - Anything else is a normal bump / ram path. Returns true if the contact was handled here.
+   * - Hunter's nose not on the player: the normal rules (a fast player rams it: flank / rear kill).
+   * - Nose on, and the player is also flying at it fast (nose to nose): a trade. The hunter dies
+   *   and the player takes half of hitDamage.
+   * - Nose on, and the player is slow, turned away or fleeing: the hunter wins. hitDamage scaled
+   *   by its speed (cause 'hunter'), knockback, it breaks off.
+   * Returns true if the contact was handled here.
    */
-  function hunterContact(P, E, e, closing, pSpeed, boosted) {
+  function hunterContact(P, E, e, closing, pSpeed, boosted, fast) {
     const def = e.def;
-    const pAppr = Math.max(0, P.vel.dot(_n));          // player speed toward the hunter
     const hAppr = Math.max(0, -e.vel.dot(_n));         // hunter speed toward the player
     const vs = e.vel.length();
     const nose = vs > 1 ? -e.vel.dot(_n) / vs : 0;     // 1 = hunter pointing straight at the player
-    const noseOn = nose >= T.hunterNose;
-    const fastEnough = pSpeed >= T.ramMinSpeed || closing >= T.ramMinSpeed;
-    if (fastEnough && (!noseOn || pAppr + (boosted ? 4 : 0) >= hAppr)) return false;   // player's ram
-    if (!noseOn || hAppr < T.hunterMinHit) return false;                                  // bump
+    if (nose < T.hunterNose) return false;             // flank / rear: normal ram or bump
     if (P.state === 'launching') return false;         // launch invulnerability: plain bump
+    const facing = pSpeed > 1 ? P.vel.dot(_n) / pSpeed : 0;
+    const trade = fast && facing >= 0.5;
+    if (!trade && hAppr < T.hunterMinHit) return false;
     const tNow = now();
     const k = clamp(hAppr / (def.attackSpeed || 50), 0.5, 1.2);
-    const dmg = (def.hitDamage || 40) * k * T.hunterDamageScale;
+    const dmg = (def.hitDamage || 40) * k * T.hunterDamageScale * (trade ? T.hunterTrade : 1);
     stats.hunterHits++;
-    _dv.copy(_n).multiplyScalar(-((def.hitKnock || 16) * k));
+    _dv.copy(_n).multiplyScalar(-((def.hitKnock || 16) * k * (trade ? 0.5 : 1)));
     _dv.addScaledVector(e.vel, 0.25);
     applyImpulse(P, _dv);
-    e.vel.addScaledVector(_n, (closing * 0.5) / (def.mass || 1));
-    e.noHitUntil = tNow + 1.2;
-    emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg });
-    emit('fx:hitstop', { duration: T.hitstopHunter });
     emit('fx:shake', { amount: T.shakeHunter });
-    E.breakOff?.(e, 'hit');
+    if (trade) {
+      stats.rams++; stats.kills++;
+      E.damage(e, e.hp, 'ram', { byPlayer: true, boosted, trade: true });
+      emit('ram', { enemy: e, pos: _hitPos, speed: closing, damage: e.maxHp, killed: true, boosted, trade: true });
+      emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg, trade: true });
+      emit('fx:hitstop', { duration: T.hitstopHunter });
+    } else {
+      e.vel.addScaledVector(_n, (closing * 0.5) / (def.mass || 1));
+      e.noHitUntil = tNow + 1.2;
+      emit('hunter:hit', { enemy: e, pos: _hitPos, speed: hAppr, damage: dmg, trade: false });
+      emit('fx:hitstop', { duration: T.hitstopHunter });
+      E.breakOff?.(e, 'hit');
+    }
     if (P.alive) P.damage(dmg, 'hunter');
     return true;
   }
@@ -260,6 +295,9 @@ export function createCombat(game) {
     for (let i = 0; i < targets.length; i++) {
       const tg = targets[i];
       if (!tg.alive) continue;
+      // the bridge's combat cylinders cover the air under the deck (for dives and bombs); its real
+      // shape (deck, piers, abutments) is world.obstacles, which the player code already tests
+      if (tg.kind === 'bridge' || tg.site === 'bridge') continue;
       const reach = tg.radius + step + r + 2;
       const dx = p1.x - tg.pos.x, dz = p1.z - tg.pos.z;
       if (dx * dx + dz * dz > reach * reach) continue;

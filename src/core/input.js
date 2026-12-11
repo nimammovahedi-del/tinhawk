@@ -1,41 +1,58 @@
 // Keyboard + mouse (pointer lock) + gamepad input, producing one `controls` object per frame.
 //
-// Structure: `createInputCore()` is pure (no DOM) and holds all mapping logic, so it is unit
-// tested in Node by feeding it keyDown/keyUp/mouseMove/setGamepad calls. `createInput(domElement)`
+// Structure: `createInputCore(opts)` is pure (no DOM) and holds all mapping logic, so it is unit
+// tested in Node by feeding it keyDown/keyUp/mouseMove/setGamepad calls. `createInput(domElement, opts)`
 // wires the DOM and navigator.getGamepads() to a core.
 //
-// controls (see docs/ARCHITECTURE.md):
-//   forward, strafe, vertical, yawRate, pitchRate   -1..1
+// Options (input.setOptions(game.settings) on start and on 'settings:changed'; the player module also
+// pushes them every frame if input.setOptions exists):
+//   flightMode 'angle' | 'acro', rigidCam (angle with a rigid camera uses the rate layout too),
+//   sensitivity (mouse multiplier), invertY, expo (gamepad stick expo 0..1),
+//   throttleMode 'trigger' (RT = throttle 0..1, default) | 'stick' (left stick Y, centre = hover)
+//
+// Layouts
+//   angle (default): W/S throttle / brake, A/D strafe, Space/C climb / descend, mouse aims, arrows = aim rates.
+//                    Gamepad: left stick move, right stick aim, RT throttle (full = boost), LT brake, A/B climb.
+//   rate (acro, rigid angle): W/S (and Space/C) raise / lower the collective, A/D roll, arrows yaw / pitch,
+//                    mouse rotates the frame (acro) or sets yaw and pitch tilt (rigid).
+//                    Gamepad (mode 2): RT throttle (or left stick Y), left stick X yaw, right stick roll / pitch
+//                    (stick forward = nose down), X or RB boost.
+//
+// controls (see docs/ARCHITECTURE.md and docs/CAMPAIGN.md):
+//   forward, strafe, vertical, yawRate, pitchRate, rollRate   -1..1
+//   throttle                 0..1 absolute collective from a gamepad, or -1 when none (keyboard)
 //   lookYaw, lookPitch       radians this frame from the mouse (right / nose-up are +)
 //   boost                    held
 //   padSelect                0 or 1..3 on the frame pressed
 //   selfDestruct             true once after holding R / gamepad Y for selfDestructHold seconds
-//   pause, debug, confirm    edge-triggered
+//   pause, debug, confirm, arm, modeToggle    edge-triggered
 //   device                   'keyboard' | 'gamepad' (last used)
-// Extensions: selfDestructProgress (0..1 while holding), lockLost (edge: pointer lock was lost).
-import { registerTuning } from '../config.js';
+// Extensions: selfDestructProgress (0..1 while holding), armHeld (arm key held: turtle flip), lockLost.
+import { registerTuning, TUNING } from '../config.js';
 import { clamp } from './math.js';
 
 export const INPUT = registerTuning('input', {
-  mouseSensitivity: 0.0022,   // radians per pixel
+  mouseSensitivity: 0.0022,   // radians per pixel (times game.settings.sensitivity)
   invertY: false,
   stickDeadzone: 0.14,        // radial dead zone for both sticks
   triggerDeadzone: 0.06,
-  stickExpo: 0.45,            // 0 = linear, 1 = cubic on the right (steering) stick
-  boostTriggerThreshold: 0.92, // RT beyond this = boost
+  stickExpo: 0.3,             // 0 = linear, 1 = cubic (game.settings.expo overrides)
+  throttleDeadband: 0.05,     // stick-centre throttle: dead band around hover
+  boostTriggerThreshold: 0.92, // RT beyond this = boost (angle layout)
   selfDestructHold: 0.8,      // s
 }, {
   mouseSensitivity: { min: 0.0003, max: 0.008, step: 0.0001 },
   stickDeadzone: { min: 0, max: 0.4, step: 0.01 },
   triggerDeadzone: { min: 0, max: 0.4, step: 0.01 },
   stickExpo: { min: 0, max: 1, step: 0.05 },
+  throttleDeadband: { min: 0, max: 0.2, step: 0.005 },
   boostTriggerThreshold: { min: 0.5, max: 1, step: 0.01 },
   selfDestructHold: { min: 0.2, max: 3, step: 0.05 },
 });
 
 // Standard gamepad mapping indices
 export const PAD = {
-  A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9,
+  A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, LS: 10, RS: 11,
   UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15,
 };
 
@@ -46,6 +63,7 @@ const KEY = {
   boost: ['ShiftLeft', 'ShiftRight'],
   pad1: ['Digit1', 'Numpad1'], pad2: ['Digit2', 'Numpad2'], pad3: ['Digit3', 'Numpad3'],
   selfDestruct: ['KeyR'],
+  arm: ['KeyE'], modeToggle: ['KeyM'],
   pause: ['Escape', 'KeyP'], debug: ['F1', 'Backquote'], confirm: ['Enter', 'NumpadEnter', 'Space'],
 };
 /** Key codes the game uses (the DOM layer calls preventDefault on these). */
@@ -62,16 +80,29 @@ export function radialDeadzone(x, y, dz) {
 export const expo = (v, e) => v * (1 - e) + v * v * v * e;
 const trig = (v, dz) => (v <= dz ? 0 : Math.min(1, (v - dz) / (1 - dz)));
 
+/** Throttle stick position that holds a hover (mirrors flight.hoverThrottle, read from the tuning). */
+export function hoverStick() {
+  const P = TUNING.physics || {};
+  return Math.pow(1 / Math.max(1.01, P.thrustToWeight ?? 5), 1 / Math.max(0.2, P.throttleExpo ?? 1.45));
+}
+/** Left stick Y (-1 down .. 1 up) to throttle 0..1 with the centre at hover and a dead band around it. */
+export function stickThrottle(y, hover = hoverStick(), band = INPUT.throttleDeadband) {
+  const a = Math.abs(y);
+  if (a <= band) return hover;
+  const k = (a - band) / (1 - band);
+  return y > 0 ? hover + (1 - hover) * k : hover * (1 - k);
+}
+
 export function emptyControls() {
   return {
-    forward: 0, strafe: 0, vertical: 0, yawRate: 0, pitchRate: 0, lookYaw: 0, lookPitch: 0,
+    forward: 0, strafe: 0, vertical: 0, yawRate: 0, pitchRate: 0, rollRate: 0, throttle: -1, lookYaw: 0, lookPitch: 0,
     boost: false, padSelect: 0, selfDestruct: false, selfDestructProgress: 0,
-    pause: false, debug: false, confirm: false, lockLost: false, device: 'keyboard',
+    pause: false, debug: false, confirm: false, arm: false, armHeld: false, modeToggle: false, lockLost: false, device: 'keyboard',
   };
 }
 
 /** DOM-free input state machine. */
-export function createInputCore() {
+export function createInputCore(opts = {}) {
   const held = new Set();      // key codes currently down
   const pressed = new Set();   // key codes pressed since the last update (edge, once per press)
   let mdx = 0, mdy = 0;
@@ -81,12 +112,26 @@ export function createInputCore() {
   let holdTime = 0, holdFired = false;
   let lockLost = false;
   const controls = emptyControls();
+  const o = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: null, expo: null, throttleMode: 'trigger' };
 
   const any = (codes) => codes.some(c => held.has(c));
   const anyEdge = (codes) => codes.some(c => pressed.has(c));
 
   const core = {
     controls,
+    options: o,
+    /** Accepts game.settings (or any subset): flightMode, rigidCam, sensitivity, invertY, expo, throttleMode. */
+    setOptions(s = {}) {
+      if (!s) return;
+      if (s.flightMode !== undefined) o.flightMode = s.flightMode === 'acro' ? 'acro' : 'angle';
+      if (s.rigidCam !== undefined) o.rigidCam = !!s.rigidCam;
+      if (typeof s.sensitivity === 'number' && s.sensitivity > 0) o.sensitivity = s.sensitivity;
+      if (s.invertY !== undefined) o.invertY = !!s.invertY;
+      if (typeof s.expo === 'number') o.expo = clamp(s.expo, 0, 1);
+      if (s.throttleMode !== undefined) o.throttleMode = s.throttleMode === 'stick' ? 'stick' : 'trigger';
+    },
+    /** 'angle' (aim layout) or 'rate' (acro / rigid angle stick layout). */
+    get layout() { return o.flightMode === 'acro' || o.rigidCam ? 'rate' : 'angle'; },
     keyDown(code, repeat = false) {
       device = 'keyboard';
       if (held.has(code) || repeat) return;   // auto-repeat never re-fires edges
@@ -108,21 +153,27 @@ export function createInputCore() {
     update(dt) {
       const T = INPUT;
       const c = controls;
+      const rate = core.layout === 'rate';
+      const invert = o.invertY ?? T.invertY;
+      const ex = o.expo ?? T.stickExpo;
       // ---- keyboard
       let forward = (any(KEY.forward) ? 1 : 0) - (any(KEY.back) ? 1 : 0);
-      let strafe = (any(KEY.right) ? 1 : 0) - (any(KEY.left) ? 1 : 0);
+      let side = (any(KEY.right) ? 1 : 0) - (any(KEY.left) ? 1 : 0);
+      let strafe = rate ? 0 : side, rollRate = rate ? side : 0;
       let vertical = (any(KEY.up) ? 1 : 0) - (any(KEY.down) ? 1 : 0);
       let yawRate = (any(KEY.yawR) ? 1 : 0) - (any(KEY.yawL) ? 1 : 0);
       let pitchRate = (any(KEY.pitchU) ? 1 : 0) - (any(KEY.pitchD) ? 1 : 0);
+      let throttle = -1;
       let boost = any(KEY.boost);
       let padSelect = anyEdge(KEY.pad1) ? 1 : anyEdge(KEY.pad2) ? 2 : anyEdge(KEY.pad3) ? 3 : 0;
       let pause = anyEdge(KEY.pause), debug = anyEdge(KEY.debug), confirm = anyEdge(KEY.confirm);
+      let arm = anyEdge(KEY.arm), armHeld = any(KEY.arm), modeToggle = anyEdge(KEY.modeToggle);
       let sdHeld = any(KEY.selfDestruct);
 
       // ---- mouse (already gated on pointer lock by the DOM layer)
-      const ySign = T.invertY ? 1 : -1;
-      c.lookYaw = mdx * T.mouseSensitivity;
-      c.lookPitch = mdy * T.mouseSensitivity * ySign;
+      const sens = T.mouseSensitivity * o.sensitivity;
+      c.lookYaw = mdx * sens;
+      c.lookPitch = mdy * sens * (invert ? 1 : -1);
       mdx = mdy = 0;
 
       // ---- gamepad
@@ -131,22 +182,35 @@ export function createInputCore() {
         const b = i => bt[i] || 0, on = i => b(i) > 0.5, edge = i => on(i) && !padPrev[i];
         const [lx, ly] = radialDeadzone(ax[0] || 0, ax[1] || 0, T.stickDeadzone);
         let [rx, ry] = radialDeadzone(ax[2] || 0, ax[3] || 0, T.stickDeadzone);
-        rx = expo(rx, T.stickExpo); ry = expo(ry, T.stickExpo);
+        rx = expo(rx, ex); ry = expo(ry, ex);
         const rt = trig(b(PAD.RT), T.triggerDeadzone), lt = trig(b(PAD.LT), T.triggerDeadzone);
-        const pv = (on(PAD.A) || on(PAD.RB) ? 1 : 0) - (on(PAD.B) || on(PAD.LB) ? 1 : 0);
         const active = lx || ly || rx || ry || rt || lt || bt.some(v => v > 0.5);
         if (active) device = 'gamepad';
-        // combine with keyboard: take whichever has the larger magnitude
         const pick = (k, g) => (Math.abs(g) > Math.abs(k) ? g : k);
-        forward = pick(forward, clamp(-ly + rt - lt, -1, 1));
-        strafe = pick(strafe, lx);
-        vertical = pick(vertical, pv);
-        yawRate = pick(yawRate, rx);
-        pitchRate = pick(pitchRate, T.invertY ? ry : -ry);   // stick up = nose up unless inverted
-        boost = boost || on(PAD.X) || b(PAD.RT) >= T.boostTriggerThreshold;
+        if (rate) {
+          // mode 2 sticks: throttle (RT or left Y), yaw left X, roll / pitch on the right stick
+          if (o.throttleMode === 'stick') throttle = stickThrottle(-(ax[1] || 0));
+          else throttle = rt;
+          if (!active && device !== 'gamepad') throttle = -1;
+          yawRate = pick(yawRate, expo(lx, ex));
+          rollRate = pick(rollRate, rx);
+          pitchRate = pick(pitchRate, invert ? -ry : ry);        // stick forward (ry < 0) = nose down
+          boost = boost || on(PAD.X) || on(PAD.RB);
+        } else {
+          forward = pick(forward, clamp(-ly + rt - lt, -1, 1));
+          strafe = pick(strafe, lx);
+          const pv = (on(PAD.A) || on(PAD.RB) ? 1 : 0) - (on(PAD.B) || on(PAD.LB) ? 1 : 0);
+          vertical = pick(vertical, pv);
+          yawRate = pick(yawRate, rx);
+          pitchRate = pick(pitchRate, invert ? ry : -ry);        // stick up = nose up unless inverted
+          boost = boost || on(PAD.X) || b(PAD.RT) >= T.boostTriggerThreshold;
+        }
         if (!padSelect) padSelect = edge(PAD.LEFT) ? 1 : edge(PAD.UP) ? 2 : edge(PAD.RIGHT) ? 3 : 0;
         pause = pause || edge(PAD.START);
         confirm = confirm || edge(PAD.A);
+        arm = arm || edge(PAD.BACK) || edge(PAD.RS);
+        armHeld = armHeld || on(PAD.BACK) || on(PAD.RS);
+        modeToggle = modeToggle || edge(PAD.LS);
         sdHeld = sdHeld || on(PAD.Y);
         padPrev = bt.map(v => v > 0.5);
       } else padPrev = [];
@@ -160,14 +224,16 @@ export function createInputCore() {
       c.selfDestructProgress = holdFired ? 1 : Math.min(1, holdTime / T.selfDestructHold);
 
       c.forward = forward; c.strafe = strafe; c.vertical = vertical;
-      c.yawRate = yawRate; c.pitchRate = pitchRate; c.boost = boost;
+      c.yawRate = yawRate; c.pitchRate = pitchRate; c.rollRate = rollRate; c.throttle = throttle; c.boost = boost;
       c.padSelect = padSelect; c.pause = pause; c.debug = debug; c.confirm = confirm;
+      c.arm = arm; c.armHeld = armHeld; c.modeToggle = modeToggle;
       c.lockLost = lockLost; lockLost = false;
       c.device = device;
       pressed.clear();
       return c;
     },
   };
+  core.setOptions(opts);
   return core;
 }
 
@@ -182,9 +248,9 @@ export function setInputSuppressed(source, on) {
 }
 export const isInputSuppressed = () => suppressors.size > 0;
 
-/** Browser input. domElement receives pointer lock (usually the canvas). */
-export function createInput(domElement) {
-  const core = createInputCore();
+/** Browser input. domElement receives pointer lock (usually the canvas). opts: see setOptions. */
+export function createInput(domElement, opts = {}) {
+  const core = createInputCore(opts);
   const doc = typeof document !== 'undefined' ? document : null;
   const win = typeof window !== 'undefined' ? window : null;
   let locked = false;
@@ -218,6 +284,9 @@ export function createInput(domElement) {
     core,
     controls: core.controls,
     hasPointerLock: false,
+    setOptions(s) { core.setOptions(s); },
+    get options() { return core.options; },
+    isHeld: code => core.isHeld(code),
     update(dt) {
       core.setGamepad(readGamepad());
       return core.update(dt);

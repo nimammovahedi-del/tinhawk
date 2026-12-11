@@ -5,8 +5,9 @@
 //    with markings, village lanes and yards, the power station apron, ponds, and soft contact shadows
 //    under buildings and trees. It is alpha-blended over the terrain's vertex colours.
 import * as THREE from 'three';
-import { mulberry32, hash2 } from '../core/math.js';
-import { FIELD, fieldCell, fieldX, fieldZ, CROP } from './plan.js';
+import { mulberry32, hash2, vnoise, smoothstep as smooth } from '../core/math.js';
+import { FIELD, fieldCell, fieldX, fieldZ, CROP, gorgeDistFast } from './plan.js';
+import { heightAt, GORGE_HALF } from './terrain.js';
 
 export const MACRO_EXT = 1440;   // the painted map covers x, z in [-MACRO_EXT, MACRO_EXT]
 
@@ -331,10 +332,10 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
   const sorted = plan.roads.slice().sort((a, b) => order[a.kind] - order[b.kind]);
   for (const r of sorted) {        // verges first so junctions stay clean
     if (r.kind === 'service') continue;
-    path(r.pts); ctx.strokeStyle = mixc(dirtHex, G1, 0.4, 0.95, r.kind === 'track' ? 0.45 : 0.6); ctx.lineWidth = r.width + (r.kind === 'main' ? 4 : 2.2); ctx.stroke();
+    curRoad = r; path(r.pts); ctx.strokeStyle = mixc(dirtHex, G1, 0.4, 0.95, r.kind === 'track' ? 0.45 : 0.6); ctx.lineWidth = r.width + (r.kind === 'main' ? 4 : 2.2); ctx.stroke();
   }
   for (const r of sorted) {
-    path(r.pts);
+    curRoad = r; path(r.pts);
     if (r.kind === 'track') {
       ctx.strokeStyle = mixc(dirtHex, F[2], 0.3, 1.05, 0.9); ctx.lineWidth = r.width; ctx.stroke();
       ctx.strokeStyle = mixc(G0, dirtHex, 0.3, 0.95, 0.8); ctx.lineWidth = 0.9; ctx.stroke();

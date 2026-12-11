@@ -48,3 +48,67 @@ export function run(game, seconds, updaters, dt = 1 / 60) {
     for (const u of updaters) u.update ? u.update(dt) : u(dt);
   }
 }
+
+// ---------------------------------------------------------------- added by the missions agent (additive)
+import { createExtraTargets } from '../../src/world/targets.js';
+import { surfaceAt, waterDepth, WATER_LEVEL } from '../../src/world/terrain.js';
+
+/**
+ * Give a test game the world API missions use: allPads, extraTargets, enableSite, setActivePads,
+ * setConditions (recorded in world.conditionsLog), reset, surfaceAt. Returns the world.
+ */
+export function addWorldApi(game) {
+  const w = game.world;
+  const allPads = createPads(), base = w.targets.slice(), extra = createExtraTargets();
+  Object.assign(w, {
+    surfaceAt, waterDepth, waterLevel: WATER_LEVEL, allPads, baseTargets: base, extraTargets: extra, allTargets: [...base, ...extra],
+    conditionsLog: [], actors: null, routes: null, landmarks: null,
+  });
+  w.pads = allPads.slice(0, 3);
+  w.setActivePads = ids => { const l = ids && ids.length ? ids.map(id => allPads.find(p => p.id === id)).filter(Boolean).slice(0, 3) : allPads.slice(0, 3); w.pads.length = 0; w.pads.push(...l); return w.pads; };
+  w.enableSite = (id, on = true) => { for (const t of extra) { if (t.site !== id) continue; const i = w.targets.indexOf(t); if (on && i < 0) w.targets.push(t); else if (!on && i >= 0) w.targets.splice(i, 1); } };
+  w.setConditions = (id, s) => w.conditionsLog.push([id, s]);
+  w.reset = () => { for (const t of w.allTargets) { t.hp = t.maxHp; t.alive = true; } w.targets.length = 0; w.targets.push(...base); w.setActivePads(null); };
+  return w;
+}
+
+/** A fake enemy manager: spawn/kill/list/aliveCount, emits enemy:spawn and enemy:killed like the real one. */
+export function makeFakeEnemies(game) {
+  const list = [];
+  let id = 0;
+  const en = {
+    list, spawned: [],
+    get aliveCount() { return list.length; },
+    spawn(type, pos, opts = {}) {
+      const e = { id: ++id, type, def: { score: 100, label: type.toUpperCase(), name: type }, pos: pos.clone(), vel: new THREE.Vector3(), prevPos: pos.clone(), alive: true, opts, tag: opts.tag ?? null, isBoss: type === 'carrier' };
+      list.push(e); en.spawned.push(e);
+      game.events.emit('enemy:spawn', { enemy: e });
+      return e;
+    },
+    kill(e, cause = 'ram') {
+      if (!e.alive) return;
+      e.alive = false;
+      const i = list.indexOf(e); if (i >= 0) list.splice(i, 1);
+      if (cause !== 'despawn') game.events.emit('enemy:killed', { enemy: e, cause, pos: e.pos, byPlayer: cause === 'ram' });
+    },
+    clear() { for (const e of [...list]) en.kill(e, 'despawn'); },
+  };
+  return en;
+}
+
+// ---------------------------------------------------------------- the real world's mission layer (missions agent)
+import { createPlan } from '../../src/world/plan.js';
+import { createActors } from '../../src/world/actors.js';
+import { createObstacles } from '../../src/world/obstacles.js';
+let _plan = null;
+/** addWorldApi + the real plan, actors (data actors, mesh null), routes, landmarks and obstacles. The plan is built once and shared. */
+export function addRealWorld(game) {
+  const w = addWorldApi(game);
+  if (!_plan) _plan = createPlan(w.allTargets, w.allPads);
+  w.plan = _plan;
+  w.actors = createActors(game, null, null, _plan);
+  w.obstacles = createObstacles(game, _plan);
+  w.weather = w.weather || { wind: 6, dir: 0 };
+  w.setWindDir = (a) => { w.weather.dir = a; w.windLog = (w.windLog || []).concat(a); };
+  return w;
+}

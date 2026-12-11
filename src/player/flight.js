@@ -1,26 +1,32 @@
-// Force-based quadcopter flight model for the player interceptor.
+// Force-based quadcopter flight model for the player interceptor (a tamed 5-inch freestyle quad).
 //
-// Physics (both modes): the airframe is a rigid body whose only control force is THRUST along its own
+// Physics (every mode): the airframe is a rigid body whose only control force is THRUST along its own
 // up axis. Every step:
 //   a = up * thrust * groundEffect + gravity + drag(v - wind) + rotorDrag + assist
 //   - thrust   0 .. thrustToWeight * g (x boostThrust while boosting), scaled by battery power (env.power)
-//              and by prop inflow: a prop moving into its own wash at propSpeed makes no thrust, so top
+//              and by prop inflow: props moving into their own wash at propSpeed make no thrust, so top
 //              speeds come out of the physics instead of a speed clamp.
 //   - drag     quadratic on the air-relative velocity; the frame is far draggier flat-on (air along the
 //              thrust axis: falling flat, punching straight up) than edge-on (knifing forward in a dive).
 //   - rotorDrag the H-force of loaded props sliding edgewise: grows with thrust, so hard pulls bleed speed.
-//   - ground effect: extra lift within a metre or two of the surface (floaty, cushioned landings).
-// Orientation changes are rate limited (the motors can only rotate the frame so fast).
+//   - ground effect: extra lift within a metre or two of the surface (cushioned landings).
+//   - prop wash: sinking fast through your own wash at low airspeed shakes the frame and costs authority.
+// Attitude changes are rate limited but independent of thrust (air mode: full authority at zero throttle,
+// so throttle-cut dives, flips and split-S work).
 //
-// Two ways to fly the same physics:
-//   'angle' (default, mouse friendly): the pilot points the nose (the camera). A flight controller computes
-//           the acceleration needed to fly at the throttle's speed setpoint along that direction (plus
-//           strafe / climb input, altitude hold hands-off), turns it into a thrust vector, tilts the frame
-//           toward it at the frame's rate limit and sets the collective. It never thrusts backward along a
-//           path the pilot is throttling down, so dives gain real speed, climbs cost it, and hard turns
-//           are limited by thrust to weight (bank and g are real).
-//   'acro'  (rate mode, sticks): sticks command body rotation rates, throttle is direct collective, no
-//           self-levelling. The camera is fixed to the frame with an uptilt, like a real FPV quad.
+// Ways to fly the same physics:
+//   'angle' (default, mouse friendly): the pilot points the nose. A flight controller computes the
+//           acceleration needed to fly at the throttle's speed setpoint along that direction (strafe / climb
+//           input, altitude hold hands-off), turns it into a thrust vector, tilts the frame toward it at the
+//           frame's rate limit and sets the collective. It never thrusts backward along a path the pilot is
+//           throttling down, so dives gain real speed, climbs cost it, turns are limited by thrust to
+//           weight. The view is the nose carrying a share of the frame's bank, and dipping / rearing up while
+//           the frame accelerates / brakes (settling back as the speed stabilises, as camera uptilt does).
+//   'angle' + rigid (f.rigid, game.settings.rigidCam): classic self-levelling angle mode with the camera
+//           fixed to the frame: mouse X / yaw stick = yaw rate, mouse Y and W / S = pitch tilt target,
+//           A / D / roll stick = roll tilt target, collective from the throttle.
+//   'acro'  (rate mode, sticks): sticks command body rotation rates (actual-rates curve), throttle is direct
+//           collective, no self-levelling. The camera is fixed to the frame with an uptilt.
 //
 // Orientation conventions: `quat` is the VIEW (camera-style, forward = local -Z, up = +Y, Euler 'YXZ').
 //   yaw   about world Y; turning right DEcreases yaw. forward = (-sin yaw cos pitch, sin pitch, -cos yaw cos pitch)
@@ -33,31 +39,38 @@ import { LAYOUT } from '../world/layout.js';
 
 export const PHYS = registerTuning('physics', {
   gravity: 9.81,
-  thrustToWeight: 4.0,    // max static thrust / weight (no boost)
-  boostThrust: 1.7,       // thrust multiplier while boosting (overdrive)
-  propSpeed: 70,          // m/s of axial inflow at which the props stop producing thrust
-  boostPropSpeed: 115,    // the same while boosting (higher rpm)
-  dragEdge: 0.0016,       // 1/m, quadratic drag with the air edge-on to the frame
-  dragFlat: 0.012,        // 1/m, quadratic drag with the air along the thrust axis
-  rotorDrag: 0.012,       // 1/s per g of thrust, edgewise prop drag
+  thrustToWeight: 5.0,    // max static thrust / weight
+  boostThrust: 1.3,       // thrust multiplier while boosting (6.5 : 1)
+  throttleExpo: 1.45,     // thrust = throttle ^ expo (hover throttle about 33 %)
+  propSpeed: 50,          // m/s of axial inflow at which the props stop producing thrust
+  boostPropSpeed: 125,    // the same while boosting (higher rpm)
+  dragEdge: 0.0024,       // 1/m, quadratic drag edge-on (unpowered vertical dive tops out near 62 m/s)
+  dragFlat: 0.009,        // 1/m, quadratic drag with the air along the thrust axis
+  rotorDrag: 0.02,        // 1/s per g of thrust, edgewise prop drag
   groundEffect: 0.3,      // extra thrust fraction at the surface
   groundEffectHeight: 1.2,// m, decay height of the ground effect
-  idleThrust: 0.05,       // fraction of max thrust the armed motors never go below (air mode)
-  spinUpTime: 0.55,       // s from arming until full thrust is available
-  motorResponse: 28,      // 1/s, how fast the props reach a new thrust
-  maxSpeed: 95,           // safety cap (impulses), physics tops out below it
+  idleThrust: 0.045,      // fraction of max thrust the armed motors never go below (air mode)
+  spinUpTime: 0.3,        // s from arming until full thrust is available
+  motorResponse: 20,      // 1/s (time constant 50 ms)
+  washSink: 3,            // m/s sink into your own wash where prop wash starts
+  washAirspeed: 6,        // m/s of edgewise airspeed that blows the wash away
+  washWobbleDeg: 3.5,     // attitude wobble amplitude in full prop wash
+  washAuthority: 0.25,    // fraction of control authority lost in full prop wash
+  maxSpeed: 95,           // safety cap (impulses); the physics tops out below it
 }, {
-  gravity: { min: 1, max: 20, step: 0.01 }, thrustToWeight: { min: 1.2, max: 10, step: 0.05 }, boostThrust: { min: 1, max: 3, step: 0.05 },
-  propSpeed: { min: 20, max: 200, step: 1 }, boostPropSpeed: { min: 20, max: 250, step: 1 },
-  dragEdge: { min: 0, max: 0.02, step: 0.0001 }, dragFlat: { min: 0, max: 0.06, step: 0.0005 }, rotorDrag: { min: 0, max: 0.1, step: 0.001 },
+  gravity: { min: 1, max: 20, step: 0.01 }, thrustToWeight: { min: 1.2, max: 12, step: 0.05 }, boostThrust: { min: 1, max: 3, step: 0.05 },
+  throttleExpo: { min: 1, max: 3, step: 0.05 }, propSpeed: { min: 20, max: 200, step: 1 }, boostPropSpeed: { min: 20, max: 250, step: 1 },
+  dragEdge: { min: 0, max: 0.02, step: 0.00005 }, dragFlat: { min: 0, max: 0.06, step: 0.0005 }, rotorDrag: { min: 0, max: 0.1, step: 0.001 },
   groundEffect: { min: 0, max: 1, step: 0.01 }, groundEffectHeight: { min: 0.1, max: 5, step: 0.05 }, idleThrust: { min: 0, max: 0.3, step: 0.005 },
-  spinUpTime: { min: 0.05, max: 3, step: 0.05 }, motorResponse: { min: 2, max: 80, step: 1 }, maxSpeed: { min: 30, max: 200, step: 1 },
+  spinUpTime: { min: 0.05, max: 3, step: 0.05 }, motorResponse: { min: 2, max: 80, step: 1 },
+  washSink: { min: 0.5, max: 10, step: 0.1 }, washAirspeed: { min: 1, max: 20, step: 0.5 }, washWobbleDeg: { min: 0, max: 15, step: 0.1 },
+  washAuthority: { min: 0, max: 0.9, step: 0.01 }, maxSpeed: { min: 30, max: 200, step: 1 },
 });
 
 export const FLIGHT = registerTuning('flight', {
   // angle-mode flight controller: speed setpoints (m/s)
   cruiseSpeed: 38,        // full throttle along the nose
-  boostSpeed: 62,         // full throttle + boost
+  boostSpeed: 60,         // full throttle + boost
   reverseSpeed: 8,
   strafeSpeed: 18,
   climbSpeed: 14,         // Space / C vertical rate
@@ -65,7 +78,8 @@ export const FLIGHT = registerTuning('flight', {
   accelGain: 2.4,         // speeding up along the path
   brakeGain: 4,           // S: braking along the path
   gripGain: 3.2,          // bending the path toward the nose
-  turnBrake: 7,           // max deceleration spent swinging the path round in a turn
+  turnBleed: 4.5,         // m/s^2 a hard carve bleeds (rotor drag at full thrust): sustained turns lose speed
+  turnBrake: 3,           // max deceleration spent swinging the path round a sharp turn
   coastGain: 1.1,         // hands off: horizontal speed bleeds off (hover assist)
   coastDecel: 10,
   vertGain: 3,            // hands off: vertical speed hold
@@ -73,17 +87,21 @@ export const FLIGHT = registerTuning('flight', {
   altHoldMax: 4,          // m/s max correction
   altHoldBandDeg: 4,      // nose within this pitch while throttling = level flight, altitude held
   windHold: 0.4,          // 0 = drift with the air mass, 1 = the controller cancels all drift
-  maxTiltDeg: 82,         // frame tilt limit in angle mode
-  tiltResponse: 16,       // 1/s, frame tilt toward the wanted thrust vector
-  maxTiltRate: 10,        // rad/s, frame rotation rate limit
-  landSink: 2.2,          // m/s descent allowed at touchdown (C held near the ground)
-  landSinkGain: 1.2,      // extra allowed sink per metre of height
+  maxTiltDeg: 60,         // frame tilt limit for speeding up / braking (angle mode)
+  boostTiltDeg: 72,       // the same while boosting
+  turnTiltDeg: 80,        // tilt limit when banking into a turn
+  rigidTiltDeg: 55,       // rigid angle mode: pitch / roll target limit
+  tiltResponse: 7,        // 1/s self-level / tilt response (time constant about 0.14 s)
+  maxTiltRate: 11.7,      // rad/s frame rotation rate limit (670 deg/s)
+  landSink: 1.2,          // m/s descent allowed at touchdown (C held near the ground): a butter landing
+  landDecel: 1.6,         // m/s^2: the allowed sink grows as sqrt(2 a h) above the ground (it can always stop in time)
   takeoffClimb: 5,        // m/s minimum climb while lifting off with throttle up
   // aiming
   steerResponse: 30,      // 1/s, how quickly the nose follows the aim at full authority
   stickYawRate: 2.6,      // rad/s at full right stick
   stickPitchRate: 2.0,
-  maxYawRate: 14,         // rad/s nose rate limit
+  maxYawRate: 3.8,        // rad/s nose / frame yaw rate limit (about 218 deg/s)
+  maxPitchRate: 6,        // rad/s nose pitch rate limit
   maxPitchDeg: 80,
   maxAimLead: 1.2,        // rad, how far the aim may run ahead of a lagging nose
   authorityCurve: 1.6,    // steering speed scales with authority^curve
@@ -93,13 +111,14 @@ export const FLIGHT = registerTuning('flight', {
   boostDrainTime: 4,
   boostRefillTime: 6,
   boostRefillDelay: 0.7,
-  // view (angle mode): the horizon rolls with the real bank, the view dips with the frame
-  viewRollGain: 0.55,     // fraction of the frame's bank shown in the view
-  maxBankDeg: 50,         // view roll limit
-  bankResponse: 9,
-  viewPitchGain: 0.12,    // fraction of the frame's forward tilt shown as nose-down lean
-  maxLeanDeg: 7,
-  leanResponse: 6,
+  // view (angle mode): the horizon rolls with the real bank, the view dips with acceleration
+  viewRollGain: 0.65,     // fraction of the frame's bank shown in the view
+  maxBankDeg: 70,         // view roll limit
+  bankResponse: 10,
+  viewPitchGain: 0.6,     // fraction of a CHANGE in the frame's tilt shown as dip / rear-up
+  leanSettle: 1.1,        // s, the view settles back as the speed stabilises
+  maxLeanDeg: 14,
+  leanResponse: 8,
   // ground / ceiling
   clearance: 0.25,        // m, height of the frame centre above the surface it sits on (landing gear)
   bounce: 0.3,
@@ -115,33 +134,42 @@ export const FLIGHT = registerTuning('flight', {
   accelGain: { min: 0.2, max: 10, step: 0.1 }, brakeGain: { min: 0.2, max: 15, step: 0.1 }, gripGain: { min: 0.2, max: 12, step: 0.1 },
   turnBrake: { min: 0, max: 40, step: 0.5 }, coastGain: { min: 0, max: 5, step: 0.05 }, coastDecel: { min: 0, max: 40, step: 0.5 },
   vertGain: { min: 0.2, max: 10, step: 0.1 }, altHoldGain: { min: 0, max: 5, step: 0.05 }, altHoldMax: { min: 0, max: 15, step: 0.5 },
-  altHoldBandDeg: { min: 0, max: 20, step: 0.5 }, windHold: { min: 0, max: 1, step: 0.05 }, maxTiltDeg: { min: 20, max: 89, step: 1 },
-  tiltResponse: { min: 1, max: 60, step: 0.5 }, maxTiltRate: { min: 1, max: 40, step: 0.5 }, landSink: { min: 0.3, max: 10, step: 0.1 },
-  landSinkGain: { min: 0, max: 5, step: 0.05 }, takeoffClimb: { min: 0, max: 15, step: 0.5 },
+  altHoldBandDeg: { min: 0, max: 20, step: 0.5 }, windHold: { min: 0, max: 1, step: 0.05 },
+  maxTiltDeg: { min: 20, max: 89, step: 1 }, boostTiltDeg: { min: 20, max: 89, step: 1 }, turnTiltDeg: { min: 20, max: 89, step: 1 }, rigidTiltDeg: { min: 10, max: 89, step: 1 },
+  tiltResponse: { min: 1, max: 60, step: 0.5 }, maxTiltRate: { min: 1, max: 40, step: 0.5 }, turnBleed: { min: 0, max: 12, step: 0.25 }, landSink: { min: 0.3, max: 10, step: 0.1 },
+  landDecel: { min: 0.2, max: 8, step: 0.1 }, takeoffClimb: { min: 0, max: 15, step: 0.5 },
   steerResponse: { min: 1, max: 60, step: 0.5 }, stickYawRate: { min: 0.2, max: 8, step: 0.1 }, stickPitchRate: { min: 0.2, max: 8, step: 0.1 },
-  maxYawRate: { min: 1, max: 40, step: 0.5 }, maxPitchDeg: { min: 30, max: 89, step: 1 }, maxAimLead: { min: 0.1, max: 3, step: 0.05 },
+  maxYawRate: { min: 1, max: 40, step: 0.1 }, maxPitchRate: { min: 1, max: 40, step: 0.1 }, maxPitchDeg: { min: 30, max: 89, step: 1 }, maxAimLead: { min: 0.1, max: 3, step: 0.05 },
   authorityCurve: { min: 0.5, max: 4, step: 0.1 }, minAuthority: { min: 0, max: 0.5, step: 0.01 }, authorityGrip: { min: 0, max: 1, step: 0.05 },
   boostDrainTime: { min: 0.5, max: 20, step: 0.1 }, boostRefillTime: { min: 0.5, max: 30, step: 0.1 }, boostRefillDelay: { min: 0, max: 5, step: 0.05 },
   viewRollGain: { min: 0, max: 1, step: 0.01 }, maxBankDeg: { min: 0, max: 85, step: 1 }, bankResponse: { min: 0.5, max: 30, step: 0.5 },
-  viewPitchGain: { min: 0, max: 1, step: 0.01 }, maxLeanDeg: { min: 0, max: 25, step: 0.5 }, leanResponse: { min: 0.5, max: 30, step: 0.5 },
+  viewPitchGain: { min: 0, max: 1.5, step: 0.01 }, leanSettle: { min: 0.1, max: 5, step: 0.05 }, maxLeanDeg: { min: 0, max: 40, step: 0.5 }, leanResponse: { min: 0.5, max: 30, step: 0.5 },
   clearance: { min: 0.05, max: 3, step: 0.05 }, bounce: { min: 0, max: 1, step: 0.05 }, bounceMinSpeed: { min: 0, max: 30, step: 0.5 },
   groundFriction: { min: 0, max: 10, step: 0.1 }, restSpeed: { min: 0.1, max: 5, step: 0.1 },
   ceilingBand: { min: 1, max: 200, step: 1 }, ceilingPush: { min: 0, max: 20, step: 0.1 }, throttleResponse: { min: 0.5, max: 30, step: 0.5 },
 });
 
 export const ACRO = registerTuning('acro', {
-  rollRate: 9,            // rad/s at full stick (about 515 deg/s)
-  pitchRate: 9,
-  yawRate: 4.5,
-  rateResponse: 22,       // 1/s, how fast the frame reaches the commanded rate
-  camTiltDeg: 22,         // FPV camera uptilt on the frame
+  rollRate: 11.7,         // rad/s at full stick (670 deg/s)
+  pitchRate: 11.7,
+  yawRate: 7,             // 400 deg/s
+  centerRate: 4.9,        // rad/s per unit stick at the centre before expo (with 0.3 stick expo: about 195 deg/s)
+  yawCenterRate: 4.3,
+  rateResponse: 25,       // 1/s, how fast the frame reaches the commanded rate
+  camTiltDeg: 25,         // FPV camera uptilt on the frame (game.settings.uptilt overrides)
   mouseGain: 1,           // mouse movement rotates the frame directly (radians per radian of look)
-  hoverStick: 0.5,        // throttle stick position that gives hover thrust (throttle curve mid point)
 }, {
   rollRate: { min: 1, max: 25, step: 0.1 }, pitchRate: { min: 1, max: 25, step: 0.1 }, yawRate: { min: 0.5, max: 15, step: 0.1 },
-  rateResponse: { min: 2, max: 80, step: 1 }, camTiltDeg: { min: 0, max: 50, step: 0.5 }, mouseGain: { min: 0, max: 3, step: 0.05 },
-  hoverStick: { min: 0.2, max: 0.8, step: 0.01 },
+  centerRate: { min: 0.5, max: 15, step: 0.1 }, yawCenterRate: { min: 0.5, max: 15, step: 0.1 },
+  rateResponse: { min: 2, max: 80, step: 1 }, camTiltDeg: { min: 0, max: 60, step: 0.5 }, mouseGain: { min: 0, max: 3, step: 0.05 },
 });
+
+/** Throttle stick 0..1 that holds a hover (thrust fraction 1 / thrustToWeight). */
+export function hoverThrottle() {
+  return Math.pow(1 / Math.max(1.01, PHYS.thrustToWeight), 1 / Math.max(0.2, PHYS.throttleExpo));
+}
+/** Actual-rates style curve: centre sensitivity c, max rate m, stick x in -1..1. */
+export const rateCurve = (x, c, m) => c * x + Math.max(0, m - c) * x * x * x;
 
 const UP = new THREE.Vector3(0, 1, 0);
 // scratch (no per-step allocation)
@@ -149,35 +177,29 @@ const _rightH = new THREE.Vector3(), _hdir = new THREE.Vector3(), _vdes = new TH
 const _uref = new THREE.Vector3(), _perp = new THREE.Vector3(), _acmd = new THREE.Vector3(), _F = new THREE.Vector3();
 const _udes = new THREE.Vector3(), _vrel = new THREE.Vector3(), _vedge = new THREE.Vector3(), _a = new THREE.Vector3();
 const _vOld = new THREE.Vector3(), _n = new THREE.Vector3(), _tan = new THREE.Vector3(), _wind = new THREE.Vector3();
-const _bx = new THREE.Vector3(), _by = new THREE.Vector3(), _bz = new THREE.Vector3(), _fb = new THREE.Vector3();
+const _bx = new THREE.Vector3(), _bz = new THREE.Vector3(), _fb = new THREE.Vector3(), _hd = new THREE.Vector3();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _qi = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ'), _ax = new THREE.Vector3();
-const AX_X = new THREE.Vector3(1, 0, 0), AX_Y = new THREE.Vector3(0, 1, 0), AX_Z = new THREE.Vector3(0, 0, 1);
+const AX_X = new THREE.Vector3(1, 0, 0), AX_Y = new THREE.Vector3(0, 1, 0);
 
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const kRate = (dt, lambda) => 1 - Math.exp(-lambda * dt);
 
 /** Rotate unit vector u toward unit vector target by at most maxStep radians (in place). */
 function rotateToward(u, target, maxStep) {
-  const d = clamp(u.dot(target), -1, 1), ang = Math.acos(d);
-  if (ang < 1e-6) { u.copy(target); return; }
-  if (ang <= maxStep) { u.copy(target); return; }
+  const ang = Math.acos(clamp(u.dot(target), -1, 1));
+  if (ang < 1e-6 || ang <= maxStep) { u.copy(target); return; }
+  if (Math.PI - ang < 1e-4) { _ax.set(1, 0, 0); if (Math.abs(u.x) > 0.9) _ax.set(0, 0, 1); _ax.cross(u).normalize(); _qi.setFromAxisAngle(_ax, maxStep); u.applyQuaternion(_qi).normalize(); return; }
   _q.setFromUnitVectors(u, target);
   _qi.identity().slerp(_q, maxStep / ang);
   u.applyQuaternion(_qi).normalize();
 }
 
-/** Throttle stick 0..1 -> thrust fraction 0..1 with the hover point at `stick` (piecewise linear curve). */
-export function throttleCurve(t, hoverFrac, stick = 0.5) {
-  t = clamp01(t);
-  const h = clamp(hoverFrac, 0.02, 0.98), s = clamp(stick, 0.05, 0.95);
-  return t < s ? (t / s) * h : h + ((t - s) / (1 - s)) * (1 - h);
-}
-
 export function createFlight({ heightAt } = {}) {
   const groundAt = heightAt || (() => 0);
   const hit = { speed: 0, normal: new THREE.Vector3(0, 1, 0) }; // reused groundHit object
-  let refillWait = 0, holdY = 0, spool = 0, onPlatform = false;
+  let refillWait = 0, holdY = 0, spool = 0, onPlatform = false, tiltSlow = 0, washT = 0;
+  let rigPitch = 0, rigRoll = 0, kbThrottle = -1;
 
   /** Floor height at x, z: the surface, raised by any platform (launch pads) covering the point. */
   function floorAt(x, z) {
@@ -209,8 +231,12 @@ export function createFlight({ heightAt } = {}) {
     rates: new THREE.Vector3(),             // acro body rates (x pitch, y yaw, z roll) rad/s
     accel: new THREE.Vector3(),             // non-gravity acceleration last step (thrust + aero + assist)
     aero: new THREE.Vector3(),              // aerodynamic acceleration last step
-    speed: 0, throttle: 0, thrust: 0, thrustAccel: 0, gLoad: 1, airspeed: 0, aglHint: 0,
-    mode: 'angle', armed: false, grounded: false, spool: 0,
+    speed: 0, throttle: 0, thrust: 0, thrustAccel: 0, collective: 0, gLoad: 1, airspeed: 0, aglHint: 0,
+    tilt: 0,                                // rad, frame tilt from level
+    propWash: 0,                            // 0..1
+    mode: 'angle', rigid: false, armed: false, grounded: false, spool: 0,
+    ratesScale: 1,                          // game.settings.rates
+    camTiltDeg: null,                       // game.settings.uptilt (null = ACRO.camTiltDeg)
     boosting: false, boostCharge: 1, boostLocked: false,
     groundHit: null, authority: 1, power: 1,
     platforms: [],                          // [{ x, z, r, y }] flat discs that act as ground (launch pads)
@@ -220,12 +246,9 @@ export function createFlight({ heightAt } = {}) {
       m = m === 'acro' ? 'acro' : 'angle';
       if (m === f.mode) return;
       f.mode = m;
-      f.rates.set(0, 0, 0);
-      if (m === 'angle') {
-        f.aimYaw = f.yaw; f.aimPitch = clamp(f.pitch, -FLIGHT.maxPitchDeg * DEG, FLIGHT.maxPitchDeg * DEG);
-        f.pitch = f.aimPitch; holdY = f.pos.y;
-      }
+      onStyleChange();
     },
+    setRigid(on) { on = !!on; if (on === f.rigid) return; f.rigid = on; onStyleChange(); },
     arm() { if (f.armed) return; f.armed = true; spool = 0; f.spool = 0; },
     disarm() { f.armed = false; spool = 0; f.spool = 0; f.boosting = false; },
 
@@ -238,19 +261,26 @@ export function createFlight({ heightAt } = {}) {
       f.rates.set(0, 0, 0);
       f.accel.set(0, 0, 0); f.aero.set(0, 0, 0);
       f.up.set(0, 1, 0);
-      f.throttle = 0; f.gLoad = 1;
+      f.throttle = 0; f.gLoad = 1; f.propWash = 0; f.tilt = 0; tiltSlow = 0; rigPitch = 0; rigRoll = 0; kbThrottle = -1;
       f.boosting = false; f.boostCharge = 1; f.boostLocked = false; refillWait = 0;
       f.groundHit = null;
       f.authority = 1; f.power = 1;
       f.grounded = !!grounded;
-      if (grounded) { f.armed = false; spool = 0; f.vel.set(0, 0, 0); f.thrustAccel = 0; }
+      if (grounded) { f.armed = false; spool = 0; f.vel.set(0, 0, 0); f.thrustAccel = 0; f.pos.y = floorAt(f.pos.x, f.pos.z) + FLIGHT.clearance; }
       else { f.armed = true; spool = 1; f.thrustAccel = PHYS.gravity; }
       f.spool = spool;
       f.thrust = f.thrustAccel / (PHYS.thrustToWeight * PHYS.gravity);
+      f.collective = f.armed ? hoverThrottle() : 0;
       holdY = f.pos.y;
       f.speed = f.vel.length(); f.airspeed = f.speed;
       f.aglHint = f.pos.y - floorAt(f.pos.x, f.pos.z);
-      buildBodyFromUp();
+      buildBodyFromUp(f.yaw);
+      if (f.mode === 'acro' || f.rigid) {
+        // a rigid camera starts level, pitched by the requested amount
+        _q2.setFromAxisAngle(AX_X, pitch);
+        f.bodyQuat.multiply(_q2);
+        f.up.copy(AX_Y).applyQuaternion(f.bodyQuat);
+      }
       updateView(0);
     },
 
@@ -260,10 +290,10 @@ export function createFlight({ heightAt } = {}) {
       if (!(dt > 0)) return;
       const T = FLIGHT, P = PHYS, g = P.gravity;
       f.groundHit = null;
-      const acro = f.mode === 'acro';
+      const style = f.mode === 'acro' ? 2 : f.rigid ? 1 : 0;
 
-      // ---- control authority (weak radio signal) ---------------------------------------------
-      const auth = clamp01(env.authority ?? 1);
+      // ---- control authority (weak radio signal, prop wash) ------------------------------------
+      const auth = clamp01(env.authority ?? 1) * (1 - P.washAuthority * f.propWash);
       f.authority = auth;
       const authK = Math.max(T.minAuthority, Math.pow(auth, T.authorityCurve));
       const power = clamp(env.power ?? 1, 0.2, 1);
@@ -276,7 +306,7 @@ export function createFlight({ heightAt } = {}) {
 
       // ---- boost meter ---------------------------------------------------------------------------
       if (!c.boost) f.boostLocked = false;
-      f.boosting = !!c.boost && !f.boostLocked && f.boostCharge > 0 && f.armed && spool >= 1;
+      f.boosting = !!c.boost && !f.boostLocked && f.boostCharge > 0 && f.armed && spool >= 1 && !f.grounded;
       if (f.boosting) {
         f.boostCharge -= dt / T.boostDrainTime;
         refillWait = T.boostRefillDelay;
@@ -290,14 +320,15 @@ export function createFlight({ heightAt } = {}) {
       const ps = f.boosting ? P.boostPropSpeed : P.propSpeed;
       const fade = clamp01(1 - inflow / Math.max(1, ps));
       const tMaxStatic = P.thrustToWeight * g * (f.boosting ? P.boostThrust : 1);
-      const tAvail = f.armed ? tMaxStatic * power * spool * fade : 0;
+      // spinning up: the props only reach idle; full thrust once spooled
       const tIdle = f.armed ? P.idleThrust * P.thrustToWeight * g * spool : 0;
+      const tAvail = f.armed ? (spool >= 1 ? tMaxStatic * power * fade : tIdle) : 0;
       const floorY = floorAt(f.pos.x, f.pos.z);
       const agl = f.pos.y - floorY;
 
-      let thrustCmd = 0;
-      if (!acro) thrustCmd = angleController(dt, c, env, T, P, g, authK, tAvail, tIdle, agl);
-      else thrustCmd = acroController(dt, c, authK, tAvail, tIdle);
+      let thrustCmd;
+      if (style === 0) thrustCmd = angleController(dt, c, env, T, g, authK, tAvail, tIdle, agl);
+      else thrustCmd = rateController(dt, c, authK, tAvail, tIdle, style);
 
       // motor response
       f.thrustAccel += (thrustCmd - f.thrustAccel) * kRate(dt, P.motorResponse);
@@ -305,23 +336,37 @@ export function createFlight({ heightAt } = {}) {
 
       // ---- sitting on the ground -----------------------------------------------------------------
       if (f.grounded) {
-        // the frame rests level on its gear until the thrust lifts it
-        const lift = f.thrustAccel - g;           // ground effect does not count: hover thrust stays put
-        if (lift <= 0.05 || !f.armed) {
+        // the frame rests level on its gear until the thrust (without ground effect) lifts it
+        if (f.thrustAccel - g <= 0.05 || !f.armed) {
           f.vel.set(0, 0, 0);
           f.pos.y = floorY + T.clearance;
-          f.up.lerp(UP, kRate(dt, 10)).normalize();
-          if (!acro) buildBodyFromUp(); else levelBodyKeepHeading(dt);
-          finish(dt, f.thrustAccel, power);
+          levelOnGround(dt);
+          f.propWash = 0;
+          finish(dt, f.thrustAccel);
           return;
         }
         f.grounded = false;
       }
 
+      // ---- prop wash: sinking into your own wash at low airspeed -----------------------------------
+      _vrel.subVectors(f.vel, _wind);
+      const sink = -_vrel.dot(f.up);
+      _vedge.copy(_vrel).addScaledVector(f.up, sink);
+      const washTarget = f.armed ? smoothstep(P.washSink * 0.8, P.washSink * 1.8, sink) * (1 - smoothstep(P.washAirspeed * 0.6, P.washAirspeed * 1.3, _vedge.length())) : 0;
+      f.propWash += (washTarget - f.propWash) * kRate(dt, 6);
+      if (f.propWash > 0.01) {
+        washT += dt;
+        const a = P.washWobbleDeg * DEG * f.propWash;
+        _ax.set(Math.sin(washT * TAU * 7.3) + 0.5 * Math.sin(washT * TAU * 9.7 + 1.3), 0, Math.sin(washT * TAU * 8.1 + 2.1) + 0.5 * Math.sin(washT * TAU * 6.3));
+        // rate of the wobble angle: d/dt (a * sin) ~ a * w; apply as a small rotation this step
+        _ax.multiplyScalar(a * TAU * 7.5 * dt * 0.5);
+        const ang = _ax.length();
+        if (ang > 1e-9) { _q2.setFromAxisAngle(_ax.divideScalar(ang), ang); f.bodyQuat.multiply(_q2).normalize(); f.up.copy(AX_Y).applyQuaternion(f.bodyQuat); }
+      }
+
       // ---- forces ---------------------------------------------------------------------------------
       _vrel.subVectors(f.vel, _wind);
       const vr = _vrel.length();
-      f.airspeed = vr;
       const ge = 1 + P.groundEffect * Math.exp(-Math.max(0, agl - T.clearance) / Math.max(0.05, P.groundEffectHeight));
       const along = vr > 1e-4 ? _vrel.dot(f.up) / vr : 0;
       const kd = P.dragEdge + (P.dragFlat - P.dragEdge) * along * along;
@@ -331,8 +376,7 @@ export function createFlight({ heightAt } = {}) {
       _a.copy(f.up).multiplyScalar(f.thrustAccel * ge).add(f.aero);
       if (env.assist) _a.add(env.assist);
       f.accel.copy(_a);
-      const gl = _a.length() / g;
-      f.gLoad += (gl - f.gLoad) * kRate(dt, 14);
+      f.gLoad += (_a.length() / g - f.gLoad) * kRate(dt, 14);
       _a.y -= g;
 
       // ---- integrate (trapezoid position) ------------------------------------------------------------
@@ -363,18 +407,29 @@ export function createFlight({ heightAt } = {}) {
         hit.normal.copy(_n);
         f.groundHit = hit;
         // settle: slow, on a gentle slope, not enough thrust to climb away
-        const netUp = f.thrustAccel * ge * f.up.y - g;
-        if (f.vel.length() < T.restSpeed && _n.y > 0.75 && (netUp < 0.3 || !f.armed)) {
+        if (f.vel.length() < T.restSpeed && _n.y > 0.75 && (f.thrustAccel - g < 0.3 || !f.armed)) {
           f.grounded = true; f.vel.set(0, 0, 0); holdY = f.pos.y;
         }
       }
 
-      finish(dt, f.thrustAccel, power);
+      finish(dt, f.thrustAccel);
     },
   };
 
-  // ---------------------------------------------------------------- angle mode
-  function angleController(dt, c, env, T, P, g, authK, tAvail, tIdle, agl) {
+  function onStyleChange() {
+    f.rates.set(0, 0, 0);
+    if (f.mode === 'angle' && !f.rigid) {
+      f.aimYaw = f.yaw; f.aimPitch = clamp(f.pitch, -FLIGHT.maxPitchDeg * DEG, FLIGHT.maxPitchDeg * DEG);
+      f.pitch = f.aimPitch; holdY = f.pos.y;
+    } else {
+      // rigid camera: start the rigid / rate controller from the frame as it is
+      rigPitch = 0; rigRoll = 0;
+    }
+    updateView(0);
+  }
+
+  // ---------------------------------------------------------------- angle mode (follow the nose)
+  function angleController(dt, c, env, T, g, authK, tAvail, tIdle, agl) {
     const maxPitch = T.maxPitchDeg * DEG;
     // aim: mouse = absolute angle change, stick = rate
     f.aimYaw -= num(c.lookYaw) + num(c.yawRate) * T.stickYawRate * dt;
@@ -382,11 +437,11 @@ export function createFlight({ heightAt } = {}) {
     f.aimPitch = clamp(f.aimPitch, -maxPitch, maxPitch);
     f.aimYaw = clamp(f.aimYaw, f.yaw - T.maxAimLead, f.yaw + T.maxAimLead);
     f.aimPitch = clamp(f.aimPitch, f.pitch - T.maxAimLead, f.pitch + T.maxAimLead);
-    // the nose follows the aim, rate limited
+    // the nose (and the frame's heading) follows the aim, rate limited
     const prevYaw = f.yaw;
-    const ks = kRate(dt, T.steerResponse * authK), rmax = T.maxYawRate * dt;
-    f.yaw += clamp((f.aimYaw - f.yaw) * ks, -rmax, rmax);
-    f.pitch += clamp((f.aimPitch - f.pitch) * ks, -rmax, rmax);
+    const ks = kRate(dt, T.steerResponse * authK), ry = T.maxYawRate * dt, rp = T.maxPitchRate * dt;
+    f.yaw += clamp((f.aimYaw - f.yaw) * ks, -ry, ry);
+    f.pitch += clamp((f.aimPitch - f.pitch) * ks, -rp, rp);
     if (f.yaw > Math.PI) { f.yaw -= TAU; f.aimYaw -= TAU; } else if (f.yaw < -Math.PI) { f.yaw += TAU; f.aimYaw += TAU; }
     let dy = f.yaw - prevYaw; if (dy > Math.PI) dy -= TAU; else if (dy < -Math.PI) dy += TAU;
     f.yawRate += (dy / dt - f.yawRate) * kRate(dt, 20);
@@ -400,6 +455,7 @@ export function createFlight({ heightAt } = {}) {
     let fwd = clamp(num(c.forward), -1, 1);
     if (f.boosting) fwd = 1;
     const strafe = clamp(num(c.strafe), -1, 1), vert = clamp(num(c.vertical), -1, 1);
+    f.collective = Math.max(fwd, vert, 0);
     _vdes.set(0, 0, 0);
     if (fwd > 0) _vdes.copy(f.forward).multiplyScalar(fwd * (f.boosting ? T.boostSpeed : T.cruiseSpeed));
     else if (fwd < 0) _vdes.copy(_hdir).multiplyScalar(fwd * T.reverseSpeed);
@@ -411,14 +467,11 @@ export function createFlight({ heightAt } = {}) {
     if (vert !== 0 || aimed || f.grounded) holdY = f.pos.y;
     else _vdes.y += clamp((holdY - f.pos.y) * T.altHoldGain, -T.altHoldMax, T.altHoldMax);
     // landing assist: a commanded descent slows down near the surface (an aimed dive does not)
-    if (_vdes.y < 0 && !aimed) {
-      const allowed = T.landSink + Math.max(0, agl - 1) * T.landSinkGain;
-      _vdes.y = Math.max(_vdes.y, -allowed);
-    }
+    if (_vdes.y < 0 && !aimed) _vdes.y = Math.max(_vdes.y, -(T.landSink + Math.sqrt(2 * T.landDecel * Math.max(0, agl - T.clearance + Math.min(0, f.vel.y) * 0.4))));
     // takeoff assist: throttling up on the ground climbs off it before going anywhere
-    if ((env.launch || f.grounded || agl < 1.5) && (fwd > 0 || vert > 0) && f.armed) _vdes.y = Math.max(_vdes.y, T.takeoffClimb);
+    if ((env.launch || f.grounded || agl < 1.5) && ((fwd > 0 && vert >= 0) || vert > 0) && f.armed) _vdes.y = Math.max(_vdes.y, T.takeoffClimb);
 
-    if (f.grounded && !(fwd > 0 || vert > 0)) return f.armed ? tIdle : 0;
+    if (f.grounded && !(fwd > 0 || vert > 0)) { buildBodyFromUp(f.yaw); return f.armed ? tIdle : 0; }
 
     // ---- acceleration command
     _err.subVectors(_vdes, f.vel);
@@ -441,110 +494,180 @@ export function createFlight({ heightAt } = {}) {
     }
     // thrust vector = wanted acceleration minus gravity minus the drag the frame is feeling
     _F.copy(_acmd); _F.y += g; _F.sub(f.aero);
-    if (fwd > 0 && speed > 3) {
+    if (fwd >= 0.5 && vert >= 0 && speed > 3) {
       // never thrust backward along a path the pilot is throttling down: dives keep their energy.
+      // (Not while descending on C or barely on the throttle: then the drone brakes like a drone.)
       // Swinging the path round a corner may brake a little (turnBrake).
       const vd = _vdes.length();
       const dirErr = vd > 1e-3 ? Math.acos(clamp(_vdes.dot(_uref) / vd, -1, 1)) : 0;
-      const floorA = -T.turnBrake * smoothstep(0.3, 0.9, dirErr);
+      const floorA = -T.turnBrake * smoothstep(0.6, 1.2, dirErr);
       const Fa = _F.dot(_uref);
       if (Fa < floorA) _F.addScaledVector(_uref, floorA - Fa);
     }
-    // limits: no pushing down, frame tilt limit, thrust limit (vertical first)
+    // ---- limits: no pushing down, tilt limits (speed vs turn), thrust limit (vertical first)
     if (_F.y < 0) _F.y = 0;
-    const tanMax = Math.tan(T.maxTiltDeg * DEG);
+    const hs = Math.hypot(f.vel.x, f.vel.z);
+    if (hs > 3) _hd.set(f.vel.x / hs, 0, f.vel.z / hs); else _hd.copy(_hdir);
+    let fa = _F.x * _hd.x + _F.z * _hd.z;                         // horizontal along the path
+    let fpx = _F.x - fa * _hd.x, fpz = _F.z - fa * _hd.z;          // horizontal across it (turning)
+    const yRef = Math.max(_F.y, g * 0.5);
+    const capA = yRef * Math.tan((f.boosting ? T.boostTiltDeg : T.maxTiltDeg) * DEG);
+    if (Math.abs(fa) > capA) fa = Math.sign(fa) * capA;
+    const capP = yRef * Math.tan(T.turnTiltDeg * DEG), fp = Math.hypot(fpx, fpz);
+    if (fp > capP) { fpx *= capP / fp; fpz *= capP / fp; }
+    _F.x = fa * _hd.x + fpx; _F.z = fa * _hd.z + fpz;
     let h = Math.hypot(_F.x, _F.z);
-    if (h > _F.y * tanMax) {
-      // too much sideways for the available lift direction: tilt to the limit and raise the vertical part
-      _F.y = h / tanMax;
-    }
-    const mag = _F.length();
-    if (mag > tAvail && tAvail > 0) {
+    const tanTurn = Math.tan(T.turnTiltDeg * DEG);
+    if (h > _F.y * tanTurn) _F.y = h / tanTurn;
+    if (tAvail > 0 && fwd > 0 && speed > 8) {
+      // flying a path: bending it gets the thrust first, what is left goes along it (a pull-out at the
+      // thrust limit turns the path without braking it). A hard carve starves the along-path thrust:
+      // sustained turns bleed speed.
+      let Fa2 = _F.dot(_uref);
+      _perp.copy(_F).addScaledVector(_uref, -Fa2);
+      const pl = _perp.length();
+      const carve = smoothstep(0.55, 0.85, pl / tAvail) * (1 - smoothstep(0.1, 0.5, -_uref.y));   // pull-outs keep dive energy
+      if (carve > 0) Fa2 = lerp(Fa2, Math.min(Fa2, -T.turnBleed), carve);
+      if (pl >= tAvail) {
+        // more bend than thrust: hold height first, the rest turns
+        _F.copy(_perp);
+        if (Math.abs(_uref.y) > 0.3) _F.multiplyScalar(tAvail / pl);       // steep path (pull-out): all of it bends
+        else if (_F.y >= tAvail) { _F.set(0, tAvail, 0); }
+        else { const hm = Math.sqrt(tAvail * tAvail - Math.max(0, _F.y) ** 2), hh = Math.hypot(_F.x, _F.z); if (hh > hm) { _F.x *= hm / hh; _F.z *= hm / hh; } }
+      } else _F.copy(_perp).addScaledVector(_uref, Math.sign(Fa2) * Math.min(Math.abs(Fa2), Math.sqrt(tAvail * tAvail - pl * pl)));
+    } else if (_F.length() > tAvail && tAvail > 0) {
       if (_F.y >= tAvail) { _F.y = tAvail; _F.x = 0; _F.z = 0; }
       else { const hmax = Math.sqrt(tAvail * tAvail - _F.y * _F.y); h = Math.hypot(_F.x, _F.z); if (h > hmax) { _F.x *= hmax / h; _F.z *= hmax / h; } }
     }
     const fm = _F.length();
     if (fm > 0.3) _udes.copy(_F).divideScalar(fm);
     else {
-      // nothing to do (a free dive): knife edge-on into the air with the nose leading
+      // nothing to do (a free dive): knife edge-on into the air
       _udes.copy(UP);
       if (speed > 5) { _udes.addScaledVector(f.vel, -f.vel.y / (speed * speed)); if (_udes.lengthSq() < 0.05) _udes.copy(_hdir).negate(); }
       _udes.normalize();
-      if (_udes.y < Math.cos(T.maxTiltDeg * DEG)) { _udes.y = Math.cos(T.maxTiltDeg * DEG); _udes.normalize(); }
+      const cmin = Math.cos(T.turnTiltDeg * DEG);
+      if (_udes.y < cmin) { _udes.y = cmin; _udes.normalize(); }
     }
-    if (!f.grounded) {
-      const ang = Math.acos(clamp(f.up.dot(_udes), -1, 1));
-      const step = Math.min(ang * kRate(dt, T.tiltResponse * authK), T.maxTiltRate * dt);
-      rotateToward(f.up, _udes, Math.max(step, 0));
-    }
-    buildBodyFromUp();
+    if (!f.grounded) tiltToward(_udes, dt, authK);
+    buildBodyFromUp(f.yaw);
     // collective: the useful component along the actual thrust axis
     return f.armed ? clamp(_F.dot(f.up), tIdle, Math.max(tIdle, tAvail)) : 0;
   }
 
-  // ---------------------------------------------------------------- acro mode
-  function acroController(dt, c, authK, tAvail, tIdle) {
-    const A = ACRO;
-    const rx = clamp(num(c.pitchRate), -1, 1) * A.pitchRate;          // nose up +
-    const ryw = -clamp(num(c.yawRate), -1, 1) * A.yawRate;            // right = negative about +Y
-    const rz = -clamp(num(c.rollRate), -1, 1) * A.rollRate;           // right roll = negative about +Z
-    const k = kRate(dt, A.rateResponse * authK);
-    f.rates.x += (rx - f.rates.x) * k; f.rates.y += (ryw - f.rates.y) * k; f.rates.z += (rz - f.rates.z) * k;
+  function tiltToward(target, dt, authK) {
+    const T = FLIGHT;
+    const ang = Math.acos(clamp(f.up.dot(target), -1, 1));
+    const step = Math.min(ang * kRate(dt, T.tiltResponse * authK * 1.0 + 0), T.maxTiltRate * dt);
+    rotateToward(f.up, target, Math.max(step, 0));
+  }
+
+  // ---------------------------------------------------------------- rigid camera: rate (acro) or self-levelling angle
+  function rateController(dt, c, authK, tAvail, tIdle, style) {
+    const A = ACRO, T = FLIGHT, rs = Math.max(0.1, f.ratesScale || 1);
+    const sx = clamp(num(c.pitchRate), -1, 1), sy = clamp(num(c.yawRate), -1, 1), sz = clamp(num(c.rollRate), -1, 1);
+    // collective: absolute throttle (gamepad) or keys around the hover throttle
+    const hover = hoverThrottle();
+    let t = c.throttle;
+    if (!(typeof t === 'number' && Number.isFinite(t) && t >= 0)) {
+      // keyboard: W / Space raise it, S / C lower it, released it eases back to hover
+      const up = Math.max(num(c.vertical), style === 2 ? num(c.forward) : 0), down = Math.min(num(c.vertical), style === 2 ? num(c.forward) : 0);
+      if (kbThrottle < 0) kbThrottle = f.grounded ? 0 : hover;
+      if (up > 0) kbThrottle = Math.min(1, kbThrottle + up * 3 * dt);
+      else if (down < 0) kbThrottle = Math.max(0, kbThrottle + down * 3 * dt);
+      else kbThrottle += ((f.grounded ? 0 : hover) - kbThrottle) * kRate(dt, f.grounded ? 8 : 2.5);   // rests at zero on the ground
+      t = kbThrottle;
+    } else kbThrottle = -1;
+    if (f.boosting) t = 1;
+    f.collective = clamp01(t);
+    const frac = Math.pow(f.collective, Math.max(0.2, PHYS.throttleExpo));
+
     if (!f.grounded) {
-      // body-frame rotation this step (rates) plus direct mouse rotation
-      const lp = num(c.lookPitch) * A.mouseGain * Math.max(0.3, authK), ly = -num(c.lookYaw) * A.mouseGain * Math.max(0.3, authK);
-      _ax.set(f.rates.x * dt + lp, f.rates.y * dt + ly, f.rates.z * dt);
-      const ang = _ax.length();
-      if (ang > 1e-9) { _q2.setFromAxisAngle(_ax.divideScalar(ang), ang); f.bodyQuat.multiply(_q2).normalize(); }
+      let wx, wy, wz;
+      if (style === 2) {
+        // acro: actual rates
+        wx = rateCurve(sx, A.centerRate, A.pitchRate) * rs;
+        wy = -rateCurve(sy, A.yawCenterRate, A.yawRate) * rs;
+        wz = -rateCurve(sz, A.centerRate, A.rollRate) * rs;
+      } else {
+        // rigid angle: pitch / roll tilt targets, self-levelling, yaw rate
+        const lim = T.rigidTiltDeg * DEG;
+        rigPitch = clamp(rigPitch - num(c.lookPitch) * A.mouseGain, -lim, lim);      // mouse: + = nose down tilt
+        const pT = clamp(rigPitch + num(c.forward) * lim * 0.75 - sx * lim, -lim, lim);
+        const rT = clamp(num(c.strafe) * lim * 0.75 + sz * lim, -lim, lim);
+        // current frame tilts about the heading
+        _fb.set(0, 0, -1).applyQuaternion(f.bodyQuat);
+        const hy = Math.atan2(-_fb.x, -_fb.z), ch = Math.cos(hy), sh = Math.sin(hy);
+        const curP = Math.atan2(-f.up.x * sh - f.up.z * ch, f.up.y);    // + = nose down
+        const curR = Math.atan2(f.up.x * ch - f.up.z * sh, f.up.y);     // + = right side down
+        const kl = 1 / Math.max(0.03, 1 / T.tiltResponse);
+        wx = clamp(-(pT - curP) * kl * 1.6, -T.maxTiltRate, T.maxTiltRate);
+        wz = clamp(-(rT - curR) * kl * 1.6, -T.maxTiltRate, T.maxTiltRate);
+        wy = -rateCurve(sy, A.yawCenterRate, A.yawRate) * rs;
+      }
+      const k = kRate(dt, A.rateResponse * authK);
+      f.rates.x += (wx - f.rates.x) * k; f.rates.y += (wy - f.rates.y) * k; f.rates.z += (wz - f.rates.z) * k;
+      const mg = A.mouseGain * Math.max(0.3, authK);
+      const lp = style === 2 ? num(c.lookPitch) * mg : 0, ly = -num(c.lookYaw) * mg;
+      if (style === 2) {
+        // body-frame rotation: rates plus the mouse moving the frame directly
+        _ax.set(f.rates.x * dt + lp, f.rates.y * dt + ly, f.rates.z * dt);
+        const ang = _ax.length();
+        if (ang > 1e-9) { _q2.setFromAxisAngle(_ax.divideScalar(ang), ang); f.bodyQuat.multiply(_q2).normalize(); }
+      } else {
+        // rigid angle: tilt about the body axes, yaw about the world vertical (keeps the horizon honest)
+        _ax.set(f.rates.x * dt, 0, f.rates.z * dt);
+        const ang = _ax.length();
+        if (ang > 1e-9) { _q2.setFromAxisAngle(_ax.divideScalar(ang), ang); f.bodyQuat.multiply(_q2); }
+        const yawStep = f.rates.y * dt + ly;
+        if (Math.abs(yawStep) > 1e-9) { _q2.setFromAxisAngle(AX_Y, yawStep); f.bodyQuat.premultiply(_q2); }
+        f.bodyQuat.normalize();
+      }
       f.up.copy(AX_Y).applyQuaternion(f.bodyQuat);
     }
-    // collective: absolute throttle (stick) or keys around the hover point
-    let t = c.throttle;
-    if (!(typeof t === 'number' && Number.isFinite(t))) t = clamp01(0.5 + 0.5 * clamp(num(c.forward) + num(c.vertical), -1, 1));
-    if (f.boosting) t = 1;
-    const hover = 1 / Math.max(1.01, PHYS.thrustToWeight);
-    const frac = throttleCurve(t, hover, A.hoverStick);
     return f.armed ? Math.max(tIdle, frac * tAvail) : 0;
   }
 
-  /** Airframe orientation from the thrust axis and the nose heading (angle mode). */
-  function buildBodyFromUp() {
-    _fb.set(-Math.sin(f.yaw), 0, -Math.cos(f.yaw));
+  /** Airframe orientation from the thrust axis and a heading (yaw). */
+  function buildBodyFromUp(yaw) {
+    _fb.set(-Math.sin(yaw), 0, -Math.cos(yaw));
     _fb.addScaledVector(f.up, -_fb.dot(f.up));
-    if (_fb.lengthSq() < 1e-6) _fb.set(0, 0, -1).applyQuaternion(f.bodyQuat).addScaledVector(f.up, -0.0);
+    if (_fb.lengthSq() < 1e-6) _fb.set(0, 0, -1).applyQuaternion(f.bodyQuat).addScaledVector(f.up, -0.5);
     _fb.normalize();
     _bx.crossVectors(_fb, f.up).normalize();   // right
     _bz.copy(_fb).negate();
     _m.makeBasis(_bx, f.up, _bz);
     f.bodyQuat.setFromRotationMatrix(_m);
   }
-  /** Acro on the ground: level the frame, keep its heading. */
-  function levelBodyKeepHeading() {
+  /** On the ground: level the frame, keep its heading. */
+  function levelOnGround(dt) {
     _fb.set(0, 0, -1).applyQuaternion(f.bodyQuat); _fb.y = 0;
-    if (_fb.lengthSq() < 1e-6) _fb.set(-Math.sin(f.yaw), 0, -Math.cos(f.yaw));
-    _fb.normalize();
-    const yaw = Math.atan2(-_fb.x, -_fb.z);
-    f.up.set(0, 1, 0);
-    const keep = f.yaw; f.yaw = yaw; buildBodyFromUp(); f.yaw = keep;
+    let yaw = f.yaw;
+    if (f.mode === 'acro' || f.rigid) { if (_fb.lengthSq() > 1e-6) yaw = Math.atan2(-_fb.x, -_fb.z); }
+    f.up.lerp(UP, kRate(dt, 12)).normalize();
+    buildBodyFromUp(yaw);
+    f.rates.set(0, 0, 0); rigPitch = 0;
   }
 
-  function finish(dt, thrustAccel, power) {
-    const P = PHYS, T = FLIGHT;
+  function finish(dt, thrustAccel) {
+    const P = PHYS;
     f.speed = f.vel.length();
     _vrel.subVectors(f.vel, _wind);
     f.airspeed = _vrel.length();
     if (f.grounded) { f.gLoad += (1 - f.gLoad) * kRate(dt, 14); f.accel.set(0, 0, 0); }
     f.thrust = clamp01(thrustAccel / (P.thrustToWeight * P.gravity));
-    f.throttle = clamp01(f.throttle + (f.thrust - f.throttle) * kRate(dt, T.throttleResponse));
+    f.throttle = clamp01(f.throttle + (f.thrust - f.throttle) * kRate(dt, FLIGHT.throttleResponse));
     f.aglHint = f.pos.y - floorAt(f.pos.x, f.pos.z);
+    f.tilt = Math.acos(clamp(f.up.y, -1, 1));
     updateView(dt);
   }
 
   /** View quaternion and the yaw / pitch / roll / forward fields. */
   function updateView(dt) {
     const T = FLIGHT;
-    if (f.mode === 'acro') {
-      _q2.setFromAxisAngle(AX_X, ACRO.camTiltDeg * DEG);
+    if (f.mode === 'acro' || f.rigid) {
+      const tilt = f.camTiltDeg ?? ACRO.camTiltDeg;
+      _q2.setFromAxisAngle(AX_X, tilt * DEG);
       f.quat.copy(f.bodyQuat).multiply(_q2);
       _euler.setFromQuaternion(f.quat, 'YXZ');
       const prevYaw = f.yaw;
@@ -554,23 +677,24 @@ export function createFlight({ heightAt } = {}) {
       if (dt > 0) { let dy = f.yaw - prevYaw; if (dy > Math.PI) dy -= TAU; else if (dy < -Math.PI) dy += TAU; f.yawRate += (dy / dt - f.yawRate) * kRate(dt, 20); }
       return;
     }
-    // angle: view = the aimed nose, rolled with a share of the frame's real bank and dipped with its tilt
+    // angle: the aimed nose, rolled with a share of the frame's real bank, dipping while the frame
+    // tilts into an acceleration and rearing up while it brakes, settling back as the speed stabilises
     const cy = Math.cos(f.yaw), sy = Math.sin(f.yaw);
-    const ur = f.up.x * cy - f.up.z * sy;                 // up toward the right
-    const uf = -f.up.x * sy - f.up.z * cy;                // up toward the nose (= nose down tilt)
+    const ur = f.up.x * cy - f.up.z * sy;                 // up toward the right of the nose
+    const uf = -f.up.x * sy - f.up.z * cy;                // up toward the nose (= nose-down tilt)
     // bank is felt about the flight path when moving (a carving turn), about the nose when hovering
     const hs = Math.hypot(f.vel.x, f.vel.z), w = smoothstep(4, 12, hs);
-    let urv = ur;
-    if (w > 0) urv = (f.up.x * -f.vel.z + f.up.z * f.vel.x) / hs;   // up toward the right of the path
+    const urv = w > 0 ? (f.up.x * -f.vel.z + f.up.z * f.vel.x) / hs : ur;
     const bank = Math.atan2(lerp(ur, urv, w), Math.max(1e-3, f.up.y));  // + = banked right
-    const tilt = Math.atan2(uf, Math.max(1e-3, f.up.y));  // + = nose down
+    const tilt = Math.atan2(uf, Math.max(1e-3, f.up.y));                // + = nose down
     const maxBank = T.maxBankDeg * DEG, maxLean = T.maxLeanDeg * DEG;
     const rollT = maxBank > 0 ? maxBank * Math.tanh((-bank * T.viewRollGain) / maxBank) : 0;
-    const leanT = clamp(-tilt * T.viewPitchGain, -maxLean, maxLean);
     if (dt > 0) {
+      tiltSlow += (tilt - tiltSlow) * kRate(dt, 1 / Math.max(0.05, T.leanSettle));
+      const leanT = clamp(-(tilt - tiltSlow) * T.viewPitchGain, -maxLean, maxLean);
       f.roll += (rollT - f.roll) * kRate(dt, T.bankResponse);
       f.lean += (leanT - f.lean) * kRate(dt, T.leanResponse);
-    } else { f.roll = rollT; f.lean = leanT; }
+    } else { f.roll = rollT + 0; f.lean = 0; tiltSlow = tilt; }
     _euler.set(f.pitch + f.lean, f.yaw, f.roll, 'YXZ');
     f.quat.setFromEuler(_euler);
     const cp = Math.cos(f.pitch);
