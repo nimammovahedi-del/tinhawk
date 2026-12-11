@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FPV Interceptor: fly a first-person interceptor drone in your browser</title>
+<meta name="description" content="FPV Interceptor is a free browser game: launch a first-person interceptor drone from a pad, hunt hostile drones and ram them out of the sky to defend a fictional mountain valley.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0b0a">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">FPV Interceptor</a>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="index.html" aria-current="page">Home</a></li>
+        <li><a href="how-to-play.html">How to play</a></li>
+        <li><a href="assets.html">Field guide</a></li>
+        <li><a href="development.html">Development</a></li>
+        <li><a href="roadmap.html">Roadmap</a></li>
+        <li><a class="nav-play" href="./play/">Play</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div>
+        <p class="label">Browser game &middot; first-person drone</p>
+        <h1 id="hero-title">FPV Interceptor</h1>
+        <p class="lead">Launch from a pad, hunt the drones raiding your valley and ram them out of the sky: there are no guns, only speed.</p>
+        <div class="btn-row">
+          <a class="btn btn-play" href="./play/">Play</a>
+          <a class="btn" href="how-to-play.html">How to play</a>
+        </div>
+        <p class="note">Runs in a desktop browser with WebGL. Keyboard and mouse, or a gamepad. Nothing to install.</p>
+      </div>
+
+      <!-- HERO SCREENSHOT SLOT: put a 1280x720 image at site/img/hero.jpg -->
+      <div class="osd">
+        <figure class="slot">
+          <img src="img/hero.jpg" width="1280" height="720" alt="In-flight view through the drone camera, low over the valley" data-slot="img/hero.jpg (1280 x 720)">
+        </figure>
+        <span class="osd-read tl" aria-hidden="true">LQ 99 &nbsp; 4.11V</span>
+        <span class="osd-read tr" aria-hidden="true">ANGLE</span>
+        <span class="osd-read bl" aria-hidden="true">086 KM/H &nbsp; ALT 042</span>
+        <span class="osd-read br" aria-hidden="true">&#9679; REC</span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="what-title">
+    <div class="wrap">
+      <p class="label">The job</p>
+      <h2 id="what-title">What you do</h2>
+      <ol class="steps">
+        <li>
+          <h3>Launch</h3>
+          <p>Every mission starts cold on a launch pad. Arm the motors, bring the throttle up and lift off.</p>
+        </li>
+        <li>
+          <h3>Hunt</h3>
+          <p>Find the raiders on the radar and by their running lights. Each type flies differently: scouts weave, kamikazes dive, hunters come for you.</p>
+        </li>
+        <li>
+          <h3>Ram</h3>
+          <p>Hit them fast. A ram at speed takes them down; a slow bump only hurts you. Boost or dive for the armoured ones.</p>
+        </li>
+        <li>
+          <h3>Land and recharge</h3>
+          <p>The battery runs down and the hull takes knocks. Set down gently on a friendly pad for a fresh pack and repairs, then go again.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section aria-labelledby="missions-title">
+    <div class="wrap">
+      <p class="label">Campaign</p>
+      <h2 id="missions-title">Eight missions</h2>
+      <p class="prose">Each mission is seeded, so attack directions, routes and timings change between tries, and the mission adjusts its pressure to how you are flying. Finish one to open the next; there is also an endless mode, Long Watch.</p>
+      <div class="grid">
+        <article class="card">
+          <p class="num">Mission 01</p>
+          <h3>First Light</h3>
+          <p>Pre-flight, a six-ring course through the valley, your first scouts, and a landing back on the pad.</p>
+          <p class="meta"><span class="tag warm">Dawn</span><span class="tag">3 to 5 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 02</p>
+          <h3>Crosswind</h3>
+          <p>Defend a farm and the village from raids in a gale, while the wind keeps turning.</p>
+          <p class="meta"><span class="tag warm">Windy</span><span class="tag">4 to 7 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 03</p>
+          <h3>Iron Road</h3>
+          <p>Escort a truck convoy along the valley road and over Brindle Bridge to the power station gate.</p>
+          <p class="meta"><span class="tag warm">Day</span><span class="tag">6 to 8 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 04</p>
+          <h3>Static</h3>
+          <p>Hunt down the jammers that are cutting your video link while swarms press Relay Hill.</p>
+          <p class="meta"><span class="tag warm">Rain</span><span class="tag">4 to 6 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 05</p>
+          <h3>Night Shift</h3>
+          <p>Keep the power station alive until dawn. Land to swap packs, and restart the plant after the blackout.</p>
+          <p class="meta"><span class="tag warm">Night</span><span class="tag">6 to 7 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 06</p>
+          <h3>Kestrel Gap</h3>
+          <p>Fast runners break for the gorge, the river, the hills or the lake: hear the call and cut them off.</p>
+          <p class="meta"><span class="tag warm">Dusk</span><span class="tag">4 to 6 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 07</p>
+          <h3>Storm Front</h3>
+          <p>Armoured raiders come in low over the lake in a thunderstorm. Climb, then dive on them.</p>
+          <p class="meta"><span class="tag warm">Thunderstorm</span><span class="tag">3 to 5 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 08</p>
+          <h3>Carrier Down</h3>
+          <p>The finale: a three-act fight against a shielded carrier and its escort, over all three sites.</p>
+          <p class="meta"><span class="tag warm">Storm at night</span><span class="tag">7 to 10 min</span></p>
+        </article>
+      </div>
+      <p class="after-grid"><a href="assets.html#missions">Mission details in the field guide</a></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="gallery-title">
+    <div class="wrap">
+      <p class="label">From the feed</p>
+      <h2 id="gallery-title">Gallery</h2>
+      <!-- GALLERY SLOTS: put three 1280x720 images at site/img/gallery-1.jpg, gallery-2.jpg, gallery-3.jpg -->
+      <div class="gallery">
+        <figure class="slot">
+          <img src="img/gallery-1.jpg" width="1280" height="720" alt="Gallery image 1" data-slot="img/gallery-1.jpg (1280 x 720)">
+        </figure>
+        <figure class="slot">
+          <img src="img/gallery-2.jpg" width="1280" height="720" alt="Gallery image 2" data-slot="img/gallery-2.jpg (1280 x 720)">
+        </figure>
+        <figure class="slot">
+          <img src="img/gallery-3.jpg" width="1280" height="720" alt="Gallery image 3" data-slot="img/gallery-3.jpg (1280 x 720)">
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="controls-title">
+    <div class="wrap">
+      <p class="label">Quick reference</p>
+      <h2 id="controls-title">Controls</h2>
+      <p class="prose">Default angle mode: the drone holds its height and levels itself, and the mouse points where you want to go. Keys can be rebound in the game's Controls page; acro (rate) mode is one key away.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="controls-cap">
+        <table class="stack">
+          <caption id="controls-cap">Angle mode</caption>
+          <thead>
+            <tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Arm</th><td data-h="Keys"><kbd>E</kbd> or <kbd>Space</kbd></td><td data-h="Gamepad">A</td></tr>
+            <tr><th scope="row">Lift off / climb</th><td data-h="Keys">hold <kbd>Space</kbd></td><td data-h="Gamepad">hold A</td></tr>
+            <tr><th scope="row">Forward / brake</th><td data-h="Keys"><kbd>W</kbd> / <kbd>S</kbd></td><td data-h="Gamepad">RT / LT, left stick</td></tr>
+            <tr><th scope="row">Steer</th><td data-h="Keys">mouse</td><td data-h="Gamepad">right stick</td></tr>
+            <tr><th scope="row">Strafe</th><td data-h="Keys"><kbd>A</kbd> / <kbd>D</kbd></td><td data-h="Gamepad">left stick</td></tr>
+            <tr><th scope="row">Boost</th><td data-h="Keys"><kbd>Shift</kbd></td><td data-h="Gamepad">X or RB</td></tr>
+            <tr><th scope="row">Descend / land</th><td data-h="Keys"><kbd>C</kbd> or <kbd>Q</kbd></td><td data-h="Gamepad">B or LB</td></tr>
+            <tr><th scope="row">Angle / acro mode</th><td data-h="Keys"><kbd>M</kbd></td><td data-h="Gamepad">L3</td></tr>
+            <tr><th scope="row">Pause</th><td data-h="Keys"><kbd>Esc</kbd> or <kbd>P</kbd></td><td data-h="Gamepad">Start</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><a href="how-to-play.html#controls">All controls, acro mode and rebinding</a></p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>
+      <p class="brand">FPV Interceptor</p>
+      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
+      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+    </div>
+    <nav aria-label="Footer">
+      <ul>
+        <li><a href="./play/">Play</a></li>
+        <li><a href="how-to-play.html">How to play</a></li>
+        <li><a href="assets.html">Field guide</a></li>
+        <li><a href="development.html">Development</a></li>
+        <li><a href="roadmap.html">Roadmap</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

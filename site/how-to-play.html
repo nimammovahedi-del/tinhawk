@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to play FPV Interceptor: arming, ramming, battery, medals</title>
+<meta name="description" content="How to fly FPV Interceptor: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0b0a">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">FPV Interceptor</a>
+    <nav class="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="index.html">Home</a></li>
+        <li><a href="how-to-play.html" aria-current="page">How to play</a></li>
+        <li><a href="assets.html">Field guide</a></li>
+        <li><a href="development.html">Development</a></li>
+        <li><a href="roadmap.html">Roadmap</a></li>
+        <li><a class="nav-play" href="./play/">Play</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <div class="page-head">
+    <div class="wrap">
+      <p class="label">Pilot's notes</p>
+      <h1>How to play</h1>
+      <p class="lead">You fly an interceptor drone through its own camera. There are no guns: you bring raiders down by flying into them fast. Everything below is what the game teaches in its first missions, in one place.</p>
+      <nav class="toc" aria-labelledby="toc-title">
+        <h2 id="toc-title">On this page</h2>
+        <ol>
+          <li><a href="#arming">Arming and lift-off</a></li>
+          <li><a href="#ram">The ram rule</a></li>
+          <li><a href="#battery">Battery, airframes and pit stops</a></li>
+          <li><a href="#boost">Boost and piloting bonuses</a></li>
+          <li><a href="#signal">Signal and weather</a></li>
+          <li><a href="#threats">Threats and their running lights</a></li>
+          <li><a href="#medals">Ratings and medals</a></li>
+          <li><a href="#reduced">The Reduced threat option</a></li>
+          <li><a href="#controls">Controls and key rebinding</a></li>
+        </ol>
+      </nav>
+    </div>
+  </div>
+
+  <section id="arming" aria-labelledby="arming-title">
+    <div class="wrap prose">
+      <h2 id="arming-title">Arming and lift-off</h2>
+      <p>Pick a mission, read the briefing and press Launch. Click the game window to capture the mouse. Your drone sits cold on a launch pad, motors off.</p>
+      <ol>
+        <li><strong>Arm.</strong> Press <kbd>E</kbd> (or <kbd>Space</kbd> or <kbd>Enter</kbd>; A on a gamepad). The motors need low throttle and a level drone to arm, then spin up for a moment.</li>
+        <li><strong>Lift off.</strong> Hold <kbd>Space</kbd> to climb away from the pad. In angle mode the drone climbs out to a safe height and then holds it when you let go.</li>
+        <li><strong>Choose a pad.</strong> When a mission gives you more than one launch site, <kbd>1</kbd>, <kbd>2</kbd> and <kbd>3</kbd> pick one before you launch and after you lose an airframe.</li>
+      </ol>
+      <p>Some missions start with raiders already on their way. Getting airborne quickly on those pays a scramble bonus.</p>
+      <div class="callout">
+        <p><strong>Angle or acro.</strong> Angle mode (the default) holds height, levels itself and lets the mouse point where you want to go. Acro mode (<kbd>M</kbd>) is rate control like a real FPV quad: <kbd>W</kbd> / <kbd>S</kbd> is throttle, <kbd>A</kbd> / <kbd>D</kbd> roll, the mouse pitches and yaws, nothing levels itself, and arming is its own press (<kbd>E</kbd> or <kbd>Enter</kbd>).</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ram" aria-labelledby="ram-title">
+    <div class="wrap prose">
+      <h2 id="ram-title">The ram rule: speed matters</h2>
+      <p>Every contact with an enemy is one of three things, and your speed decides which.</p>
+      <dl>
+        <dt><strong>Clean ram</strong></dt>
+        <dd>Hit it fast and it is a ram: one point of damage, two if you are boosting. Most light drones fall to one ram; bombers, splitters, jammers and engine pods take two, or one boosted. A clean ram still costs a little hull, more on heavier targets, and you keep most of your speed through a kill.</dd>
+        <dt><strong>Bump</strong></dt>
+        <dd>Touch an enemy slowly and it is a bump: it hurts you, not it, and knocks you apart. If you see your drone bounce off, you were too slow.</dd>
+        <dt><strong>Armour</strong></dt>
+        <dd>Armoured raiders shrug off ordinary rams. Against one, your own speed must be about 42 m/s (around 151 km/h) head-on, or about 28 m/s from behind or above. Below that you deflect and lose hull, and the display tells you so. Climb above it and dive, or boost.</dd>
+      </dl>
+      <p>Angles matter too. Scouts and couriers can be caught from behind with only a small overtake, while fast head-on passes against agile types often make them break away. Diving rams, head-on rams, boosted rams and high-g turns into a ram all earn piloting bonuses.</p>
+    </div>
+  </section>
+
+  <section id="battery" aria-labelledby="battery-title">
+    <div class="wrap prose">
+      <h2 id="battery-title">Battery, airframes and pit stops</h2>
+      <p>The display shows link quality, cell voltage, used capacity, a flight timer, speed, altitude, a horizon, your heading and an arrow home.</p>
+      <ul>
+        <li><strong>The pack drains</strong> with the power you use: hard climbs and boosting drain it fastest, and the voltage sags under load, so a punch on a tired pack gives less thrust.</li>
+        <li><strong>Pit stops.</strong> Land on any friendly pad and the drone takes a fresh pack and repairs its hull: about seven seconds, quicker after a soft landing. It costs time, but saves an airframe.</li>
+        <li><strong>Landing.</strong> Come down slowly and level (<kbd>C</kbd> or <kbd>Q</kbd> descends). A hard landing damages the drone or tips it over; hold <kbd>E</kbd> to flip it back.</li>
+        <li><strong>Airframes.</strong> A crash, an empty pack, water or a lost link costs an airframe, and most missions give you five or six. Hold <kbd>R</kbd> to self-destruct and take a spare from a pad.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="boost" aria-labelledby="boost-title">
+    <div class="wrap prose">
+      <h2 id="boost-title">Boost and piloting bonuses</h2>
+      <p>Hold <kbd>Shift</kbd> (X or RB on a gamepad) to boost. The boost meter empties in a few seconds of use and refills on its own after a short pause. Boosting also drains the battery faster.</p>
+      <p>Flying well refills it. Piloting bonuses pay for passes under Brindle Bridge, low runs along the river trench, the full gorge run, threading tight gaps, high-g turns, clean landings and fast scrambles. Repeating the same trick pays less each time, so variety beats farming one spot.</p>
+    </div>
+  </section>
+
+  <section id="signal" aria-labelledby="signal-title">
+    <div class="wrap prose">
+      <h2 id="signal-title">Signal and weather</h2>
+      <p>Your video and control link comes from the relay mast on Relay Hill and from repeaters at the forward pads. Fly far away, or low behind a hill, and the feed fills with static; lose it completely and you lose the airframe. Jammers shrink the link while they are on station. Flying low in the river trench or the gorge also hides you from hunters' radar.</p>
+      <p>Wind pushes the drone and changes direction, rain and mist cut how far you can see, and in a thunderstorm lightning can strike a drone flying high in the open: the radio calls each bolt two seconds ahead, so get low. Night missions are flown by lamp light and running lights.</p>
+    </div>
+  </section>
+
+  <section id="threats" aria-labelledby="threats-title">
+    <div class="wrap">
+      <h2 id="threats-title">Threats and their running lights</h2>
+      <p class="prose">Every enemy type carries its own coloured running light with a dark ring and its own blink pattern, so you can tell them apart at range and at night. The <a href="assets.html#enemies">field guide</a> has each type in detail.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="threats-cap">
+        <table class="stack">
+          <caption id="threats-cap">Enemy types</caption>
+          <thead>
+            <tr><th scope="col">Type</th><th scope="col">Light</th><th scope="col">What it does</th><th scope="col">How to beat it</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Scout</th><td data-h="Light"><span class="beacon" style="--c:#ffe000"></span>yellow, steady</td><td data-h="Does">Light and quick; weaves, and breaks away when you close fast.</td><td data-h="Beat it">Come in from behind.</td></tr>
+            <tr><th scope="row">Kamikaze</th><td data-h="Light"><span class="beacon" style="--c:#ff0000"></span>red, fast strobe</td><td data-h="Does">Cruises high, winds up with a strobe, then dives on a site.</td><td data-h="Beat it">Catch it before it commits to the dive.</td></tr>
+            <tr><th scope="row">Bomber</th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, slow blink</td><td data-h="Does">Slow bombing runs over a site, then it leaves.</td><td data-h="Beat it">Two rams or one boosted; watch its escorts.</td></tr>
+            <tr><th scope="row">Splitter</th><td data-h="Light"><span class="beacon" style="--c:#20ff40"></span>green, double blink</td><td data-h="Does">Bursts into four swarmlets near its target.</td><td data-h="Beat it">Kill it early: two rams or one boosted.</td></tr>
+            <tr><th scope="row">Swarmlet</th><td data-h="Light"><span class="beacon" style="--c:#60ff90"></span>mint, steady, small</td><td data-h="Does">Flocks; scatters when you charge, then regroups.</td><td data-h="Beat it">Wait for them to bunch up.</td></tr>
+            <tr><th scope="row">Jammer</th><td data-h="Light"><span class="beacon" style="--c:#a020ff"></span>violet, pulsing</td><td data-h="Does">Loiters far out and jams your link; runs when you come.</td><td data-h="Beat it">Chase it: it jams less while moving.</td></tr>
+            <tr><th scope="row">Hunter</th><td data-h="Light"><span class="beacon" style="--c:#ff10d0"></span>magenta, fast double</td><td data-h="Does">Hunts you, not the sites; locks on and makes ram runs.</td><td data-h="Beat it">Break hard when its tone goes solid, then ram it from behind.</td></tr>
+            <tr><th scope="row">Courier</th><td data-h="Light"><span class="beacon" style="--c:#1a6bff"></span>blue, steady</td><td data-h="Does">Runs a route low and fast and tries to get away.</td><td data-h="Beat it">Boost to catch it, or cut the corner and wait.</td></tr>
+            <tr><th scope="row">Armoured raider</th><td data-h="Light"><span class="beacon" style="--c:#ff4000"></span>red-orange, slow pulse</td><td data-h="Does">Slow, steady, hits sites hard; turns its armoured nose to you.</td><td data-h="Beat it">Dive or boost above armour speed; swing round it.</td></tr>
+            <tr><th scope="row">Carrier</th><td data-h="Light"><span class="beacon" style="--c:#ffffff"></span>white, slow blink</td><td data-h="Does">Large and shielded; launches drones and escorts.</td><td data-h="Beat it">Ram the four engine pods, then the core.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose">Hunters also announce themselves by sound: a lock tone that speeds up as a run comes in.</p>
+    </div>
+  </section>
+
+  <section id="medals" aria-labelledby="medals-title">
+    <div class="wrap prose">
+      <h2 id="medals-title">Ratings and medals</h2>
+      <p>Every mission ends in a debrief. Medals come from a rating, not from the kill count. The rating adds up:</p>
+      <ul>
+        <li>the main objectives, and the optional bonus objectives;</li>
+        <li>how much of each defended site is still standing;</li>
+        <li>time, or a mission's own measure in its place (in the first mission, how fast you fly the ring course);</li>
+        <li>airframes you still have;</li>
+        <li>piloting bonuses.</li>
+      </ul>
+      <p>Any win earns at least <strong>bronze</strong>. <strong>Silver</strong> and <strong>gold</strong> need a fixed rating that is set for each mission. The debrief shows what was missing for the next medal and a tip on how to get it.</p>
+    </div>
+  </section>
+
+  <section id="reduced" aria-labelledby="reduced-title">
+    <div class="wrap prose">
+      <h2 id="reduced-title">The Reduced threat option</h2>
+      <p>After three failed tries at a mission, the next one unlocks anyway, and a Reduced threat option appears for the next attempt. It sends three quarters of the usual enemies and cuts the damage to sites by the same share. On the later missions it also eases the losing rule: slower runners in Kestrel Gap, more leaks allowed and slower armour in Storm Front, longer gaps between bombardments in Carrier Down. A Reduced threat win can earn up to silver.</p>
+    </div>
+  </section>
+
+  <section id="controls" aria-labelledby="controls-title">
+    <div class="wrap">
+      <h2 id="controls-title">Controls and key rebinding</h2>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ctl-cap">
+        <table class="stack">
+          <caption id="ctl-cap">Default controls, angle mode</caption>
+          <thead>
+            <tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Arm / disarm</th><td data-h="Keys"><kbd>E</kbd> or <kbd>Space</kbd> (<kbd>Enter</kbd> also arms)</td><td data-h="Gamepad">A (or Back / R3)</td></tr>
+            <tr><th scope="row">Lift off / climb</th><td data-h="Keys">hold <kbd>Space</kbd></td><td data-h="Gamepad">hold A</td></tr>
+            <tr><th scope="row">Forward / brake</th><td data-h="Keys"><kbd>W</kbd> / <kbd>S</kbd></td><td data-h="Gamepad">RT / LT, left stick</td></tr>
+            <tr><th scope="row">Steer</th><td data-h="Keys">mouse</td><td data-h="Gamepad">right stick</td></tr>
+            <tr><th scope="row">Strafe</th><td data-h="Keys"><kbd>A</kbd> / <kbd>D</kbd></td><td data-h="Gamepad">left stick X</td></tr>
+            <tr><th scope="row">Boost</th><td data-h="Keys"><kbd>Shift</kbd></td><td data-h="Gamepad">X or RB</td></tr>
+            <tr><th scope="row">Descend / land</th><td data-h="Keys"><kbd>C</kbd> or <kbd>Q</kbd></td><td data-h="Gamepad">B or LB</td></tr>
+            <tr><th scope="row">Angle / acro mode</th><td data-h="Keys"><kbd>M</kbd></td><td data-h="Gamepad">L3</td></tr>
+            <tr><th scope="row">Pick a launch pad</th><td data-h="Keys"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td data-h="Gamepad">d-pad</td></tr>
+            <tr><th scope="row">Flip back over</th><td data-h="Keys">hold <kbd>E</kbd></td><td data-h="Gamepad">hold Back</td></tr>
+            <tr><th scope="row">Self-destruct, take a spare</th><td data-h="Keys">hold <kbd>R</kbd></td><td data-h="Gamepad">hold Y</td></tr>
+            <tr><th scope="row">Mute sound</th><td data-h="Keys"><kbd>N</kbd></td><td data-h="Gamepad">pause menu</td></tr>
+            <tr><th scope="row">Pause</th><td data-h="Keys"><kbd>Esc</kbd> or <kbd>P</kbd></td><td data-h="Gamepad">Start</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="prose">
+        <h3>Rebinding keys</h3>
+        <p>Open <strong>Controls</strong> from the title or pause menu. The page lists the controls for the mode you fly, and every flight key can be rebound there: movement, climb and descend, yaw and pitch keys, boost, arm, self-destruct, the mode toggle and the three pad keys. A few keys stay fixed so the menus always work (<kbd>Esc</kbd>, <kbd>P</kbd>, <kbd>Tab</kbd>, <kbd>N</kbd>, <kbd>Enter</kbd> and the browser's own shortcuts). Gamepad buttons cannot be rebound yet.</p>
+        <h3>Settings worth a look</h3>
+        <p>Mouse sensitivity and invert Y, camera uptilt, acro rates and expo, a rigid camera, mouse roll for acro, and a setup page that maps the sticks of a gamepad or a radio controller plugged in over USB. Comfort options turn down camera shake, feed effects and flashes and change the display size; a Low quality level turns shadows off for slower machines.</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div>
+      <p class="brand">FPV Interceptor</p>
+      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
+      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+    </div>
+    <nav aria-label="Footer">
+      <ul>
+        <li><a href="./play/">Play</a></li>
+        <li><a href="how-to-play.html">How to play</a></li>
+        <li><a href="assets.html">Field guide</a></li>
+        <li><a href="development.html">Development</a></li>
+        <li><a href="roadmap.html">Roadmap</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

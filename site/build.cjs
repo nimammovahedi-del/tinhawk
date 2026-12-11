@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+// Assembles the deploy folder for a static host (Cloudflare Pages): no dependencies, no build step.
+//
+//   node site/build.cjs [outDir]        (default: dist/ in the project root)
+//
+//   dist/                 the site pages: index.html, how-to-play.html, ... , style.css, img/
+//   dist/play/            the game: index.html, src/, vendor/  (exactly what the game loads at runtime)
+//
+// The site folder is copied whole except build.cjs and README.md. The game list below is everything the
+// game's index.html pulls in: ./src/main.js and its static and dynamic imports (all under src/, including
+// src/ui/ui.css which menus.js loads by URL) and the import map targets under vendor/three/ (build/ and
+// addons/; LICENSE goes along with it). Nothing else at the project root is needed to play.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..');
+const SITE = __dirname;
+const OUT = path.resolve(ROOT, process.argv[2] || 'dist');
+
+const GAME = ['index.html', 'src', 'vendor'];          // relative to the project root -> dist/play/
+const SITE_SKIP = new Set(['build.cjs', 'README.md']);  // tooling and notes, not served
+
+// Refuse to wipe anything that is not a dedicated output folder inside the project.
+if (OUT === ROOT || !OUT.startsWith(ROOT + path.sep) || [SITE, ...GAME.map(g => path.join(ROOT, g))].includes(OUT)) {
+  console.error(`build: refusing to use ${OUT} as the output folder`);
+  process.exit(1);
+}
+
+let files = 0, bytes = 0;
+function copy(src, dst) {
+  const st = fs.statSync(src);
+  if (st.isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    for (const name of fs.readdirSync(src)) copy(path.join(src, name), path.join(dst, name));
+  } else {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    files++; bytes += st.size;
+  }
+}
+
+fs.rmSync(OUT, { recursive: true, force: true });
+fs.mkdirSync(OUT, { recursive: true });
+
+for (const name of fs.readdirSync(SITE)) {
+  if (SITE_SKIP.has(name)) continue;
+  copy(path.join(SITE, name), path.join(OUT, name));
+}
+for (const g of GAME) {
+  const src = path.join(ROOT, g);
+  if (!fs.existsSync(src)) { console.error(`build: missing game file ${g}`); process.exit(1); }
+  copy(src, path.join(OUT, 'play', g));
+}
+
+console.log(`build: ${files} files, ${(bytes / 1048576).toFixed(1)} MB -> ${path.relative(ROOT, OUT) || '.'}`);
