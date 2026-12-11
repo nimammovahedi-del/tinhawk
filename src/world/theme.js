@@ -28,7 +28,31 @@ const MOODS_GRITTY = [
     fog: ['#7c7f7c', 60, 800], hemi: ['#a8aeb4', '#58564e', 1.2], dir: ['#bcc0c4', 0.7], exposure: 1.4, night: 0.4, stars: 0, cloud: null, bloom: 0, wind: 12 },
   { id: 'dusk', name: 'Grey dusk', sky: ['#22262c', '#3c4046', '#7a6a5a', '#3a3632'], sun: '#ffc890', sunDir: [-0.66, 0.03, 0.75], sunDisc: 0.7,
     fog: ['#4c4844', 100, 1100], hemi: ['#787c84', '#34322e', 1.15], dir: ['#cc9e72', 1.1], exposure: 1.4, night: 1, stars: 0.2, cloud: null, bloom: 0.2, wind: 5 },
+  { id: 'dawn', name: 'Misty dawn', sky: ['#7f8894', '#a9a8a4', '#d9c3a2', '#a89c8a'], sun: '#ffe2b0', sunDir: [0.62, 0.12, -0.77], sunDisc: 0.8,
+    fog: ['#c3b8a4', 40, 900], hemi: ['#cfd0d0', '#7a7466', 1.2], dir: ['#f2d6a6', 1.5], exposure: 1.4, night: 0.25, stars: 0, cloud: null, bloom: 0.15, wind: 2 },
+  { id: 'rain', name: 'Steady rain', sky: ['#5d646b', '#777d82', '#92958f', '#74766f'], sun: '#ffffff', sunDir: [0.3, 0.7, -0.4], sunDisc: 0,
+    fog: ['#868a86', 50, 760], hemi: ['#aab0b6', '#55534c', 1.2], dir: ['#bcc0c2', 0.6], exposure: 1.4, night: 0.3, stars: 0, cloud: null, bloom: 0, wind: 8 },
+  { id: 'night', name: 'Overcast night', sky: ['#07090d', '#10141a', '#232830', '#12151a'], sun: '#b8c8e0', sunDir: [0.3, 0.6, 0.55], sunDisc: 0.25,
+    fog: ['#171b22', 70, 900], hemi: ['#56607a', '#1a1c22', 1.1], dir: ['#8ea2c8', 0.7], exposure: 1.5, night: 1, stars: 0.1, cloud: null, bloom: 0.35, wind: 4 },
+  { id: 'clear', name: 'Cold clear day', sky: ['#6f8296', '#a3b0b8', '#cdd0c8', '#a8aaa2'], sun: '#fff6e0', sunDir: [-0.45, 0.6, 0.3], sunDisc: 1,
+    fog: ['#bfc4c0', 200, 1900], hemi: ['#d6dadc', '#7c7a6c', 1.2], dir: ['#fff0d2', 2.0], exposure: 1.3, night: 0, stars: 0, cloud: null, bloom: 0.05, wind: 3 },
 ];
+
+// Mission conditions: theme-independent weather. world.setConditions(id) picks the closest mood of
+// the active theme (first id in `moods` that the theme has) and drives world.weather towards these numbers.
+// rain / lightning / gust are 0..1, wind is the base wind speed in m/s, vis scales the mood's fog distance.
+export const CONDITIONS = {
+  dawn:     { moods: ['dawn', 'gold', 'ember', 'haze', 'dusk'], rain: 0, lightning: 0, gust: 0.1, wind: 2, vis: 1 },
+  day:      { moods: ['overcast', 'day'], rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
+  clear:    { moods: ['clear', 'day'], rain: 0, lightning: 0, gust: 0.15, wind: 3, vis: 1 },
+  haze:     { moods: ['haze', 'gold', 'day', 'dusk'], rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
+  windy:    { moods: ['overcast', 'day'], rain: 0, lightning: 0, gust: 0.85, wind: 11, vis: 1 },
+  rain:     { moods: ['rain', 'overcast', 'afterglow', 'dusk'], rain: 0.7, lightning: 0, gust: 0.45, wind: 8, vis: 0.9 },
+  storm:    { moods: ['storm', 'overcast', 'afterglow', 'dusk'], rain: 1, lightning: 1, gust: 1, wind: 13, vis: 0.8 },
+  dusk:     { moods: ['dusk', 'afterglow'], rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
+  night:    { moods: ['night'], rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
+  stormnight: { moods: ['night'], rain: 0.9, lightning: 1, gust: 0.9, wind: 12, vis: 0.8 },
+};
 const MOODS_TOON = [
   { id: 'day', name: 'Sunny', sky: ['#2386e8', '#62b6f6', '#c4ecff', '#a4dcff'], sun: '#ffffff', sunDir: [-0.45, 0.75, 0.2], sunDisc: 0,
     fog: ['#c9ecff', 500, 3200], hemi: ['#ffffff', '#9ad0a0', 1.25], dir: ['#ffffff', 2.1], exposure: 1, night: 0, stars: 0, cloud: '#ffffff', bloom: 0, wind: 2 },

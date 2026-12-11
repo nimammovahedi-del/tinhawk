@@ -16,6 +16,9 @@ import { createWaves } from './systems/waves.js';
 import { createBattery } from './systems/battery.js';
 import { createSignal } from './systems/signal.js';
 import { createScore } from './systems/score.js';
+import { createSkill } from './systems/skill.js';
+import { createMissionDirector } from './missions/director.js';
+import { createCampaign } from './missions/campaign.js';
 import { createFx } from './fx/effects.js';
 import { createPost } from './fx/post.js';
 import { createAudio } from './audio/audio.js';
@@ -48,14 +51,19 @@ const game = {
   tuning: TUNING,
   perf: { fps: 0, ms: 0, worst: 0, frames: 0, log: [] },
   bot: Q.get('bot') === '1',
+  mode: 'endless',          // 'campaign' | 'endless'
+  // player options (persisted). Read them live: game.settings.flightMode etc.
+  settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1 },
 };
+try { Object.assign(game.settings, JSON.parse(store.get('fpv-interceptor-settings', '{}')) || {}); } catch { /* corrupt settings */ }
+for (const k of Object.keys(game.settings)) if (Q.has(k)) { const v = Q.get(k); game.settings[k] = v === 'true' ? true : v === 'false' ? false : (v !== '' && !isNaN(v) ? Number(v) : v); }
 window.__game = game;
 
 const themeId = (Q.get('theme') || store.get('fpv-interceptor-look', DEFAULT_THEME)).toUpperCase();
 const world = createWorld(game, THEMES[themeId] ? themeId : DEFAULT_THEME);
 if (Q.get('mood')) world.setMood(Q.get('mood'), 0);
 
-const flight = createFlight({ heightAt: world.heightAt });
+const flight = createFlight({ heightAt: world.surfaceAt });      // water counts as ground for the drone
 game.player = createPlayer(game, flight);
 game.enemies = createEnemyManager(game);
 game.combat = createCombat(game);
@@ -64,6 +72,9 @@ game.systems.waves = createWaves(game);
 game.systems.battery = createBattery(game);
 game.systems.signal = createSignal(game);
 game.systems.score = createScore(game);
+game.systems.skill = createSkill(game);
+game.campaign = createCampaign();
+game.mission = createMissionDirector(game);      // not in game.systems: it is started and reset explicitly below
 game.fx = createFx(game);
 game.post = createPost(game);
 const rig = createCameraRig(camera);
@@ -106,20 +117,25 @@ resize();
 
 // ------------------------------------------------------------ state machine
 const E = game.events;
-function startRun() {
+let lastMissionId = 'endless';
+/** Start a mission ('m1'..'m8') or the endless mode ('endless'). Every run starts on the ground at a launch pad. */
+function startMission(id = lastMissionId) {
+  lastMissionId = id || 'endless';
+  game.mode = lastMissionId === 'endless' ? 'endless' : 'campaign';
   world.reset();
   game.enemies.clear(); game.combat.reset?.();
   for (const s of Object.values(game.systems)) s.reset?.();
+  game.mission.reset();
   game.fx.reset();
   game.time.now = 0; game.time.scale = 1;
   game.state = 'playing';
-  world.setMood(0, 0);
   game.menus.hide();
-  E.emit('game:start', {});
-  game.player.beginRun();
-  game.systems.waves.start();
+  E.emit('game:start', { mission: lastMissionId, mode: game.mode });
+  game.mission.start(lastMissionId);                       // sets weather, active pads, extra sites, objectives
+  game.player.beginRun({ select: world.pads.length > 1 && game.mode === 'endless' });
   if (!game.bot) game.input.requestPointerLock();
 }
+const startRun = () => startMission('endless');
 function pause() {
   if (game.state !== 'playing') return;
   game.state = 'paused'; game.input.exitPointerLock?.(); game.menus.show('pause'); E.emit('game:pause', {});
@@ -129,13 +145,18 @@ function resume() {
   game.state = 'playing'; game.menus.hide(); E.emit('game:resume', {});
   if (!game.bot) game.input.requestPointerLock();
 }
-function toMenu() { game.state = 'menu'; game.player.idle(); game.menus.show('title'); }
+function toMenu(which = 'title') { game.state = 'menu'; game.player.idle(); game.menus.show(which); }
 
-E.on('ui:start', () => { game.audio.unlock(); startRun(); });
-E.on('ui:restart', () => { game.audio.unlock(); startRun(); });
+E.on('ui:start', () => { game.audio.unlock(); startMission('endless'); });
+E.on('ui:restart', () => { game.audio.unlock(); startMission(lastMissionId); });
+E.on('ui:retry', () => { game.audio.unlock(); startMission(lastMissionId); });
+E.on('ui:launch', p => { game.audio.unlock(); startMission(p?.id || 'm1'); });
+E.on('ui:next', () => { game.audio.unlock(); const n = game.campaign.next?.(lastMissionId); if (n) startMission(n); else toMenu('missions'); });
+E.on('ui:menu', p => toMenu(p?.menu || 'title'));
+E.on('ui:setting', p => { if (!p || !(p.key in game.settings)) return; game.settings[p.key] = p.value; store.set('fpv-interceptor-settings', JSON.stringify(game.settings)); E.emit('settings:changed', { key: p.key, value: p.value }); });
 E.on('ui:resume', resume);
 E.on('ui:theme', p => { if (p && THEMES[p.id]) { world.setTheme(p.id); store.set('fpv-interceptor-look', p.id); if (game.menus.current) game.menus.show(game.menus.current, lastMenuData); } });
-E.on('ui:volume', p => game.audio.setVolume?.(p?.value ?? 0.8));
+E.on('ui:volume', p => { game.settings.volume = p?.value ?? 0.8; game.audio.setVolume?.(game.settings.volume); });
 let lastMenuData;
 E.on('game:over', p => {
   if (game.state !== 'playing') return;
@@ -147,8 +168,20 @@ E.on('game:over', p => {
   game.input.exitPointerLock?.();
   setTimeout(() => { if (game.state === 'gameover') game.menus.show('gameover', lastMenuData); }, 1600);
 });
-// time of day / weather advances with the waves
-E.on('wave:countdown', p => { if (p && p.index > 1) world.setMood(p.index - 1, Math.min(10, p.seconds || 8)); });
+// mission end: the director reports the result; show the debrief after a beat
+function endMission(result) {
+  if (game.state !== 'playing') return;
+  game.state = 'debrief';
+  game.systems.score.save?.();
+  game.campaign.record?.(result);
+  lastMenuData = { result, next: result?.success ? game.campaign.next?.(lastMissionId) : null };
+  game.input.exitPointerLock?.();
+  setTimeout(() => { if (game.state === 'debrief') game.menus.show('debrief', lastMenuData); }, 2400);
+}
+E.on('mission:complete', p => endMission(p?.result));
+E.on('mission:failed', p => endMission(p?.result));
+// endless mode: time of day advances with the waves (missions set their own conditions)
+E.on('wave:countdown', p => { if (game.mode === 'endless' && p && p.index > 1) world.setMood(p.index - 1, Math.min(10, p.seconds || 8)); });
 E.on('target:destroyed', p => { if (p?.target && p.target.kind !== 'house') E.emit('ui:toast', { text: `${p.target.name} destroyed`, kind: 'bad' }); });
 
 canvas.addEventListener('click', () => { game.audio.unlock(); if (game.state === 'playing' && !game.input.hasPointerLock && !game.bot) game.input.requestPointerLock(); });
@@ -190,7 +223,8 @@ function frame(nowMs) {
       controls.lookYaw = 0; controls.lookPitch = 0; controls.padSelect = 0; controls.selfDestruct = false; controls.confirm = false;
       game.enemies.update(h);
       game.combat.update(h);
-      game.systems.waves.update(h); game.systems.defense.update(h); game.systems.battery.update(h); game.systems.signal.update(h); game.systems.score.update(h);
+      game.mission.update(h);                              // runs the mission script (and the wave director in endless mode)
+      game.systems.defense.update(h); game.systems.battery.update(h); game.systems.signal.update(h); game.systems.score.update(h); game.systems.skill.update(h);
       if (game.state !== 'playing') break;
     }
   }
@@ -228,10 +262,11 @@ function frame(nowMs) {
 }
 
 // ------------------------------------------------------------ go
-game.startRun = startRun; game.pause = pause; game.resume = resume; game.toMenu = toMenu;
+game.startRun = startRun; game.startMission = startMission; game.pause = pause; game.resume = resume; game.toMenu = toMenu;
 document.getElementById('boot')?.remove();
 toMenu();
-if (Q.get('autostart') === '1' || game.bot) startRun();
+if (Q.get('mission')) startMission(Q.get('mission'));
+else if (Q.get('autostart') === '1' || game.bot) startRun();
 if (Q.get('wave')) { const n = Number(Q.get('wave')); for (let i = 1; i < n; i++) game.systems.waves.skip?.(); }
 requestAnimationFrame(frame);
 window.__ready = true;

@@ -76,7 +76,24 @@ export function targetAimPoint(t, out = new THREE.Vector3()) {
   return out.set(t.pos.x, t.pos.y + t.height * 0.6, t.pos.z);
 }
 
-/** Launch pads with ground height filled in. */
+/**
+ * Extra defended structures that only some missions use (site ids outside village / plant / relay).
+ * They always exist visually; world.enableSite(id) adds them to world.targets for a run.
+ */
+export function createExtraTargets() {
+  const out = [], B = LAYOUT.bridge;
+  // the bridge is three spans; each is a short fat cylinder around the deck so dives and bombs register
+  for (let k = -1; k <= 1; k++) {
+    const x = B.x + B.axis[0] * k * 44, z = B.z + B.axis[1] * k * 44;
+    const t = make(`bridge-${k + 2}`, 'bridge', 'bridge', ['West span', 'Centre span', 'East span'][k + 1], x, z, 23, 7, 260, 2,
+      { rotY: B.rotY, span: k, len: 44, width: B.width, deckY: B.deckY, w: 44, h: 1.4, d: B.width });
+    t.pos.y = B.deckY - 5;                                   // cylinder runs from under the deck to just above it
+    out.push(t);
+  }
+  return out;
+}
+
+/** Launch pads with ground height filled in: the three home pads, then the forward sites. */
 export function createPads() {
-  return LAYOUT.pads.map(p => ({ ...p, pos: new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z) }));
+  return [...LAYOUT.pads, ...LAYOUT.forwardPads].map((p, i) => ({ ...p, forward: i >= LAYOUT.pads.length, pos: new THREE.Vector3(p.x, heightAt(p.x, p.z), p.z) }));
 }

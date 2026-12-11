@@ -1,0 +1,355 @@
+# Campaign update: design and contracts
+
+Read `docs/DESIGN.md` and `docs/ARCHITECTURE.md` first. This file adds the **campaign update** and wins
+where it differs. Ground rules from ARCHITECTURE.md still hold (plain ES modules, no build step, files
+with unit tests must import in Node, tuning through `registerTuning`, everything fictional and generic,
+no allocations in hot paths, do not run `git`, do not `npm install`).
+
+## What the player asked for
+
+"At least 7 different missions, each starting from being launched from the ground. Invest heavily in
+developed graphics, world building / design of the environment, controls with realistic and rewarding
+physics and piloting skill, and dynamic challenges." The look is theme **B** (gritty analog FPV feed with a
+goggle-style OSD); themes A, C, D only have to keep working.
+
+So the four pillars of this update:
+
+1. **Missions.** 8 scripted missions plus the old endless mode. Every run starts with the drone sitting on
+   the ground at a launch pad: arm, spin up, lift off.
+2. **Piloting.** A force-based quadcopter you can feel: thrust, gravity, drag, energy in dives and climbs,
+   wind and gusts, ground effect, battery sag. Skill is rewarded: low flying, threading gaps, dive rams,
+   clean landings to recharge.
+3. **World.** A valley with places worth flying through: a river trench with a bridge to fly under, a lake,
+   a gorge through a mountain massif, forward launch sites, traffic and life, solid scenery you can hit.
+4. **Dynamic challenges.** Missions react: random attack axes, events (gust fronts, jamming, power cuts,
+   reinforcements), an adaptive director, optional objectives, enemies that hunt the player.
+
+## The valley (lead, already in the code)
+
+`src/world/terrain.js` now exports designed features next to `heightAt`:
+
+- `WATER_LEVEL` (-7): the river and the lake lie in a trench below the valley floor.
+  `surfaceAt(x, z)` = ground or water surface, `waterDepth(x, z)`.
+- `RIVER`: dense centreline `[[x, z, s], ...]` north to south ("the Cut"), `riverDist(x, z, res?)`,
+  `riverHalfAt(s)`. The trench is about 130 m wide at the top with water about 60 m wide, 9 m below the fields.
+- `LAKE` (Lake Marrow, south-east), `lakeField(x, z)` (< 1 inside).
+- `GORGE`: floor centreline of **Kestrel Gap**, a winding gorge about 900 m long through a new north-east
+  massif (walls over 100 m). `gorgeDist`, `gorgeFloorAt(s)`. Mouth near (470, -400), exits the play area near (900, -990).
+- `POST`: flat hilltop (72 m) on the west shoulder of the gorge for the forward launch site.
+
+`src/world/layout.js`:
+
+- `LAYOUT.bridge = { x, z, axis, rotY, length: 132, width: 12, deckY: 2.2, clearance: 8 }`: the road bridge over
+  the trench between the village pad and the plant pad. Flying under it is a skill moment.
+- `LAYOUT.sites.bridge` (`extra: true`) and `world.extraTargets`: three bridge-span targets (`site: 'bridge'`,
+  `kind: 'bridge'`). Extra sites are only defended when a mission calls `world.enableSite('bridge')`.
+- `LAYOUT.forwardPads`: `pad-d` FARM STRIP (west fields), `pad-e` KESTREL POST (on `POST`), `pad-f` LAKESIDE.
+
+`world` (src/world/world.js) data API:
+
+```js
+world.targets        // Target[] defended in THIS run (base sites + enabled extra sites). Same array all session.
+world.baseTargets, world.extraTargets, world.allTargets
+world.pads           // Pad[] the player may deploy from right now (1..3 entries, keys 1..3). Same array all session.
+world.allPads        // all six pads
+world.setActivePads(ids | null)        // null = the three home pads
+world.enableSite(siteId, on = true)
+world.reset()        // full hp, base targets, home pads, clears actors
+world.heightAt(x, z), world.surfaceAt(x, z), world.waterDepth(x, z), world.waterLevel
+world.setConditions(id, seconds)       // mission weather, ids in theme.js CONDITIONS:
+                                       // dawn day clear haze windy rain storm dusk night stormnight
+world.weather        // { id, rain 0..1, lightning 0..1, gust 0..1, wind m/s, vis } eased every frame
+world.windAt(pos, out) -> Vector3      // air velocity at a point: steady wind + rolling gusts (deterministic)
+world.wind           // steady wind vector (legacy)
+world.sky.flash(amount)                // lightning: lights sky and ground for a moment
+world.sky.mood       // .night 0..1, .fog, ...
+world.actors         // see Actors (world agent)
+world.obstacles      // see Obstacles (world agent)
+world.routes         // named routes for missions (world agent)
+world.landmarks      // named places for missions and HUD (world agent)
+```
+
+## Game flow (lead, `src/main.js`)
+
+- `game.mode`: `'campaign' | 'endless'`. `game.state`: `'menu' | 'playing' | 'paused' | 'debrief' | 'gameover'`.
+- `game.mission`: the mission director (below). `game.campaign`: progress store. `game.systems.skill`.
+- `game.settings = { flightMode: 'angle'|'acro', sensitivity, invertY, quality: 'high'|'low', shadows, volume, assist: 0..1 }`,
+  persisted by main. Change one with `events.emit('ui:setting', { key, value })`; main emits `settings:changed { key, value }`.
+- `game.startMission(id)` with id `m1`..`m8` or `'endless'`: resets everything, `game.mission.start(id)`,
+  then `game.player.beginRun({ select })`. URL: `index.html?mission=m3` starts a mission directly
+  (`&bot=1` lets the autopilot fly it, `&theme=B`).
+- Sim step order: `player.update` → `enemies.update` → `combat.update` → `game.mission.update` (which runs
+  `systems.waves.update` itself in endless mode) → `defense` → `battery` → `signal` → `score` → `skill`.
+- End of a mission: the director emits `mission:complete` or `mission:failed` with `{ result }`. Main sets
+  state `'debrief'`, calls `campaign.record(result)` and shows `menus.show('debrief', { result, next })`.
+  Endless mode still ends with `game:over` and the `'gameover'` menu.
+- UI events main listens for: `ui:launch { id }`, `ui:retry`, `ui:next`, `ui:menu { menu? }` (back to a menu,
+  default `'title'`), `ui:start` (endless), `ui:resume`, `ui:theme`, `ui:volume`, `ui:setting`.
+
+## Piloting (piloting agent)
+
+Owns `src/player/*` (flight, camera, player, autopilot), `src/core/input.js`, `src/systems/battery.js`,
+`src/systems/skill.js`, `src/ui/debugPanel.js`, `dev/flight.html`, their unit tests.
+
+**Flight model.** Replace the commanded-velocity model with forces: thrust along the airframe's up axis,
+gravity, quadratic drag (body more draggy flat-on than edge-on), a thrust-to-weight limit, angular rate
+limits, ground effect near the surface, air mass velocity from `env.wind`, thrust scaled by `env.power`
+(battery sag). Dives must gain real speed, climbs must cost it, a hard pull must load up g and bleed
+speed. Two control modes over the same physics:
+
+- `angle` (default, mouse and keyboard friendly): the pilot points the camera, a flight controller tilts
+  the airframe and sets thrust to follow, with altitude hold when hands are off. It must stay as easy to
+  pick up as today, but the momentum, the bank and the limits are real.
+- `acro` (rate mode, for sticks): sticks command rotation rates, throttle is direct collective, no
+  self-levelling. Mouse may steer rates too.
+
+Keep the existing `flight` fields and add:
+
+```js
+flight.mode              // 'angle' | 'acro' (follows game.settings.flightMode; flight.setMode(m))
+flight.armed             // motors running
+flight.grounded          // resting on the ground / a pad
+flight.thrust            // 0..1 collective actually applied (audio pitch, rotor blur)
+flight.gLoad             // load factor in g (1 in level flight)
+flight.airspeed          // speed relative to the air mass
+flight.aglHint           // height above surfaceAt
+flight.reset({ pos, yaw, pitch?, vel?, grounded? })   // grounded: true = sitting on the ground, disarmed
+flight.arm(), flight.disarm()
+flight.step(dt, controls, env)   // env: { assist?, authority?, wind?: Vector3 air velocity, power?: 0..1 }
+flight.groundHit         // unchanged: { speed, normal } when the surface was touched this step
+```
+
+**Ground start and landing** (`player.js`). New states: `'ready'` (on the pad, on the ground; press
+confirm / throttle up to arm, a short spin-up, then the pilot lifts off) and `'landed'` (touched down
+gently, motors idle). `player.alive` is true in ready, launching, flying, landed. `'launching'` is the first
+second after liftoff (invulnerable, as today).
+
+```js
+player.beginRun({ select })   // select true: pad menu first. Otherwise deploy on world.pads[0] straight away.
+player.deploy(i)              // put the drone on the ground at world.pads[i], state 'ready'
+player.airframes              // drones left, Infinity by default; the director sets it. At 0 a loss emits 'player:out'.
+player.onPad                  // Pad | null while grounded on a pad
+```
+
+A redeploy after a loss also starts on the ground (keep it quick: about 2 s from deploy to airborne for a
+pilot who throttles up at once). Landing on any active pad recharges the battery and repairs the hull over
+a few seconds (a pit stop that costs time but saves an airframe). Hard landings damage or destroy.
+Water (`world.surfaceAt`) is fatal like the ground. Check `world.obstacles.hit(prevPos, pos, radius)` each
+step: `soft` obstacles (tree canopies) cost hull and speed, hard ones follow the crash speed rules.
+
+Events: `player:ready { pad, index }`, `player:armed {}`, `player:takeoff { pad }` (also emit the legacy
+`player:launch { pad, index }` at liftoff), `player:landed { pad, speed, quality }` (quality 0..1),
+`player:recharge { battery, hull }` while pitting, `player:out {}`, `player:mode { mode }`.
+`player:destroyed` causes add `'water'`, `'obstacle'`, `'hunter'`.
+
+**Battery** (`battery.js`): drain follows real power use (thrust, boost), exposes `battery.sag` 0..1 for
+`env.power`, recharges while landed on a pad. Missions may set `battery.capacityScale`.
+
+**Skill bonuses** (`skill.js`): watch the flight and emit `skill:bonus { kind, points, label, pos }`.
+Ideas: `lowpass` (sustained fast flight a few metres up), `threadgap` (through an `obstacles` gap, between
+the cooling towers, under power lines), `underbridge`, `gorgerun` (full gorge without throttling back),
+`diveram` / `headon` / `boostram` / `highg` on a ram, `butter` (soft pad landing), `chain`. `skill.stats`
+counts them per run. The missions agent's score module adds the points; do not add score here.
+
+**Autopilot** (`autopilot.js`): the bot must arm, take off, fly the new physics, avoid terrain, water and
+`world.obstacles`, ram, and keep working in every mission (follow `game.mission.markers` when there is
+nothing to ram, land to recharge when low). The headless bot test depends on it.
+
+**Input**: keep `controls`, add `controls.arm` (edge), `controls.modeToggle` (edge), `controls.throttle`
+(0..1 absolute, from a gamepad trigger or stick in acro), honour `game.settings.sensitivity / invertY`.
+
+**Camera**: real FPV camera feel (camera uptilt, the horizon rolls when you bank, prop-wash shake, ground
+rush), without making mouse aiming seasick. On the ground the view sits on the pad looking down the rail.
+
+## Missions and systems (missions agent)
+
+Owns `src/missions/*`, `src/systems/defense.js`, `waves.js`, `signal.js`, `score.js`, their unit tests,
+`tests/unit/missions.test.js`.
+
+`src/missions/missions.js`: `MISSIONS` (8), `ENDLESS`, `missionById(id)`. Each mission:
+
+```js
+{ id, index, name, tagline, briefing: [paragraphs], conditions, pads: [padIds, launch pad first],
+  sites: [siteIds that can lose the mission], airframes, batteryScale?, par: { time, score },
+  medals: { bronze, silver, gold },            // score thresholds
+  objectives: [{ id, text, kind: 'primary' | 'bonus' }], phases / script ... }
+```
+
+`src/missions/director.js`: `createMissionDirector(game) -> mission`
+
+```js
+mission.def                 // active mission data (ENDLESS in endless mode) | null
+mission.state               // 'idle' | 'prelaunch' | 'active' | 'complete' | 'failed'
+mission.phase               // { id, name, index, count } | null
+mission.objectives          // [{ id, text, kind, state: 'hidden'|'active'|'done'|'failed', progress: 0..1|null, count: '2/5'|null }]
+mission.markers             // [{ id, kind: 'objective'|'friendly'|'threat'|'waypoint'|'gate'|'land', pos: Vector3, label, radius? }]
+mission.timer               // { label, seconds, warn } | null   (a countdown the HUD shows)
+mission.comms               // [{ from, text, kind, t }] recent radio lines, newest last (HUD shows the last one or two)
+mission.intensity           // 0..1 how hard the director is pushing (audio / music)
+mission.time                // seconds since mission start
+mission.start(id), mission.update(dt), mission.reset(), mission.skipPhase()
+mission.result              // { missionId, success, reason, score, medal: null|'bronze'|'silver'|'gold', time,
+                            //   integrity: { siteId: 0..1 }, objectives: [...], stats: {...score.stats, skill: skill.stats} }
+```
+
+`mission.start(id)` configures the world itself: `world.setConditions`, `world.setActivePads`,
+`world.enableSite`, actors, `player.airframes`, signal sources. The first phase of every mission is
+**prelaunch**: the player is on the pad; nothing hostile arrives until `player:takeoff` (plus a grace period).
+
+Events: `mission:start { mission }`, `mission:phase { phase }`, `mission:objective { objective }` (state
+changed), `mission:comms { from, text, kind: 'info'|'warn'|'good'|'bad' }`, `mission:event { id, ... }`
+(dynamic events: `gustfront`, `jamming`, `powercut`, `reinforcements`, `lightning-strike`, ...),
+`mission:complete { result }`, `mission:failed { result }`.
+
+`src/missions/campaign.js`: `createCampaign() -> { list() -> [{ id, index, name, tagline, unlocked, medal, best, done }],
+isUnlocked(id), record(result), next(id) -> id|null, reset() }` (localStorage, guarded for Node).
+A mission unlocks when the one before is complete.
+
+**The eight missions** (the script details are yours; keep the spine):
+
+| # | Name | Conditions | Launch | Core idea |
+|---|---|---|---|---|
+| 1 | First Light | dawn | pad-a | Pre-flight, lift off, fly a short gate course (bonus: under the bridge), first scouts, land back on the pad. Teaches arm, takeoff, ram, landing. |
+| 2 | Crosswind | windy | pad-d | Hold the western farms and the village in a gale. Scouts and kamikazes from attack axes chosen at run time. Gust fronts. |
+| 3 | Iron Road | day | pad-a, pad-d | Escort a truck convoy along the main road and over Brindle Bridge to the plant gate. Bombers go for the bridge, hunters go for you. The convoy stops when threatened. |
+| 4 | Static | rain | pad-c | Jammers roam the valley and shrink the control link. Hunt them down while swarms press Relay Hill. |
+| 5 | Night Shift | night | pad-b | Defend the power station in the dark: nav lights, searchlights, a power cut when the substation is hit. Tight battery: land to recharge. |
+| 6 | Kestrel Gap | dusk | pad-e | A courier drone runs for the gorge with escorts. Catch it before it clears the pass. A second runner takes the river trench under the bridge. Route picked at run time. |
+| 7 | Storm Front | storm | pad-f, pad-c | Armoured raiders that only fall to a fast ram, in heavy gusts and lightning. Limited airframes. |
+| 8 | Carrier Down | stormnight | pad-a, pad-b, pad-c | The finale: carrier, escorts, jammers, all three sites, three phases. |
+
+Plus `endless` ("Long Watch"): the existing wave mode, with the new enemy types mixed into later waves.
+
+**Dynamic director**: track pressure (site integrity, kills per minute, airframes lost) and adapt spawn
+timing and counts within bounds; pick attack axes, routes and event timings with a per-run seed so no
+two attempts play the same; fire `mission:event`s; give bonus objectives.
+
+**Defense**: sites are dynamic (any `site` id present in `world.targets`; `defense.sites[id]` appears on
+demand, `defense.addTarget(t)`, `defense.removeTarget(t)` for mission actors with hp). In campaign mode
+defense does **not** end the game: the director decides failure from `def.sites`. In endless mode it emits
+`game:over` as before. `target.mobile` targets move (`target.vel`).
+
+**Signal**: `signal.addSource(pos, range)`, `signal.clearSources()` (repeaters at forward posts so the gorge
+is flyable), `signal.jammed` 0..1 from enemies whose `def.jam` is set (`{ radius, strength }`), emits
+`signal:jammed { level }`.
+
+**Score**: listen for `skill:bonus` and add the points (`score:add` with the label), medals from the mission
+thresholds, keep `score.stats`.
+
+## Enemies and combat (enemy agent)
+
+Owns `src/enemies/types.js`, `ai.js`, `manager.js`, `src/combat/*`, `dev/enemies.html`, their unit tests.
+
+New types (ids are fixed, the graphics agent builds meshes for them):
+
+- `jammer`: stand-off drone that loiters at range and jams the link (`def.jam = { radius, strength }`),
+  relocates when the player closes in.
+- `hunter`: interceptor that hunts **the player**: pursues, tries to ram, breaks off and re-attacks. Beat it
+  by out-turning it, luring it into terrain or obstacles, or ramming it from an angle at speed. Emits
+  `enemy:lockon { enemy }` when it commits and `enemy:lockoff { enemy }`.
+- `courier`: very fast runner that follows a route (`opts.route`: Vector3[]) hugging the terrain, jinks when
+  the player is close, emits `enemy:escaped { enemy }` (killed with cause `'escape'`) at the end of the route.
+- `heavy`: armoured raider: a ram only counts above `def.armorSpeed` closing speed (about 42 m/s, so boost or
+  dive), otherwise the player bounces off with hull damage. Emits `ram:deflect { enemy, speed, need }`.
+
+`enemies.spawn(typeId, pos, opts)`: `opts = { target?, route?: Vector3[], skill?: 0..1, squad?, tag? }`.
+`skill` scales evasion and aggression (missions raise it). Site preference falls back to 1 for unknown sites
+(`prefs[site] ?? 1`); mobile targets are led. Existing brains get sharper: coordinated approach, formation
+flying, flanking, evasive breaks that depend on `skill`. Player-vs-obstacle is the piloting agent's job;
+enemy-vs-terrain stays yours. Enemies may use the gorge and the river trench as approach routes
+(`world.routes`).
+
+## World (world agent)
+
+Owns `src/world/plan.js`, `groundMap.js`, `scenery.js`, `props.js`, `terrainMesh.js`, `actors.js`,
+`obstacles.js`, `dev/world.html`. The lead keeps `terrain.js`, `layout.js`, `targets.js`, `theme.js`, `sky.js`,
+`world.js` (ask for changes in your report).
+
+1. **Water and the river**: the plan must respect water (nothing planted, built or ploughed in the trench or
+   the lake; roads cross only on bridges). Water surfaces for river and lake with a moving, sky-tinted
+   shader that suits the analog look, darker at night, shore foam or gravel banks painted in the ground map.
+   Riverbank life: reeds, willows, a jetty and boathouse on the lake, a weir or ford, gravel bars.
+2. **Brindle Bridge** at `LAYOUT.bridge`: deck, piers, parapets, lamps; the main road rerouted across it.
+   `build.bridge` in props for the three span targets (damage states: smoking, then a collapsed span).
+3. **Forward sites** at the three forward pads (FARM STRIP with a grass strip, hangar shed and windsock;
+   KESTREL POST: a hilltop post with tents, a mast and a track up; LAKESIDE: a slipway camp). **Kestrel Gap**:
+   rock faces, scree, a track along the floor, warning beacons at the mouth.
+4. **Life**: traffic on the roads, tractors, birds, smoke, flags and windsocks that follow `world.windAt`,
+   headlights and lit windows at night, searchlights at the plant (`world.landmarks.searchlights`).
+5. **Obstacles**: `createObstacles(game, plan) -> { list, query(x, z, range, out) -> out, hit(p0, p1, radius) -> { obstacle, point, normal, soft } | null }`
+   over a spatial hash. Obstacle = `{ kind, x, z, r, y0, y1, soft }` (upright cylinders; trunks hard, canopies
+   soft, pylons, turbine towers, silos, farm buildings, the bridge deck and piers as boxes or runs of
+   cylinders, power lines optional). Pure data so it works in Node.
+6. **Actors**: `createActors(game, theme, mat, plan) -> { list, group, spawn(kind, opts) -> Actor, remove(a), clear(), update(dt, mood, time), dispose() }`.
+   Kinds: `truck`, `tanker`, `radarVan`, `gate` (a ring marker to fly through), `beacon`, `searchlight`.
+   Actor = Target fields (`id, site, kind, name, pos, radius, height, hp, maxHp, alive, weight, dims`) plus
+   `{ yaw, vel, mobile, mesh, speed, setPath(points, speed, { loop }), stopped, progress 0..1, onArrive }`.
+   Vehicles follow the road surface, show damage (smoke, burnt wreck) from their own hp.
+7. `world.routes = { convoy: Vector3[] (west road entry to the plant gate over the bridge), gorge: Vector3[],
+   river: Vector3[] (down the trench, under the bridge, to the lake), ... }` and
+   `world.landmarks = { bridge, gorgeMouth, gorgeExit, post, lake, plantGate, ... }` (each `{ pos, ... }`).
+   Set them on `game.world` from scenery or actors (the lead wires nothing else).
+8. Keep 60 fps: instancing, chunk culling, no per-frame allocations.
+
+## Graphics and effects (graphics agent)
+
+Owns `src/fx/*` (effects, post, new `weather.js` and others), `src/enemies/models.js`, `dev/fx.html`.
+
+- **Weather** driven by `world.weather` and `world.windAt`: rain streaks around the camera that lean with
+  the wind and the drone's speed, drops and smear on the lens, mist, lightning bolts with `world.sky.flash`
+  and `weather:lightning { pos, distance }`, wind-blown leaves and dust. Create and update it from `createFx`.
+- **Explosions and wreckage**: layered flash, fireball, sparks, tumbling debris, smoke that drifts with the
+  wind, falling burning wrecks that hit the ground, scorch marks, water splashes over the river and lake.
+- **Enemy models** for all types (`scout kamikaze bomber splitter swarmlet carrier carrierPod jammer hunter
+  courier heavy`): more detail, spinning rotors with blur discs, nav lights that read at night, engine glow,
+  damage smoke. Keep `createEnemyMesh(typeId)`, `createBombMesh()`, `modelRadius(typeId)`, `setEnemyTheme`.
+- **Player feel**: dust and grass kicked up at takeoff, landing and low passes, spray over water, speed
+  streaks, rotor wash.
+- **Post** (`post.js`): the analog feed reacts: break-up and rolling bars on weak signal or jamming, a hit of
+  static on lightning, rain on the lens, low-battery brown-out. Keep themes A, C, D working.
+- Listen to the new events (`player:takeoff`, `player:landed`, `skill:bonus`, `ram:deflect`, `enemy:escaped`,
+  `mission:event`, `weather:lightning`).
+
+## UI (UI agent)
+
+Owns `src/ui/hud.js`, `menus.js`, `ui.css`, `dev/hud.html`.
+
+- **Menus**: `title` (Campaign, Long Watch, Settings), `missions` (the eight missions with lock state, medal
+  and best score from `game.campaign.list()`), `briefing` (mission text, a schematic map of the valley with
+  the launch pad and objectives, conditions, controls reminder; Launch emits `ui:launch { id }`), `pause`
+  (objectives, restart, abort to menu), `debrief` (`{ result, next }`: success or failure, medal, score
+  breakdown, objectives, skill bonuses; Next / Retry / Missions emit `ui:next`, `ui:retry`, `ui:menu { menu: 'missions' }`),
+  `gameover` (endless), `settings` (flight mode, sensitivity, invert Y, volume, look; emits `ui:setting`).
+- **HUD** (OSD style for theme B, legacy style for A, C, D): pre-flight panel in `'ready'` (DISARMED, how to
+  arm, then THROTTLE UP), landed and recharging panel, flight mode, g meter, wind arrow and speed, objective
+  list, mission timer, radio line (`mission.comms`), markers from `mission.markers` on screen and on the
+  radar (gates as rings to fly through), pad list from `world.pads` (1 to 3 entries, any site), site bars for
+  whichever sites the mission uses (`defense.sites`), airframes left, skill bonus pops (`skill:bonus`),
+  hunter warning (`enemy:lockon`), jamming indicator (`signal.jammed`), `ram:deflect` cue ("TOO SLOW FOR ARMOUR").
+
+## Audio (audio agent)
+
+Owns `src/audio/*`, `dev/audio.html`. Motor sound from `flight.thrust`, `flight.armed`, `flight.gLoad`
+(arming tones, spin-up, idle on the ground, strain under g, prop wash), wind and gusts from `world.windAt`,
+rain, thunder delayed by distance on `weather:lightning`, radio squelch and a short voice-like blip on
+`mission:comms`, stingers for `mission:phase`, `mission:complete`, `mission:failed`, `skill:bonus`,
+hunter lock tone, jamming noise, new enemy voices, landing thump, recharge hum. A dynamic bed that follows
+`mission.intensity`.
+
+## Events added in this update
+
+`mission:*` (above), `player:ready`, `player:armed`, `player:takeoff`, `player:landed`, `player:recharge`,
+`player:out`, `player:mode`, `skill:bonus`, `enemy:lockon`, `enemy:lockoff`, `enemy:escaped`, `ram:deflect`,
+`signal:jammed`, `weather:lightning`, `settings:changed`, `ui:launch`, `ui:retry`, `ui:next`, `ui:menu`, `ui:setting`.
+
+## Working together
+
+Several agents edit this folder at the same time, each in their own files. Placeholders exist for
+`src/missions/*`, `src/world/actors.js`, `src/world/obstacles.js`, `src/systems/skill.js` so the game runs
+throughout: replace yours, read the others through `game.*` at update time and guard with `?.` because a
+neighbour's part may still be a placeholder (`world.obstacles.hit` returns null, `mission.markers` is
+empty, `flight.grounded` may be undefined). `tests/unit/helpers.js` is shared: additive edits only, re-read
+it before you edit. If a test or the game breaks in a file you do not own, do not fix it there: note it in
+your report. Verify your own part in your `dev/` page and with unit tests; run the whole game
+(`node tools/shot.cjs "index.html?mission=m1&bot=1&theme=B" test-output/<name>.png --wait "window.__ready" --script <file>`)
+knowing others are mid-edit.

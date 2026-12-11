@@ -22,7 +22,7 @@ export function createSky(game, theme) {
   const moods = theme.moods.map(flatten);
   const cur = flatten(theme.moods[0]);
   cur.windVec = new THREE.Vector3(1, 0, 0.3).normalize().multiplyScalar(cur.wind);
-  let from = null, to = null, t = 1, dur = 1, moodIndex = 0;
+  let from = null, to = null, t = 1, dur = 1, moodIndex = 0, flashV = 0, vis = 1;
 
   const fog = new THREE.Fog(cur.fog.getHex(), cur.fogNear, cur.fogFar);
   const hemi = new THREE.HemisphereLight(cur.hemiSky, cur.hemiGround, cur.hemiI);
@@ -32,12 +32,12 @@ export function createSky(game, theme) {
   const uniforms = {
     top: { value: cur.top }, mid: { value: cur.mid }, hor: { value: cur.hor }, bot: { value: cur.bot },
     sunDir: { value: cur.sunDir }, sunCol: { value: cur.sun }, disc: { value: cur.sunDisc }, hard: { value: theme.toon ? 1 : 0 },
-    deck: { value: theme.cloudDeck || 0 }, time: { value: 0 },
+    deck: { value: theme.cloudDeck || 0 }, time: { value: 0 }, flash: { value: 0 },
   };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec3 vDir; uniform vec3 top, mid, hor, bot, sunDir, sunCol; uniform float disc, hard, deck, time;
+    fragmentShader: `varying vec3 vDir; uniform vec3 top, mid, hor, bot, sunDir, sunCol; uniform float disc, hard, deck, time, flash;
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.0, 9.0); a *= 0.5; } return s; }
@@ -54,6 +54,7 @@ export function createSky(game, theme) {
           float cl = smoothstep(0.28, 0.78, fbm(q) * 0.72 + fbm(q * 2.9 + 5.0) * 0.28);
           c = mix(c, c * mix(0.66, 1.16, cl), deck * smoothstep(0.03, 0.42, h));
         }
+        c += vec3(0.62, 0.68, 0.85) * flash * (0.35 + 0.65 * smoothstep(-0.05, 0.5, h));
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -85,7 +86,7 @@ export function createSky(game, theme) {
   let cloudScale = cur.cloudOn;
 
   function apply() {
-    fog.color.copy(cur.fog); fog.near = cur.fogNear; fog.far = cur.fogFar;
+    fog.color.copy(cur.fog); fog.near = cur.fogNear * vis; fog.far = cur.fogFar * vis;
     hemi.color.copy(cur.hemiSky); hemi.groundColor.copy(cur.hemiGround); hemi.intensity = cur.hemiI;
     sun.color.copy(cur.dir); sun.intensity = cur.dirI; sun.position.copy(cur.sunDir).multiplyScalar(500);
     uniforms.disc.value = cur.sunDisc;
@@ -120,6 +121,8 @@ export function createSky(game, theme) {
     // follow the camera so the dome never clips
     if (game.camera) { dome.position.copy(game.camera.position); stars.position.copy(game.camera.position); }
     uniforms.time.value = time;
+    // lightning flash: brief extra sky and ambient light
+    if (flashV > 0.001 || uniforms.flash.value > 0) { flashV = Math.max(0, flashV - dt * 5.5); uniforms.flash.value = flashV; hemi.intensity = cur.hemiI + flashV * 3.2; }
     // clouds drift
     let i = 0;
     for (const c of cloudData) {
@@ -140,5 +143,10 @@ export function createSky(game, theme) {
     group.removeFromParent();
   }
 
-  return { group, fog, mood: cur, moods, setMood, update, dispose, get moodIndex() { return moodIndex; } };
+  /** Lightning: light the sky and the ground for a moment. amount 0..1. */
+  function flash(amount = 1) { flashV = Math.max(flashV, amount); }
+  /** Scale the mood's fog distances (weather visibility). */
+  function setVisibility(v) { if (v !== vis) { vis = v; fog.near = cur.fogNear * vis; fog.far = cur.fogFar * vis; } }
+
+  return { group, fog, mood: cur, moods, setMood, update, dispose, flash, setVisibility, get moodIndex() { return moodIndex; } };
 }

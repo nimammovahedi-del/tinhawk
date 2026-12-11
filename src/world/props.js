@@ -144,7 +144,7 @@ function insulatorGeo(h, r, n = 5) {
 export function createProps(game, theme, mat) {
   const group = new THREE.Group(); group.name = 'props';
   const rng = mulberry32(4242);
-  const targets = game.world.targets, pads = game.world.pads;
+  const targets = game.world.allTargets || game.world.targets, pads = game.world.allPads || game.world.pads;
   const seg = theme.flat ? 12 : 24;
 
   // shared special materials

@@ -1,24 +1,34 @@
 // Assembles the world: data (targets, pads, height field) plus themed visuals that can be rebuilt.
 import * as THREE from 'three';
 import { LAYOUT } from './layout.js';
-import { heightAt } from './terrain.js';
-import { createTargets, createPads } from './targets.js';
-import { getTheme, createMaterials } from './theme.js';
+import { heightAt, surfaceAt, waterDepth, WATER_LEVEL } from './terrain.js';
+import { createTargets, createExtraTargets, createPads } from './targets.js';
+import { getTheme, createMaterials, CONDITIONS } from './theme.js';
 import { buildTerrainMesh } from './terrainMesh.js';
 import { createProps } from './props.js';
 import { createSky } from './sky.js';
 import { createScenery } from './scenery.js';
 import { createPlan } from './plan.js';
 import { detailTextures, paintGroundMap } from './groundMap.js';
+import { createActors } from './actors.js';
+import { createObstacles } from './obstacles.js';
 import { setEnemyTheme } from '../enemies/models.js';
 
 export function createWorld(game, themeId) {
+  const allPads = createPads(), baseTargets = createTargets(), extraTargets = createExtraTargets();
   const world = {
-    heightAt, layout: LAYOUT,
-    targets: createTargets(), pads: createPads(),
-    theme: null, sky: null, props: null, scenery: null, terrain: null, mat: null, plan: null, groundMap: null,
+    heightAt, surfaceAt, waterDepth, waterLevel: WATER_LEVEL, layout: LAYOUT,
+    // targets = what is defended in this run (base sites plus any enabled extra site); same array for the whole session
+    targets: baseTargets.slice(), baseTargets, extraTargets, allTargets: [...baseTargets, ...extraTargets],
+    // pads = pads the player may deploy from right now (max 3, keys 1..3); allPads = every pad that exists
+    pads: allPads.slice(0, 3), allPads,
+    theme: null, sky: null, props: null, scenery: null, terrain: null, mat: null, plan: null, groundMap: null, actors: null, obstacles: null,
     wind: new THREE.Vector3(),
+    // weather actually in effect (eased towards the active conditions); read by flight, fx, audio
+    weather: { id: 'day', rain: 0, lightning: 0, gust: 0.2, wind: 4, vis: 1 },
   };
+  let conditions = null, wTime = 0;
+  const windDir = new THREE.Vector3(1, 0, 0.3).normalize();
   game.world = world;
 
   function build(id) {
@@ -27,15 +37,18 @@ export function createWorld(game, themeId) {
     const canPaint = typeof document !== 'undefined';
     const aniso = game.renderer ? Math.min(16, game.renderer.capabilities.getMaxAnisotropy()) : 8;
     const detail = canPaint ? detailTextures(aniso) : null;
-    world.plan = createPlan(world.targets, world.pads);
+    world.plan = createPlan(world.allTargets, world.allPads);
     world.mat = createMaterials(theme, detail && detail.noise);
-    world.groundMap = canPaint ? paintGroundMap(theme, world.plan, world.targets, world.pads, game.options?.groundMapSize || 4096, aniso) : null;
+    world.groundMap = canPaint ? paintGroundMap(theme, world.plan, world.allTargets, world.allPads, game.options?.groundMapSize || 4096, aniso) : null;
     world.terrain = buildTerrainMesh(theme, world.mat, { macro: world.groundMap, detail });
     world.sky = createSky(game, theme);
     world.props = createProps(game, theme, world.mat);
     world.scenery = createScenery(game, theme, world.mat, world.plan);
+    world.actors = createActors(game, theme, world.mat, world.plan);
+    world.obstacles = createObstacles(game, world.plan);
     if (game.scene) {
       game.scene.add(world.terrain, world.sky.group, world.props.group, world.scenery.group);
+      if (world.actors.group) game.scene.add(world.actors.group);
       game.scene.fog = world.sky.fog;
     }
     if (game.renderer) game.renderer.toneMapping = theme.tone === 'none' ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
@@ -48,21 +61,73 @@ export function createWorld(game, themeId) {
     const moodIndex = world.sky ? world.sky.moodIndex : 0;
     if (world.terrain) { world.terrain.geometry.dispose(); world.terrain.material.dispose(); world.terrain.removeFromParent(); }
     world.groundMap?.dispose();
-    world.sky?.dispose(); world.props?.dispose(); world.scenery?.dispose(); world.mat?.dispose();
+    world.sky?.dispose(); world.props?.dispose(); world.scenery?.dispose(); world.actors?.dispose?.(); world.mat?.dispose();
     build(id);
     world.sky.setMood(moodIndex, 0);
     game.events.emit('theme:changed', { theme: world.theme });
   };
-  world.setMood = (which, seconds) => world.sky.setMood(which, seconds);
+  /** Choose the pads the player may deploy from (ids, max 3). No argument = the three home pads. */
+  world.setActivePads = ids => {
+    const list = ids && ids.length ? ids.map(id => allPads.find(p => p.id === id)).filter(Boolean).slice(0, 3) : allPads.slice(0, 3);
+    world.pads.length = 0; world.pads.push(...(list.length ? list : allPads.slice(0, 3)));
+    return world.pads;
+  };
+  /** Add (or remove) an extra site's structures to the defended targets for this run. world.reset() removes them all. */
+  world.enableSite = (siteId, on = true) => {
+    for (const t of extraTargets) {
+      if (t.site !== siteId) continue;
+      const i = world.targets.indexOf(t);
+      if (on && i < 0) world.targets.push(t); else if (!on && i >= 0) world.targets.splice(i, 1);
+    }
+  };
+  world.setMood = (which, seconds) => { conditions = null; world.sky.setMood(which, seconds); };
+  /** Mission weather: pick the theme's closest mood and ease world.weather towards the conditions. */
+  world.setConditions = (id, seconds = 6) => {
+    const c = CONDITIONS[id] || CONDITIONS.day;
+    conditions = { id: CONDITIONS[id] ? id : 'day', ...c, ease: Math.max(0.001, seconds) };
+    const have = world.sky.moods.map(m => m.id), pick = c.moods.find(m => have.includes(m));
+    world.sky.setMood(pick ?? 0, seconds);
+    if (seconds <= 0) { Object.assign(world.weather, { id: conditions.id, rain: c.rain, lightning: c.lightning, gust: c.gust, wind: c.wind, vis: c.vis }); world.sky.setVisibility(c.vis); }
+  };
+  /**
+   * Wind velocity (m/s) at a point: the steady wind plus gusts that roll through in space and time.
+   * Deterministic for a given (pos, world time). Writes into `out` and returns it.
+   */
+  world.windAt = (pos, out) => {
+    const wz = world.weather, g = wz.gust;
+    const a = Math.sin(wTime * 0.37 + pos.x * 0.004 + pos.z * 0.003) + 0.6 * Math.sin(wTime * 0.91 + pos.x * 0.011 - pos.z * 0.007 + 1.7);
+    const b = Math.sin(wTime * 0.53 - pos.x * 0.006 + pos.z * 0.005 + 4.1) + 0.5 * Math.sin(wTime * 1.31 + pos.z * 0.013 + 0.6);
+    const burst = Math.max(0, Math.sin(wTime * 0.21 + pos.x * 0.002) * Math.sin(wTime * 0.13 + 2.0)) ** 2;      // occasional strong gust fronts
+    const s = wz.wind * (1 + g * (0.35 * a + 0.9 * burst));
+    const sideways = wz.wind * g * 0.45 * b;
+    const up = wz.wind * g * 0.18 * Math.sin(wTime * 1.7 + pos.x * 0.02 + pos.z * 0.017);
+    return out.set(windDir.x * s - windDir.z * sideways, up, windDir.z * s + windDir.x * sideways);
+  };
   world.reset = () => {
-    for (const t of world.targets) { t.hp = t.maxHp; t.alive = true; }
+    for (const t of world.allTargets) { t.hp = t.maxHp; t.alive = true; }
+    world.targets.length = 0; world.targets.push(...baseTargets);
+    world.setActivePads(null);
+    world.actors?.clear?.();
     world.props.reset();
   };
   world.update = (dt, time) => {
     world.sky.update(dt, time);
-    world.wind.copy(world.sky.mood.windVec);
+    wTime += dt;
+    const wz = world.weather;
+    if (conditions) {
+      const k = Math.min(1, dt / conditions.ease * 2.2);
+      for (const key of ['rain', 'lightning', 'gust', 'wind', 'vis']) wz[key] += (conditions[key] - wz[key]) * k;
+      wz.id = conditions.id;
+    } else {            // free play: weather follows the mood's own wind, no rain
+      const k = Math.min(1, dt * 0.3);
+      wz.wind += (world.sky.mood.wind - wz.wind) * k; wz.rain += (0 - wz.rain) * k; wz.lightning += (0 - wz.lightning) * k; wz.gust += (0.2 - wz.gust) * k; wz.vis += (1 - wz.vis) * k;
+      wz.id = world.sky.mood.id;
+    }
+    world.sky.setVisibility(wz.vis);
+    world.wind.copy(windDir).multiplyScalar(wz.wind);
     world.props.update(dt, world.sky.mood, time);
     world.scenery.update(dt, world.sky.mood, time);
+    world.actors.update(dt, world.sky.mood, time);
   };
 
   build(themeId);
