@@ -26,7 +26,10 @@ const SPEED_OF_SOUND = 340;
 
 // enemy voice recipes. f: base pitch Hz, a/b: oscillator types, ratio: b/a pitch ratio, bp: band-pass multiple of f,
 // q: band-pass Q, lvl: loudness factor, fm: [rate Hz, depth as a fraction of f], am: [rate Hz, depth 0..1]
-const V_DEFAULT = { f: 120, a: 'sawtooth', b: 'square', ratio: 1.005, bp: 4.5, q: 2.5, lvl: 1, fm: [6, 0], am: [6, 0], lp: 7000, bl: 0.5, rise: 0, rattle: 1500, rl: 0 };
+// dop: exaggerated speed of sound for the doppler ratio, clamped to [dmin, dmax]. nz / nbp / nq: noise layer level, band-pass
+// centre as a multiple of f (follows the doppler), Q. chop: [rate Hz, rattle depth, noise depth] square-wave chopper (rattle, gravel).
+const V_DEFAULT = { f: 120, a: 'sawtooth', b: 'square', ratio: 1.005, bp: 4.5, q: 2.5, lvl: 1, fm: [6, 0], am: [6, 0], lp: 7000, bl: 0.5, rise: 0, rattle: 1500, rl: 0,
+  dop: 160, dmin: 0.8, dmax: 1.25, nz: 0, nbp: 10, nq: 1, chop: [20, 0, 0] };
 const VOICE = {
   // bomber: slow drone with a 0.7 Hz swell; carrier: two-rotor beat; pod: soft triangle; splitter: 18 Hz chatter
   bomber: { f: 62, lvl: 1.3, am: [0.7, 0.6], rattle: 1300, rl: 0.3 }, carrier: { f: 42, lvl: 1.3, b: 'sawtooth', ratio: 1.03, rattle: 1650, rl: 0.3 },
@@ -41,7 +44,19 @@ const VOICE = {
   courier: { f: 1250, a: 'sine', b: 'triangle', ratio: 2.003, bp: 1.2, q: 5, lvl: 0.7, fm: [8, 0.012], lp: 9000 },
   // deep throb
   heavy: { f: 46, a: 'sawtooth', b: 'square', ratio: 2.01, bl: 1, bp: 15, q: 1.4, lvl: 1.6, fm: [29, 0.025], am: [5.2, 0.75], lp: 3500 },
+  // cheap bomber imitation: the bomber's swell, a semitone sharp, buzzy squares beating at 1.5 Hz, too loud, a narrow tinny band
+  // and a chopped high rattle (27 Hz) with a little tin hiss
+  decoy: { f: 66, a: 'square', b: 'sawtooth', ratio: 1.022, bp: 7, q: 3.5, lvl: 1.9, am: [0.9, 0.6], lp: 5000, rattle: 2300, rl: 0.22, chop: [27, 0.2, 0.05], nz: 0.06, nbp: 40, nq: 4 },
+  // low two-tone hum: two square tones (odd harmonics, electric) whose beat (set per frame from e.linkDist) speeds up as the
+  // pair stretches; band-passed at the 3rd to 5th harmonic so small speakers carry it
+  tether: { f: 70, a: 'square', b: 'square', ratio: 1.02, bl: 1, bp: 4, q: 1.4, lvl: 1.0, lp: 1500 },
+  // the survivor: a strained whine that keeps rising (see FRANTIC_RISE)
+  tetherFrantic: { f: 240, a: 'sawtooth', b: 'sawtooth', ratio: 1.006, bp: 3, q: 4, lvl: 1.2, fm: [7, 0.02], lp: 8000 },
+  // fast low turbine-fan whoosh: wide band, blade flutter, strong doppler, gravel / spray noise layer chopped at 37 Hz
+  runner: { f: 95, a: 'sawtooth', b: 'sawtooth', ratio: 1.5, bl: 0.6, bp: 6, q: 1.1, lvl: 1.1, fm: [41, 0.03], lp: 7000, dop: 70, dmin: 0.6, dmax: 1.6, nz: 0.5, nbp: 14, nq: 0.8, chop: [37, 0, 0.2] },
 };
+const FRANTIC_RISE = 3;          // s for the frantic tether whine to climb its full 60 percent
+const TETHER_BREAK = 34;         // m: link span at which the beat rate tops out (types.js tether.link.breakAt)
 
 // minimum seconds between two plays of the same sound (stops event storms stacking up)
 const GAP = {
@@ -51,6 +66,7 @@ const GAP = {
   objectiveFailed: 0.2, missionStart: 1, missionComplete: 2, missionFailed: 2, enemyEscaped: 0.4, powerDown: 1,
   rechargeDone: 2, gateChime: 0.2, scramble: 1, armFail: 0.4, enemyHit: 0.08, hunterHit: 0.2, bossPhase: 1, relocate: 0.3,
   objectiveTick: 0.2, signalRestored: 0.5, flipped: 0.5, playerOut: 1, powerUp: 1, nightfall: 2,
+  chaffFwump: 0.1, tetherSnap: 0.15, tetherSnapCut: 0.15, tetherCharge: 0.8, linkTink: 0.3, runnerSpoolDown: 0.6, runnerAttack: 0.5,
 };
 const PRIORITY = new Set(['playerDestroyed', 'missionComplete', 'missionFailed', 'missionStart', 'commsChirp', 'landed', 'armBeeps', 'gameOver', 'klaxon']);
 const BED_ROOTS = [220, 174.61, 196, 164.81], BED_CUT = [300, 450, 650, 900];
@@ -62,6 +78,7 @@ const _lp = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _wv = new THREE.Vector3();
 const _sp = { gain: 1, pan: 0, cutoff: 18000, dist: 0 };
+const _mid = new THREE.Vector3();
 
 function hash(str) { let h = 7; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0; return h; }
 
@@ -93,6 +110,7 @@ export function createAudio(game, options = {}) {
   const cache = new Map();            // AudioParam -> last value (skip redundant automation)
   const live = [];                    // end times of running one-shots (voice cap)
   const locks = new Set();            // hunters currently locked on
+  const franticAt = new WeakMap();    // tether survivor -> audio time it went frantic (its whine rises from there)
   const unsub = [];
 
   // ---------- graph ----------
@@ -232,6 +250,7 @@ export function createAudio(game, options = {}) {
 
     // --- enemy voices
     N.pres = gain(1); N.pres.connect(N.engine);
+    N.vNoise = loopNoise('white');   // one shared noise source feeds every voice's noise layer (runner gravel, decoy tin)
     for (let i = 0; i < VOICES; i++) {
       const a = osc('sawtooth', 100), b = osc('square', 100, 7);
       const mb = gain(0.5); b.connect(mb);
@@ -240,9 +259,14 @@ export function createAudio(game, options = {}) {
       a.connect(bp); mb.connect(bp); bp.connect(lp); mc.connect(lp); lp.connect(amG); amG.connect(g);
       const lfo = osc('sine', 6), fmD = gain(0), lfo2 = osc('sine', 6), amD = gain(0);
       lfo.connect(fmD); fmD.connect(a.frequency); fmD.connect(b.frequency); lfo2.connect(amD); amD.connect(amG.gain);
+      // noise layer (silent unless the recipe sets nz) and a square chopper that rattles the rattle partial and the noise
+      const nBP = filt('bandpass', 1500, 1), nG = gain(0);
+      N.vNoise.connect(nBP); nBP.connect(nG); nG.connect(lp);
+      const chop = osc('square', 20), chopR = gain(0), chopN = gain(0);
+      chop.connect(chopR); chopR.connect(mc.gain); chop.connect(chopN); chopN.connect(nG.gain);
       let pan = null;
       if (ctx.createStereoPanner) { pan = ctx.createStereoPanner(); g.connect(pan); pan.connect(N.pres); } else g.connect(N.pres);
-      voices.push({ a, b, c, mc, mb, bp, lp, amG, g, pan, lfo, lfo2, fmD, amD, enemy: null, type: '' });
+      voices.push({ a, b, c, mc, mb, bp, lp, amG, g, pan, lfo, lfo2, fmD, amD, nBP, nG, chop, chopR, chopN, enemy: null, type: '' });
     }
     N.sfx.gain.value = T.sfx; N.alarm.gain.value = T.alarms; N.static.gain.value = T.static; N.radio.gain.value = T.radio; N.sting.gain.value = 0.85;
     const sv = game.settings && game.settings.volume;
@@ -433,7 +457,7 @@ export function createAudio(game, options = {}) {
     unsub.push(ev.on(name, (p) => {
       if (!built) return;
       if (!ALWAYS.has(name) && game.state !== 'playing') return;
-      try { fn(p || {}); } catch (e) { /* ignore */ }
+      try { fn(p || {}); } catch (e) { if (options.onError) options.onError(e); /* a bad payload must never break the game */ }
     }));
   }
 
@@ -443,10 +467,18 @@ export function createAudio(game, options = {}) {
   }
 
   function wire() {
-    on('ram', p => playAt('ram' + (p.killed ? (p.boosted ? 'BoostKill' : 'Kill') : ''), p.pos, p.boosted && !p.killed ? { boosted: true } : undefined));
-    on('bump', p => playAt('bump', p.pos));
+    on('ram', p => {
+      // a decoy bursting into chaff: the foil fwump instead of the crunch (decoy:chaff plays it too; the gap keeps it to one)
+      if (p.chaff) { playAt('chaffFwump', p.pos || (p.enemy && p.enemy.pos)); return; }
+      playAt('ram' + (p.killed ? (p.boosted ? 'BoostKill' : 'Kill') : ''), p.pos, p.boosted && !p.killed ? { boosted: true } : undefined);
+    });
+    on('bump', p => {
+      if (p.immune && p.shield === 'link') { playAt('linkTink', p.pos || (p.enemy && p.enemy.pos)); return; }   // enemy:immune also fires: same id, one play
+      playAt('bump', p.pos);
+    });
     on('enemy:killed', p => {
       if (p.cause === 'despawn' || p.cause === 'split' || p.cause === 'escape') return;
+      if (p.chaff || (p.cause === 'ram' && p.enemy && (p.enemy.type === 'decoy' || (p.enemy.def && p.enemy.def.chaff)))) return;   // chaff, not a blast
       const e = p.enemy, r = e ? (e.radius ?? (e.def && e.def.radius) ?? 1) : 1;
       const size = clamp(0.6 + r * 0.45, 0.7, 1.9);   // scouts pop, carriers boom
       playAt('explosion', p.pos || (e && e.pos), { size, heavy: size > 1.5 || (e && e.type === 'carrier') });
@@ -528,7 +560,18 @@ export function createAudio(game, options = {}) {
       if (p.type === 'bombrun') playAt('bombrunWhistle', at);
       else if (p.type === 'split') playAt('splitChirp', at);
       else if (p.type === 'dive') playAt('diveWail', at);
+      else if (p.type === 'tether-relink') playAt('tetherCharge', at, { seconds: clamp(Number.isFinite(p.time) && p.time > 0 ? p.time : 1.2, 0.3, 3) });
+      else if (p.type === 'runner-slow') playAt('runnerSpoolDown', at);
+      else if (p.type === 'runner-attack') playAt('runnerAttack', at);
     });
+    // --- content round 2: decoy, tether pair
+    on('decoy:chaff', p => playAt('chaffFwump', p.pos || (p.enemy && p.enemy.pos), { strength: Number.isFinite(p.static) ? p.static : 0.55 }));
+    on('tether:break', p => {
+      const a = p.enemy && p.enemy.pos, b = p.partner && p.partner.pos;
+      const at = a && b && a.isVector3 ? _mid.copy(a).add(b).multiplyScalar(0.5) : (a || b || p.pos);
+      playAt(p.cause === 'cut' ? 'tetherSnapCut' : 'tetherSnap', at);
+    });
+    on('tether:frantic', p => { if (p.enemy && typeof p.enemy === 'object') franticAt.set(p.enemy, ctx.currentTime); });
     on('player:boundary', p => {
       if (p.inside || !(p.over > 0)) return;
       const soft = (p.distance || 0) - p.over, span = Math.max(1, (p.limit || soft + 100) - soft);
@@ -537,7 +580,9 @@ export function createAudio(game, options = {}) {
     on('enemy:immune', p => {
       if (ctx.currentTime - lastImmune < 0.5) return;
       lastImmune = ctx.currentTime;
-      playAt('ramDeflect', p.enemy && p.enemy.pos || p.pos, { power: 0.6 });
+      const at = p.enemy && p.enemy.pos || p.pos;
+      if (p.reason === 'link' || (p.enemy && p.enemy.def && p.enemy.def.link)) playAt('linkTink', at);   // linked tether: glass, not armour
+      else playAt('ramDeflect', at, { power: 0.6 });
     });
     on('player:disarmed', () => play('playerDisarmed'));
     on('player:turtle', () => play('flipped'));
@@ -893,9 +938,12 @@ export function createAudio(game, options = {}) {
     for (const v of voices) {
       const e = v.enemy;
       if (!e) { set(v.g.gain, 0, 0.06); continue; }
-      const R = VOICE[e.type] ? { ...V_DEFAULT, ...VOICE[e.type] } : V_DEFAULT;
-      if (v.type !== e.type) {
-        v.type = e.type; v.a.type = R.a; v.b.type = R.b;
+      // the tether survivor switches to its own recipe; its whine climbs from the moment it went frantic
+      const frantic = e.type === 'tether' && !!e.frantic;
+      const key = frantic ? 'tetherFrantic' : e.type;
+      const R = VOICE[key] ? { ...V_DEFAULT, ...VOICE[key] } : V_DEFAULT;
+      if (v.type !== key) {
+        v.type = key; v.a.type = R.a; v.b.type = R.b;
         cache.delete(v.fmD.gain); cache.delete(v.amD.gain); cache.delete(v.amG.gain); cache.delete(v.lfo.frequency); cache.delete(v.lfo2.frequency);
       }
       const sp = spatial(e.pos);
@@ -905,20 +953,34 @@ export function createAudio(game, options = {}) {
         const pv = pl.vel;
         _v.copy(e.pos).sub(_lp).multiplyScalar(1 / sp.dist);
         const vr = (e.vel.x - (pv ? pv.x : 0)) * _v.x + (e.vel.y - (pv ? pv.y : 0)) * _v.y + (e.vel.z - (pv ? pv.z : 0)) * _v.z;
-        ratio = clamp(160 / (160 + vr), 0.8, 1.25); approach = clamp(-vr / 60, 0, 1);
-        evs = Math.hypot(e.vel.x, e.vel.y, e.vel.z);
+        ratio = Number.isFinite(vr) ? clamp(R.dop / Math.max(R.dop + vr, 1), R.dmin, R.dmax) : 1; approach = Number.isFinite(vr) ? clamp(-vr / 60, 0, 1) : 0;
+        evs = Math.hypot(e.vel.x, e.vel.y, e.vel.z) || 0;
       }
-      const f = R.f * ratio * (e.type === 'hunter' ? 1 + clamp(evs / 120, 0, 0.4) : 1) * (1 + R.rise * approach);
-      set(v.a.frequency, f, 0.08); set(v.b.frequency, f * R.ratio, 0.08);
+      let rise = 1, bRatio = R.ratio;
+      if (frantic) {
+        let t0 = franticAt.get(e);
+        if (t0 === undefined) { t0 = ctx.currentTime; franticAt.set(e, t0); }
+        rise = 1 + 0.6 * clamp((ctx.currentTime - t0) / FRANTIC_RISE, 0, 1);
+      } else if (e.type === 'tether') {
+        // beat 1.5 Hz with the pair close, about 14 Hz at the break span (and past it while the link is down)
+        const ld = Number.isFinite(e.linkDist) ? e.linkDist : 16;
+        bRatio = 1 + (1.5 + 9 * clamp(ld / TETHER_BREAK, 0, 1.4)) / R.f;
+      }
+      const f = R.f * ratio * rise * (e.type === 'hunter' ? 1 + clamp(evs / 120, 0, 0.4) : 1) * (1 + R.rise * approach);
+      set(v.a.frequency, f, 0.08); set(v.b.frequency, f * bRatio, 0.08);
+      set(v.nG.gain, R.nz, 0.15); set(v.chopN.gain, R.nz > 0 ? R.chop[2] : 0, 0.15);
+      set(v.chopR.gain, R.chop[1], 0.15); set(v.chop.frequency, R.chop[0], 0.2);
+      if (R.nz > 0) { set(v.nBP.frequency, Math.min(f * R.nbp, 8000), 0.08); set(v.nBP.Q, R.nq, 0.2); }
       set(v.bp.frequency, Math.min(f * R.bp, 6000), 0.1); set(v.bp.Q, R.q, 0.2);
       set(v.lp.frequency, clamp(R.lp / (1 + sp.dist / 40), 500, R.lp), 0.1);
       set(v.lfo.frequency, R.fm[0], 0.2); set(v.lfo2.frequency, R.am[0], 0.2); set(v.mb.gain, R.bl, 0.2); set(v.c.frequency, R.rattle, 0.1); set(v.mc.gain, R.rl, 0.2);
       set(v.fmD.gain, f * R.fm[1], 0.2);
       set(v.amD.gain, R.am[1] * 0.5, 0.2); set(v.amG.gain, 1 - R.am[1] * 0.5, 0.2);
       if (v.pan) set(v.pan.pan, sp.pan, 0.06);
-      const floor = (e.type === 'hunter' || e.type === 'kamikaze' || e.type === 'heavy') && sp.dist < 60 ? 1.5 : 1;
+      const floor = (e.type === 'hunter' || e.type === 'kamikaze' || e.type === 'heavy' || e.type === 'runner' || frantic) && sp.dist < 60 ? 1.5 : 1;
+      const linkDown = e.type === 'tether' && !frantic && e.linked === false ? 0.6 : 1;   // the hum thins out while the link is down
       if (sp.dist < nearest) { nearest = sp.dist; nearestBand = Math.min(f * R.bp, 6000); }
-      set(v.g.gain, 0.5 * R.lvl * floor * Math.pow(1 / (1 + sp.dist / 35), 1.2), 0.08);
+      set(v.g.gain, 0.5 * R.lvl * floor * linkDown * Math.pow(1 / (1 + sp.dist / 35), 1.2), 0.08);
     }
   }
 

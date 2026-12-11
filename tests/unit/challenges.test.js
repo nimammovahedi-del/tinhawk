@@ -34,9 +34,9 @@ function takeoff(game) { game.events.emit('player:armed', {}); game.events.emit(
 /** Launched and the card's first phase running, with its first enemies out. */
 function flying(id, seconds = 30) { const s = setup(id); takeoff(s.game); step(s.game, seconds); return s; }
 
-test('eight challenge cards are registered with the fields the menu and the director need', () => {
-  assert.equal(CHALLENGES.length, 8);
-  assert.deepEqual(CHALLENGES.map(c => c.id), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8']);
+test('eleven challenge cards are registered with the fields the menu and the director need', () => {
+  assert.equal(CHALLENGES.length, 11);
+  assert.deepEqual(CHALLENGES.map(c => c.id), ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8', 'c9', 'c10', 'c11']);
   for (const c of CHALLENGES) {
     assert.equal(c.kind, 'challenge', c.id);
     assert.equal(missionById(c.id), c);
@@ -148,11 +148,58 @@ test('c8: the battery fails over the marker; landing on another pad fails, on FA
   assert.equal(good.state, 'complete'); assert.match(good.result.stat, /left/);
 });
 
+test('c9: downing a tether drone before its link is cut ends the card; after a fly-through it counts', () => {
+  let s = flying('c9', 12);
+  let e = s.game.enemies.list.find(x => x.tag === 't0');
+  assert.ok(e, 'first pair out');
+  s.game.enemies.kill(e, 'ram');
+  assert.equal(s.mission.state, 'failed'); assert.equal(s.mission.result.reason, 'rule');
+  assert.match(s.mission.result.text || s.mission.result.reasonText || JSON.stringify(s.mission.result), /link/);
+  s = flying('c9', 12);
+  e = s.game.enemies.list.find(x => x.tag === 't0');
+  e.reelUntil = s.game.time.now + 3; step(s.game, 0.2);
+  assert.equal(s.mission.script.vars.pairs[0].cut, true, 'the fly-through is seen');
+  s.game.enemies.kill(e, 'ram'); step(s.game, 0.2);
+  assert.equal(s.mission.state, 'active');
+  assert.equal(s.mission.script.vars.k, 1);
+});
+
+test('c10: popping a decoy while its bomber flies ends the card; after the bomber it does not', () => {
+  let s = flying('c10', 12);
+  const d = s.game.enemies.list.filter(x => x.tag === 'd0'), b = s.game.enemies.list.find(x => x.tag === 'b0');
+  assert.equal(d.length, 1); assert.ok(b, 'bomber out');
+  s.game.enemies.kill(d[0], 'ram');
+  assert.equal(s.mission.state, 'failed'); assert.equal(s.mission.result.reason, 'rule');
+  s = flying('c10', 12);
+  s.game.enemies.kill(s.game.enemies.list.find(x => x.tag === 'b0'), 'ram');
+  s.game.enemies.kill(s.game.enemies.list.find(x => x.tag === 'd0'), 'ram'); step(s.game, 0.2);
+  assert.equal(s.mission.state, 'active');
+  assert.equal(s.mission.script.vars.chaff, 1);
+  step(s.game, 15);
+  assert.equal(s.game.enemies.list.filter(x => x.tag === 'd1').length, 2, 'raid two brings two decoys');
+});
+
+test('c11: a runner across the bridge ends the card; one stopped short counts with its margin', () => {
+  let s = flying('c11', 10);
+  const V = s.mission.script.vars;
+  let r = s.game.enemies.list.find(x => x.tag === 'r0');
+  assert.ok(r && V.path && V.sB > 100, 'runner out on the road');
+  V.path.sample(V.sB + 20, r.pos); step(s.game, 0.2);
+  assert.equal(s.mission.state, 'failed'); assert.equal(s.mission.result.reason, 'rule');
+  s = flying('c11', 10);
+  const W = s.mission.script.vars;
+  r = s.game.enemies.list.find(x => x.tag === 'r0');
+  W.path.sample(W.sB - 400, r.pos); step(s.game, 0.2);
+  s.game.enemies.kill(r, 'ram'); step(s.game, 0.2);
+  assert.equal(s.mission.state, 'active'); assert.equal(W.k, 1);
+  assert.ok(Math.abs(W.margin - 400) < 30, `margin ${W.margin}`);
+});
+
 test('campaign.challenges(): locked until First Light is done, then listed with best results', () => {
   const store = { d: {}, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = v; } };
   const c = createCampaign({ storage: store });
   let list = c.challenges();
-  assert.equal(list.length, 8);
+  assert.equal(list.length, 11);
   const keys = ['id', 'name', 'rule', 'tagline', 'length', 'unlocked', 'lockText', 'medal', 'medals', 'best', 'bestRating', 'bestTime', 'bestStat', 'attempts', 'done'];
   for (const r of list) { for (const k of keys) assert.ok(k in r, `${r.id} has ${k}`); assert.equal(r.unlocked, false); assert.ok(r.lockText); }
   c.record({ missionId: 'm1', success: true, medal: 'bronze', rating: 5000, score: 1 });

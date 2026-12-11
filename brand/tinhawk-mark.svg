@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Tinhawk mark">
+  <title>Tinhawk mark</title>
+  <!-- kestrel head in profile, folded from flat sheet-metal facets; one rivet on the neck plate -->
+  <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26" fill="#ece8dd"/>
+  <polygon points="18,26 38,22 48,14 47,28 44,37 30,34" fill="#c9c4b7"/>
+  <polygon points="6,31 18,26 30,34 44,37 37,58 10,58" fill="#8f8b81"/>
+  <polygon points="48,14 56,15 62,23 59,34 54,28 47,28" fill="#ffb238"/>
+  <polygon points="38,16 42,12 46,16 42,19" fill="#0a0b0a"/>
+  <polygon points="35,21 40,21 35,37 30,34" fill="#0a0b0a"/>
+  <circle cx="17" cy="48" r="2.8" fill="#0a0b0a"/>
+</svg>

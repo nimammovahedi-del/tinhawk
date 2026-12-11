@@ -1547,6 +1547,12 @@ export const ENDLESS = {
     },
     'wave:clear': (M, p) => M.say(`Wave ${p.index} clear. Breathe.`, 'good'),
     'wave:milestone': (M, p) => M.say(`${p.index} waves held, ${p.kills} down. Crews patch what you protect: kills mean repairs.`, 'good'),
+    // a downed carrier is a big repair (waves.js carrierRepair); a stripped pod silences its bays for a while
+    'enemy:killed': (M, p) => {
+      if (!p?.byPlayer) return;
+      if (p.enemy?.type === 'carrier') M.say('Carrier down! Crews are out on every roof: big repairs across the valley.', 'good');
+      else if (p.enemy?.type === 'carrierPod' && p.enemy.parent?.alive) M.say('Pod stripped. Its launch bays are quiet for a moment.', 'good');
+    },
   },
 };
 

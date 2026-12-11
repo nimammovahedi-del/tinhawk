@@ -443,3 +443,55 @@ small, .fm-hint, .fm-tag, .fm-sub, .fm-sethelp, .fm-legend, .fm-controls td:firs
 .fm-frame .fm-cfoot { flex-wrap: wrap; row-gap: 4px; }
 .fm-frame .fm-funlock { flex: 1 1 100%; line-height: 1.3; }
 @media (max-width: 900px), (max-height: 600px) { .fm-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ================= content round: packs, challenges, Long Watch table, brand ================= */
+/* title: the mark beside the name; secondary actions in two columns so the stats band never sits on a button */
+.fm-brandh { display: flex; align-items: center; gap: .3em; }
+.fm-mark { width: 1.15em; height: 1.15em; flex: none; }
+.fm-osd .fm-mark { color: var(--col); }
+.fm-title .fm-menu { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: none; }
+.fm-title .fm-menu .fm-btn[data-primary] { grid-column: 1 / -1; }
+.fm-title .fm-menu .fm-btn:not([data-primary]) small { display: block; margin: 2px 0 0; }
+.fm-panel > .fm-row.fm-foot:last-child { position: static; margin: clamp(10px, 2vh, 18px) 0 0; padding: 0; background: none; border: 0; }
+@media (max-width: 640px) { .fm-title .fm-menu { grid-template-columns: 1fr; } }
+/* pack tabs above the mission cards */
+.fm-tabs { display: flex; gap: 8px; margin: 0 0 14px; flex-wrap: wrap; }
+.fm-tabs .fm-btn { min-height: 0; padding: .45em 1.1em; display: inline-block; text-align: left; }
+.fm-tabs .fm-btn small { display: block; font-size: .72rem; opacity: .85; letter-spacing: .04em; text-transform: none; }
+.fm-tabs .fm-btn[data-on] { background: var(--col); color: #000; border-color: var(--col); text-shadow: none; }
+.fm-tabs .fm-btn[data-lockedtab] { border-style: dashed; opacity: .7; }
+/* challenge cards and the rule */
+.fm-crule { font-size: .92rem; line-height: 1.3; color: var(--accent); }
+.fm-osd .fm-crule { color: var(--col); border-left: 3px solid var(--col); padding-left: 8px; }
+.fm-funlock { font-size: .74rem; opacity: .9; margin-left: 8px; text-transform: none; letter-spacing: .02em; }
+.fm-rulebox { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 12px 0; padding: 12px 16px; border: 2px solid var(--accent); background: rgba(0, 0, 0, .45); }
+.fm-osd .fm-rulebox { border-color: var(--col); }
+.fm-rulebox b { flex: 1 1 60%; font-size: 1.15rem; line-height: 1.3; }
+.fm-rulebig b { font-size: clamp(1.25rem, 3.2vh, 1.7rem); flex-basis: 100%; }
+.fm-rulelab { flex-basis: 100%; font-size: .72rem; letter-spacing: .24em; text-transform: uppercase; opacity: .85; }
+.fm-rulestate { font-size: .85rem; letter-spacing: .14em; text-transform: uppercase; padding: 2px 10px; border: 1.5px solid currentColor; }
+.fm-broken { border-color: var(--hot); }
+.fm-broken .fm-rulestate { color: var(--hot); }
+.fm-osd .fm-broken { border-color: #f04c3c; } .fm-osd .fm-broken .fm-rulestate { color: #f04c3c; }
+.fm-statwide b { font-size: 1.15rem; line-height: 1.2; }
+.fm-cbrief .fm-btext p { margin: .4em 0; }
+/* Long Watch personal bests */
+.fm-bests { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.fm-bests th { text-align: left; font-size: .72rem; letter-spacing: .18em; text-transform: uppercase; opacity: .85; padding: 4px 8px; border-bottom: 1px solid rgba(255, 255, 255, .3); }
+.fm-bests td { padding: 5px 8px; border-bottom: 1px dashed rgba(255, 255, 255, .16); }
+.fm-bests td:first-child { opacity: .8; width: 2em; }
+.fm-bests .fm-hirow td { background: rgba(255, 255, 255, .14); font-weight: 800; }
+.fm-bests .fm-hirow td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.fm-osd .fm-bests .fm-hirow td:first-child { box-shadow: inset 3px 0 0 var(--col); }
+.fm-empty { opacity: .85; font-style: normal; }
+.fm-navstats { display: flex; gap: 28px; align-items: center; padding: 4px 6px; }
+.fm-navstats .fm-best b { font-size: 1.3rem; }
+.fm-osd .fm-brandh::after { content: none; }
+.fm-osd .fm-brandh > span::after { content: "_"; animation: fm-osd-blink 1s steps(1, end) infinite; }
+.fm-card.fm-locked:focus, .fm-card.fm-locked:hover { background: rgba(0, 0, 0, .6) !important; color: var(--col) !important; outline: 3px dashed var(--col); outline-offset: 2px; opacity: .85; }
+.fm-card.fm-chal { min-height: 0; }
+.fm-panel > .fm-sub:first-child { margin: 0 0 12px; }
+.fm-card.fm-locked:focus .fm-num, .fm-card.fm-locked:hover .fm-num, .fm-card.fm-locked:focus .fm-cname { color: var(--col) !important; opacity: 1; }
+.fm-lockban { margin: 0 0 12px; }
+.fm-card:focus .fm-crule, .fm-card:hover .fm-crule { color: inherit; border-left-color: currentColor; }
+.fm-panel > .fm-row:last-child { background: rgba(6, 8, 10, .96); }

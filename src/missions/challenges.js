@@ -1,5 +1,5 @@
-// Challenge cards: eight short runs (2 to 3 minutes) with one rule each, flown by the mission director like
-// any mission (kind: 'challenge'). Each card: id c1..c8, `rule` (the one rule, a line), a compact briefing,
+// Challenge cards: eleven short runs (2 to 3 minutes) with one rule each, flown by the mission director like
+// any mission (kind: 'challenge'). Each card: id c1..c11, `rule` (the one rule, a line), a compact briefing,
 // objectives, a rating part (rateTime), `stat(M, success)` (the headline of a run for the card's best result)
 // and medal lines (medalPoints, read off honest-pilot runs). The rule is enforced by the card itself: polled in
 // update (boost, altitude, hull) or from director events in `on` (ram, player:landed, enemy:lockon).
@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { CHALLENGES, registerMissions, above, notKill } from './missions.js';
 import { heightAt, WATER_LEVEL } from '../world/terrain.js';
+import { LAYOUT } from '../world/layout.js';
 
 const clamp01 = x => Math.max(0, Math.min(1, x));
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -18,6 +19,7 @@ const quick = (fast, slow, label = 'Time', tip = 'Finish faster: go straight for
   M => ({ label, frac: clamp01(1 - (M.flightTime - fast) / (slow - fast)), tip });
 /** Every card: one airframe, launch from the ground, short limit, the rule breaks the card at once. */
 const BASE = { kind: 'challenge', sites: [], airframes: 1, grace: 2, skill: 0.4, elite: false, straggle: false, escalate: false, adaptive: { min: 1, max: 1, groups: false } };
+const VILLAGE = LAYOUT.sites.village;
 const breakRule = (M, why) => { if (M.vars.broken) return; M.vars.broken = true; M.fail('rule', why); };
 
 // ===================================================================== c1 Clean Sweep
@@ -336,4 +338,191 @@ const c8 = {
   medalPoints: [3500, 4300],
 };
 
-registerMissions(CHALLENGES, [c1, c2, c3, c4, c5, c6, c7, c8]);
+// ===================================================================== c9 Cut the Link
+/** A point `d` m from the village on bearing b (rad, clockwise from north), `h` m above the ground. */
+const fromVillage = (b, d, h) => above(VILLAGE.x + Math.sin(b) * d, VILLAGE.z - Math.cos(b) * d, h);
+/** The pair still open in V.pairs that holds e (lead or wing), or null. */
+const pairOf = (V, e) => (V.pairs || []).find(q => q.a === e || q.b === e) || null;
+const c9 = {
+  ...BASE, id: 'c9', index: 9, name: 'Cut the Link', tagline: 'Two tether pairs, cut first',
+  rule: 'Fly through each link before you down either drone',
+  conditions: 'clear', pads: ['pad-b'], sites: ['village'], siteFail: { village: 0.5 }, limit: 170, par: { time: 120 },
+  briefing: ['Two tether pairs come for Brindle Hollow, one after the other. While the beam between them is up, both are shielded and a ram only bounces.',
+    'Fly straight through the beam to cut it, then ram both before it comes back. Down one before you cut its link and the card ends.'],
+  rules: { win: 'down all four tether drones', lose: ['a kill before you cut that pair', 'Brindle Hollow below 50%', 'the airframe is lost'], length: '2 to 3 minutes' },
+  objectives: [{ id: 'kills', text: 'Down 4 tether drones', kind: 'primary', total: 4 }, { id: 'quick', text: 'Both pairs cut and down by 1:50', kind: 'bonus' }],
+  rateTime: quick(60, 160),
+  stat: M => `${M.vars.k || 0} down, ${M.vars.cuts || 0} cut, ${mmss(M.flightTime)}`,
+  tips: { rule: 'Aim between the two drones, not at either: the beam is cut when you pass through its middle.', 'site:village': 'The survivor of a pair bolts for the village: ram the second drone straight after the first.', airframes: 'Ramming a linked drone costs hull: cut the beam first.', time: 'Meet each pair on its way in and cut it on the first pass.' },
+  prelaunch(M) { M.say('Needle, Cut the Link. Two tether pairs. Cut each beam before you ram.'); },
+  update(M) {
+    const V = M.vars;
+    if (!V.pairs) return;
+    for (const q of V.pairs) {
+      if (q.cut) continue;
+      // a fly-through drops the link with both drones reeling (reelUntil set); a stretch drop does not
+      if ((q.a?.reelUntil ?? -1) > 0 || (q.b?.reelUntil ?? -1) > 0) {
+        q.cut = true; V.cuts = (V.cuts || 0) + 1;
+        M.sayNow('Link cut! Ram them both before it comes back.', 'good');
+      }
+    }
+  },
+  on: {
+    'enemy:killed'(M, p) {
+      const V = M.vars, q = pairOf(V, p.enemy);
+      if (!q) return;
+      if (notKill(p)) { if (p.cause !== 'despawn') breakRule(M, 'A tether drone got through to the village.'); return; }
+      if (!q.cut) { breakRule(M, 'Downed before you cut its link. The beam had to go first.'); return; }
+      q.down = (q.down || 0) + 1;
+      M.progress('kills', V.k = (V.k || 0) + 1, 4);
+      if (q.down === 1) M.say('One down. The other is bolting for the village!', 'warn');
+    },
+    'enemy:escaped'(M, p) { if (pairOf(M.vars, p.enemy)) breakRule(M, 'A tether drone got away.'); },
+  },
+  phases: [
+    { id: 'pairA', name: 'First pair',
+      enter(M) { c9spawn(M, 0, 0); M.say('First pair from the north. Fly through the beam.', 'warn'); },
+      done: M => (M.vars.pairs?.[0]?.down || 0) >= 2 },
+    { id: 'pairB', name: 'Second pair',
+      enter(M) { c9spawn(M, 1, 6); M.say('Second pair, from the east. Same again.', 'warn'); },
+      done: M => (M.vars.pairs?.[1]?.down || 0) >= 2 },
+  ],
+  finalize(M, ok) {
+    if (ok && M.flightTime <= 110) M.done('quick'); else if (M.isOpen('quick')) M.failObjective('quick');
+    // the wing is not one of the director's tracked spawns: tidy it away with the run
+    for (const q of M.vars.pairs || []) if (q.b?.alive) M.game.enemies?.kill?.(q.b, 'despawn');
+  },
+  medalPoints: [4300, 5300],
+};
+function c9spawn(M, i, delay) {
+  const V = M.vars; V.pairs = V.pairs || [];
+  const b = [0.15, Math.PI * 0.55][i] + (M.rng() - 0.5) * 0.4;
+  M.spawn({ type: 'tether', count: 1, pos: fromVillage(b, 760, 46), target: 'village', tag: `t${i}`, delay, fixed: true,
+    onSpawn(M2, e) {
+      V.pairs[i] = { a: e, b: e.partner || null, cut: false, down: 0 };
+      if (e.partner) e.partner.tag = `t${i}`;
+      M2.marker(`tl${i}`, 'objective', e.pos, 'TETHER', { follow: e });
+    } });
+}
+
+// ===================================================================== c10 Spot the Decoy
+const RAIDS = 3, DECOYS = [1, 2, 2];
+const c10 = {
+  ...BASE, id: 'c10', index: 10, name: 'Spot the Decoy', tagline: 'Three bombers, five fakes',
+  rule: 'Down each bomber before you touch any of its decoys',
+  conditions: 'day', pads: ['pad-c'], sites: ['village'], siteFail: { village: 0.5 }, limit: 175, par: { time: 140 },
+  briefing: ['Three bombers come for Brindle Hollow, one at a time, and each brings decoys dressed just like it from another side of the sky.',
+    'A decoy blinks faster, is slower and has no bomb bay. Down the real bomber first: pop a decoy while its bomber still flies and the card ends.'],
+  rules: { win: 'down all three bombers', lose: ['a decoy popped before its bomber', 'a bomber gets away', 'Brindle Hollow below 50%', 'the airframe is lost'], length: '2 to 3 minutes' },
+  objectives: [{ id: 'bombers', text: 'Down 3 real bombers', kind: 'primary', total: RAIDS }, { id: 'clean', text: 'Brindle Hollow untouched', kind: 'bonus' }],
+  rateTime: quick(80, 170),
+  stat: M => `${M.vars.k || 0} bombers, ${M.vars.chaff || 0} decoys, ${mmss(M.flightTime)}`,
+  tips: { rule: 'Read the beacons before you commit: a quick, short blink and a slow, thin drone is a decoy. Leave it.', 'site:village': 'The real bomber is the one you do not see first: look away from the obvious one.', escaped: 'Bombers take two hits: boost into them, or dive on them from above.', airframes: 'Come at a bomber from above and behind, then pull up after the hit.' },
+  prelaunch(M) { M.say('Needle, Spot the Decoy. Real bomber first, every time.'); },
+  on: {
+    'enemy:killed'(M, p) {
+      const V = M.vars, tag = p.enemy?.tag;
+      if (typeof tag !== 'string' || !/^[bd]\d$/.test(tag)) return;
+      const i = +tag[1];
+      if (tag[0] === 'b') {
+        if (notKill(p)) { if (p.cause !== 'despawn') { M.failObjective('bombers'); M.fail('escaped', 'A bomber got away.'); } return; }
+        V.down = V.down || []; V.down[i] = true;
+        M.progress('bombers', V.k = (V.k || 0) + 1, RAIDS);
+        if (V.k < RAIDS) M.say('Bomber down. Its decoys are fair game now.', 'good');
+        return;
+      }
+      if (notKill(p)) return;
+      if (!V.down?.[i]) { breakRule(M, 'That was a decoy, and its bomber was still flying.'); return; }
+      V.chaff = (V.chaff || 0) + 1;
+    },
+    'enemy:escaped'(M, p) { if (/^b\d$/.test(p.enemy?.tag || '')) { M.failObjective('bombers'); M.fail('escaped', 'A bomber got away.'); } },
+    'target:damaged'(M) { if (M.isOpen('clean')) M.failObjective('clean'); },
+  },
+  phases: Array.from({ length: RAIDS }, (_, i) => ({ id: `raid${i}`, name: `Raid ${i + 1}`,
+    enter(M) { c10raid(M, i); },
+    done: M => !!M.vars.down?.[i] })),
+  finalize(M, ok) { if (ok && M.isOpen('clean')) M.done('clean'); },
+  medalPoints: [4700, 5400],
+};
+function c10raid(M, i) {
+  // the decoys show first, from 60 to 120 degrees off the bomber's bearing: the bait is the obvious one
+  const b = M.rng() * Math.PI * 2, delay = i ? 6 : 3;
+  for (let d = 0; d < DECOYS[i]; d++) {
+    const off = (Math.PI / 3 + M.rng() * Math.PI / 3) * (d % 2 ? -1 : 1);
+    M.spawn({ type: 'decoy', count: 1, pos: fromVillage(b + off, 680, 115), target: 'village', tag: `d${i}`, delay: delay + d, fixed: true });
+  }
+  M.spawn({ type: 'bomber', count: 1, pos: fromVillage(b, 720, 115), target: 'village', tag: `b${i}`, delay: delay + 4, fixed: true });
+  M.say(i ? 'Next raid inbound. More than one contact.' : 'Two bomber contacts. One is a fake.', 'warn');
+}
+
+// ===================================================================== c11 Roadblock
+const BRIDGE_PAST = 8;   // m beyond the bridge deck along the road: past it, the card is lost
+const c11 = {
+  ...BASE, id: 'c11', index: 11, name: 'Roadblock', tagline: 'Two runners, one bridge',
+  rule: 'A runner across the bridge ends the card',
+  conditions: 'day', pads: ['pad-d'], sites: ['bridge'], limit: 160, par: { time: 100 },
+  briefing: ['Two runners will race the valley road east, round Brindle Hollow, for the bridge, one after the other, low and fast. A runner that crosses the bridge ends the card.',
+    'They are quicker than you on the straights. Meet them head-on, or catch them where they brake: the bends and the bridge itself.'],
+  rules: { win: 'stop both runners short of the bridge', lose: ['a runner crosses the bridge', 'the airframe is lost'], length: 'about 2 minutes' },
+  objectives: [{ id: 'stop', text: 'Stop 2 runners before the bridge', kind: 'primary', total: 2 }, { id: 'early', text: 'Stop both 300 m short', kind: 'bonus' }],
+  rateTime: M => ({ label: 'Margin', frac: clamp01((M.vars.margin ?? 0) / 700), tip: 'Meet them further up the road: fly toward them, not after them.' }),
+  stat: (M, ok) => (ok ? `both stopped, ${Math.round(M.vars.margin ?? 0)} m short` : `${M.vars.k || 0} of 2 stopped`),
+  tips: { rule: 'Do not chase a runner down the road: get ahead of it and meet it head-on.', airframes: 'They run at 6 to 10 m: hit them level and pull up at once.', escaped: 'Do not chase a runner down the road: get ahead of it and meet it head-on.' },
+  prelaunch(M) { M.say('Needle, Roadblock. Two runners for the bridge. Nothing crosses.'); },
+  update(M) {
+    const V = M.vars;
+    if (!V.path || !V.runners) return;
+    for (const r of V.runners) {
+      if (!r?.alive || V.broken) continue;
+      r.__s = V.path.project(r.pos, Math.max(0, (r.__s || 0) - 40));
+      if (r.__s > V.sB + BRIDGE_PAST) breakRule(M, 'A runner is across the bridge.');
+    }
+  },
+  on: {
+    'enemy:killed'(M, p) {
+      const V = M.vars;
+      if (!/^r\d$/.test(p.enemy?.tag || '')) return;
+      if (notKill(p)) { if (p.cause !== 'despawn') breakRule(M, 'A runner reached the bridge.'); return; }
+      const s = V.path ? V.path.project(p.enemy.pos) : 0, m = Math.max(0, (V.sB ?? 0) - s);
+      V.margin = V.margin == null ? m : Math.min(V.margin, m);
+      M.progress('stop', V.k = (V.k || 0) + 1, 2);
+      if (m < 300 && M.isOpen('early')) M.failObjective('early');
+      M.unmark(p.enemy.tag);
+      if (V.k < 2) M.say(`Stopped, ${Math.round(m)} m short. Second runner next.`, 'good');
+    },
+    'enemy:escaped'(M, p) { if (/^r\d$/.test(p.enemy?.tag || '')) breakRule(M, 'A runner got through.'); },
+  },
+  phases: [
+    { id: 'first', name: 'First runner', enter(M) { c11setup(M); c11runner(M, 0, 6); M.say('First runner on the road. Get out ahead of it.', 'warn'); },
+      done: M => (M.vars.k || 0) >= 1 },
+    { id: 'second', name: 'Second runner', enter(M) { c11runner(M, 1, 8); },
+      done: M => (M.vars.k || 0) >= 2 },
+  ],
+  finalize(M, ok) { if (ok && M.isOpen('early')) M.done('early'); },
+  medalPoints: [4300, 5200],
+};
+function c11setup(M) {
+  const V = M.vars, road = M.route('convoy') || [];
+  const bridge = M.landmark('bridge');
+  const full = M.path(road);
+  const sB = full.project(bridge);
+  // the road from its west end to 150 m past the bridge, 9 m up
+  const pts = [], tmp = new THREE.Vector3();
+  for (let s = 0; s < Math.min(full.length, sB + 150); s += 25) {
+    full.sample(s, tmp);
+    // the road runs through Brindle Hollow, and a runner at 9 m would clip the roofs: skirt the houses
+    const dx = tmp.x - VILLAGE.x, dz = tmp.z - VILLAGE.z, d = Math.hypot(dx, dz), keep = VILLAGE.radius + 40;
+    if (d < keep && d > 1) { tmp.x = VILLAGE.x + dx / d * keep; tmp.z = VILLAGE.z + dz / d * keep; }
+    pts.push(above(tmp.x, tmp.z, 9));
+  }
+  const route = pts.length >= 2 ? (M.safeRoute?.(pts, { name: 'roadblock', radius: 2, alt: 'given', maxShift: 20 }) || pts) : road;
+  V.route = route; V.path = M.path(route); V.sB = V.path.project(bridge); V.runners = [];
+  M.marker('bridge', 'waypoint', above(bridge.x, bridge.z, 14), 'BRIDGE', { radius: 30 });
+}
+function c11runner(M, i, delay) {
+  M.spawn({ type: 'runner', count: 1, route: M.vars.route, target: 'bridge', tag: `r${i}`, delay, fixed: true,
+    onSpawn(M2, e) { M2.vars.runners[i] = e; M2.marker(`r${i}`, 'objective', e.pos, 'RUNNER', { follow: e }); if (i) M2.say('Second runner on the road!', 'warn'); } });
+}
+
+registerMissions(CHALLENGES, [c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11]);
+

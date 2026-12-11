@@ -24,6 +24,12 @@ const T = registerTuning('waves', {
   raidTime: 55,           // s a site raider stays over the valley before it turns for home (heavies and bombers 1.6x)
   siteScale: 1.7,         // Long Watch damage scale on the sites (defense.damageScale from wave 1): few raiders, each worth stopping
   carrierSlow: 4,         // carrier launch intervals x this in the first loop (0.5 less each loop, at least 1)
+  streamGap: 7,           // s between members of a raider group with no interval of its own (from wave 2): raiders
+                          // arrive one after another, so each kill is a separate interception (swarm packs half this)
+  carrierRepair: 0.35,    // fraction of max hp every standing building gets back when the pilot downs a carrier
+  podSilence: 22,         // s a carrier stops launching after the pilot strips one of its pods
+  carrierApproach: 0.6,   // carrier transit speed x this in the first loop (more time to meet it before the siege)
+  exposedStay: 90,        // s a carrier with every pod stripped stays on station (past its raid time) for the kill
 }, {
   firstCountdown: { min: 0, max: 30, step: 0.5 },
   breather: { min: 1, max: 60, step: 0.5 },
@@ -38,10 +44,18 @@ const T = registerTuning('waves', {
   raidTime: { min: 10, max: 300, step: 5 },
   siteScale: { min: 0.1, max: 3, step: 0.05 },
   carrierSlow: { min: 1, max: 5, step: 0.1 },
+  streamGap: { min: 0, max: 20, step: 0.5 },
+  carrierRepair: { min: 0, max: 1, step: 0.05 },
+  podSilence: { min: 0, max: 60, step: 1 },
+  carrierApproach: { min: 0.2, max: 1, step: 0.05 },
+  exposedStay: { min: 0, max: 300, step: 5 },
 });
 
-// Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees), interval? (s between members),
-//          skill? (0..1, passed to the enemy) }
+// Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees | 'bomber'),
+//          interval? (s between members), skill? (0..1, passed to the enemy), maxSkill? (cap as loops add skill),
+//          max? (count cap as loops scale it) }
+// sector 'bomber' (decoys): each member comes in 60..120 degrees off the bearing of the wave's real bombers.
+// A tether group spawns pairs (one spawn makes both); a runner comes down the convoy road (world.routes.convoy).
 // Raiders go for the sites, each on its own approach sector (an interceptable corridor); hunters go for the
 // pilot. Raids are timed (raidTime): a raider that is not stopped does its damage for about a minute and
 // leaves, so damage is exactly what the pilot fails to stop. Few raiders per wave, each worth stopping.
@@ -60,6 +74,7 @@ export const WAVES = [
   { name: 'Split Decision', groups: [
     { type: 'splitter', count: 2, delay: 0, spread: 60, sector: 'S', interval: 6 },
     { type: 'swarmlet', count: 4, delay: 8, spread: 50, sector: 'SE' },
+    { type: 'tether', count: 1, delay: 16, spread: 0, sector: 'E', skill: 0.3, maxSkill: 0.8, max: 2 },
   ] },
   { name: 'Carrier Inbound', groups: [
     { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'N' },
@@ -71,12 +86,14 @@ export const WAVES = [
     { type: 'kamikaze', count: 2, delay: 5, spread: 60, sector: 'S', interval: 4 },
     { type: 'hunter', count: 2, delay: 10, spread: 40, sector: 'E', interval: 3, skill: 0.4 },
     { type: 'heavy', count: 1, delay: 18, spread: 0, sector: 'NW', skill: 0.4 },
+    { type: 'runner', count: 1, delay: 24, spread: 0, sector: 'any', skill: 0.3, max: 1 },
   ] },
   { name: 'Bomb Run', groups: [
     { type: 'bomber', count: 2, delay: 0, spread: 80, sector: 'E', interval: 5 },
     { type: 'scout', count: 2, delay: 4, spread: 50, sector: 'W' },
     { type: 'hunter', count: 2, delay: 9, spread: 40, sector: 'SE', interval: 3, skill: 0.45 },
     { type: 'swarmlet', count: 4, delay: 12, spread: 60, sector: 'NW' },
+    { type: 'decoy', count: 2, delay: 2, spread: 0, sector: 'bomber', interval: 5, skill: 0.3 },
   ] },
   { name: 'Dive Bombers', groups: [
     { type: 'kamikaze', count: 3, delay: 0, spread: 80, sector: 'N', interval: 4 },
@@ -84,6 +101,8 @@ export const WAVES = [
     { type: 'hunter', count: 2, delay: 6, spread: 40, sector: 'SW', interval: 3, skill: 0.5 },
     { type: 'splitter', count: 1, delay: 8, spread: 0, sector: 'S' },
     { type: 'bomber', count: 1, delay: 14, spread: 0, sector: 'SW' },
+    { type: 'decoy', count: 1, delay: 14, spread: 0, sector: 'bomber', skill: 0.45 },
+    { type: 'tether', count: 1, delay: 10, spread: 0, sector: 'NW', skill: 0.45, maxSkill: 0.8, max: 2 },
   ] },
   { name: 'Full Spectrum', groups: [
     { type: 'scout', count: 3, delay: 0, spread: 60, sector: 'NE' },
@@ -92,6 +111,8 @@ export const WAVES = [
     { type: 'heavy', count: 1, delay: 20, spread: 0, sector: 'N', skill: 0.5 },
     { type: 'hunter', count: 3, delay: 14, spread: 40, sector: 'SE', interval: 3, skill: 0.55 },
     { type: 'swarmlet', count: 4, delay: 26, spread: 60, sector: 'S' },
+    { type: 'decoy', count: 2, delay: 12, spread: 0, sector: 'bomber', interval: 4, skill: 0.6 },
+    { type: 'runner', count: 1, delay: 34, spread: 0, sector: 'any', skill: 0.6, max: 1 },
   ] },
   { name: 'Carrier Prime', groups: [
     { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'W' },
@@ -100,6 +121,8 @@ export const WAVES = [
     { type: 'jammer', count: 1, delay: 8, spread: 0, sector: 'SW', skill: 0.6 },
     { type: 'hunter', count: 2, delay: 14, spread: 40, sector: 'S', interval: 3, skill: 0.6 },
     { type: 'kamikaze', count: 2, delay: 24, spread: 80, sector: 'N', interval: 4 },
+    { type: 'decoy', count: 1, delay: 12, spread: 0, sector: 'bomber', skill: 0.7 },
+    { type: 'tether', count: 2, delay: 18, spread: 0, sector: 'S', interval: 8, skill: 0.6, maxSkill: 0.8, max: 2 },
   ] },
 ];
 
@@ -130,7 +153,8 @@ export function waveDef(n, scaleBy = T.loopScale) {
   const scale = 1 + scaleBy * loop;
   const groups = base.groups.map(g => {
     let count = g.type === 'carrier' ? 1 + Math.floor(loop / 2) : Math.ceil(g.count * scale);
-    return { ...g, count, delay: loop > 0 ? g.delay * Math.max(0.5, 1 - 0.08 * loop) : g.delay, skill: g.skill != null ? Math.min(1, g.skill + 0.1 * loop) : undefined };
+    if (g.max) count = Math.min(count, g.max);
+    return { ...g, count, delay: loop > 0 ? g.delay * Math.max(0.5, 1 - 0.08 * loop) : g.delay, skill: g.skill != null ? Math.min(g.maxSkill ?? 1, g.skill + 0.1 * loop) : undefined };
   });
   const mods = LOOP_MODS[Math.min(loop, LOOP_MODS.length - 1)];
   if (loop > 0) for (const g of LOOP_EXTRAS) groups.push({ ...g, count: g.count + Math.floor((loop - 1) / 2), skill: Math.min(1, 0.45 + 0.1 * loop + (mods.elite && g.type === 'hunter' ? 0.2 : 0)) });
@@ -143,7 +167,10 @@ export function waveDef(n, scaleBy = T.loopScale) {
   };
 }
 
-function waveEnemyCount(def) { return def.groups.reduce((a, g) => a + g.count, 0); }
+/** Enemies a wave sends that count (decoys do not: they never hurt the sites); a tether group is pairs. */
+function waveEnemyCount(def) { return def.groups.reduce((a, g) => a + (g.type === 'decoy' ? 0 : g.type === 'tether' ? 2 * g.count : g.count), 0); }
+// raider types that arrive one after another (streamGap) when their group sets no interval
+const STREAM = { scout: 1, kamikaze: 1, splitter: 1, swarmlet: 0.5 };
 
 export function createWaves(game) {
   let rng = mulberry32(T.seed);
@@ -156,6 +183,7 @@ export function createWaves(game) {
     index: 0, state: 'idle', countdown: 0, remaining: 0, current: null, next: null,
     kills: 0, killsThis: 0, spawnedThis: 0, lastShare: 0,     // pilot kills (run, this wave), enemies met this wave
     egressed: 0, loop: 0, mods: LOOP_MODS[0],                  // raiders that finished their raid and left; current loop
+    carriersDown: 0,                                           // carriers the pilot downed this run
     start, update, reset, skip,
   };
   let clock = 0, scanIn = 0;
@@ -170,18 +198,50 @@ export function createWaves(game) {
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i];
       if (!e || !e.alive || e.__born == null || (e.isBoss && e.type !== 'carrier') || STAYS.has(e.type) || (e.def && e.def.attached)) continue;
+      // a carrier stripped of its pods stays on station a while: the open core is the prize for stripping it
+      if (e.type === 'carrier' && e.children && e.podsAlive === 0) {
+        if (e.__exposedAt == null) e.__exposedAt = clock;
+        if (clock - e.__exposedAt < T.exposedStay) continue;
+      }
       if (clock - e.__born > raidTimeOf(e)) { waves.egressed++; game.enemies.kill(e, 'despawn'); }
     }
   }
   // the share of a wave's enemies the pilot destroyed drives the repair at its clear (Long Watch only runs waves)
+  // decoys are not counted anywhere a wave is judged (met, downed, still alive): they never hurt the sites
   game.events.on('enemy:spawn', p => {
     if (waves.state === 'idle' || !p?.enemy) return;
     p.enemy.__born = clock;
-    if (waves.state === 'active' && !p.enemy.def?.attached) waves.spawnedThis++;
+    if (waves.state === 'active' && !p.enemy.def?.attached && !p.enemy.def?.decoy) waves.spawnedThis++;
   });
-  game.events.on('enemy:killed', p => { if (waves.state !== 'idle' && p?.byPlayer) { waves.killsThis++; waves.kills++; } });
+  game.events.on('enemy:killed', p => {
+    if (waves.state === 'idle' || !p) return;
+    const e = p.enemy;
+    if (p.byPlayer && !e?.def?.decoy) { waves.killsThis++; waves.kills++; }
+    if (!e) return;
+    // a stripped pod silences the carrier's launches for a while (the crews of the bay reset)
+    if (p.byPlayer && e.type === 'carrierPod' && e.parent?.alive && T.podSilence > 0) {
+      const c = e.parent;
+      c.kTimer = Math.max(c.kTimer || 0, T.podSilence); c.pTimer = Math.max(c.pTimer || 0, T.podSilence);
+      if (c.hTimer != null) c.hTimer = Math.max(c.hTimer, T.podSilence);
+    }
+    // a carrier downed: the crews get a long lull and patch everything that still stands
+    if (p.byPlayer && e.type === 'carrier') {
+      const ts = game.world && game.world.targets;
+      if (ts && T.carrierRepair > 0) for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * T.carrierRepair);
+      waves.carriersDown++;
+      game.events.emit('wave:carrierdown', { index: waves.index, repair: T.carrierRepair, integrity: siteIntegrity() });
+    }
+  });
 
-  function aliveCount() { return game.enemies ? game.enemies.aliveCount || 0 : 0; }
+  /** Enemies alive that hold a wave open (decoys never do). No allocation. */
+  function aliveCount() {
+    const en = game.enemies;
+    if (!en) return 0;
+    if (!en.list) return en.aliveCount || 0;
+    let n = 0;
+    for (let i = 0; i < en.list.length; i++) { const e = en.list[i]; if (e && e.alive && !e.def?.decoy) n++; }
+    return n;
+  }
 
   function pickBearing(sector) {
     if (typeof sector === 'number') return (sector + (rng() - 0.5) * 2 * SECTOR_HALF) * Math.PI / 180;
@@ -191,13 +251,27 @@ export function createWaves(game) {
 
   function buildPending(def) {
     const list = [];
+    let bomberBearing = null;
     for (let gi = 0; gi < def.groups.length; gi++) {
       const g = def.groups[gi];
+      if (g.sector === 'bomber') continue;                 // decoys: placed once the bombers' bearing is known
       const bearing = pickBearing(g.sector);
+      if (g.type === 'bomber' && bomberBearing == null) bomberBearing = bearing;
+      // from wave 2 a raider group arrives as a stream: one interception after another, not one bunch
+      const gap = g.interval || (def.index > 1 && STREAM[g.type] ? T.streamGap * STREAM[g.type] : 0);
       for (let k = 0; k < g.count; k++) {
         const a = rng() * Math.PI * 2;
         const r = Math.sqrt(rng()) * Math.max(g.spread || 0, g.count > 1 ? T.minJitter : 0);
-        list.push({ t: g.delay + k * (g.interval || 0), type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng(), skill: g.skill });
+        list.push({ t: g.delay + k * gap, type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng(), skill: g.skill });
+      }
+    }
+    // decoys come in 60..120 degrees off the real bombers' bearing, to one side or the other
+    for (const g of def.groups) {
+      if (g.sector !== 'bomber') continue;
+      const base = bomberBearing ?? pickBearing('any');
+      for (let k = 0; k < g.count; k++) {
+        const off = (60 + rng() * 60) * Math.PI / 180 * (rng() < 0.5 ? -1 : 1);
+        list.push({ t: g.delay + k * (g.interval || 0), type: g.type, bearing: base + off, offX: 0, offZ: 0, alt: rng(), skill: g.skill });
       }
     }
     list.sort((a, b) => a.t - b.t);
@@ -241,9 +315,10 @@ export function createWaves(game) {
     if (!game.enemies) return;
     while (pending.length && pending[0].t <= waveTime) {
       const p = pending.shift();
+      lastSpawnAt = waveTime;
+      if (p.type === 'runner') { spawnRunner(p); continue; }
       const e = safeSpawn(game, p.type, spawnPos(p), p.skill != null ? { skill: p.skill, tag: 'wave' } : {});
       if (e && e.type === 'carrier' && e.def) tameCarrier(e);
-      lastSpawnAt = waveTime;
     }
   }
 
@@ -253,7 +328,18 @@ export function createWaves(game) {
     const loop = Math.floor((waves.index - 1) / WAVES.length);
     const k = Math.max(1, T.carrierSlow - 0.5 * loop), d = e.def;
     e.def = { ...d, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * k, launchPackEvery: (d.launchPackEvery || 14) * k,
-      packSize: Math.min(d.packSize || 5, 3 + loop), launchHunterEvery: (d.launchHunterEvery || 30) * k };
+      packSize: Math.min(d.packSize || 5, 3 + loop), launchHunterEvery: (d.launchHunterEvery || 30) * k,
+      // the first loop's carrier comes in slower: time to meet it on the way and strip a pod before the siege
+      speed: (d.speed || 10) * (loop === 0 ? T.carrierApproach : 1) };
+  }
+
+  // A runner comes down the convoy road about 9 m over the surface (the road is its route). With no road
+  // published (a stripped-down world), the wave goes on without it.
+  function spawnRunner(p) {
+    const route = game.world?.routes?.convoy;
+    if (!route || route.length < 2) return null;
+    const s = route[0], y = (game.world.surfaceAt || game.world.heightAt || heightAt)(s.x, s.z);
+    return safeSpawn(game, 'runner', new THREE.Vector3(s.x, (Number.isFinite(y) ? y : s.y) + 9, s.z), { skill: p.skill ?? 0.5, tag: 'wave', route });
   }
 
   function siteIntegrity() {
@@ -279,6 +365,9 @@ export function createWaves(game) {
   }
 
   function finishWave() {
+    // decoys still drifting about do not outlast their wave
+    const en = game.enemies;
+    if (en?.list) for (let i = en.list.length - 1; i >= 0; i--) { const e = en.list[i]; if (e && e.alive && e.def?.decoy) en.kill(e, 'despawn'); }
     repairSites();
     if (T.milestoneEvery > 0 && waves.index % T.milestoneEvery === 0) game.events.emit('wave:milestone', { index: waves.index, kills: waves.kills, share: waves.lastShare });
     waves.remaining = 0;
@@ -338,7 +427,7 @@ export function createWaves(game) {
     waves.index = 0; waves.state = 'idle'; waves.countdown = 0; waves.remaining = 0;
     waves.current = null; waves.next = null;
     waves.kills = 0; waves.killsThis = 0; waves.spawnedThis = 0; waves.lastShare = 0;
-    waves.egressed = 0; waves.loop = 0; waves.mods = LOOP_MODS[0]; clock = 0; scanIn = 0;
+    waves.egressed = 0; waves.loop = 0; waves.mods = LOOP_MODS[0]; waves.carriersDown = 0; clock = 0; scanIn = 0;
     if (game.systems?.defense) game.systems.defense.sourceScale = {};
   }
 

@@ -28,6 +28,10 @@ const TYPES = {
   hunter: { name: 'HUNTER', danger: 1.7, radar: 3.4 },
   courier: { name: 'COURIER', danger: 1.5, radar: 3.2 },
   heavy: { name: 'HEAVY', danger: 1.5, radar: 4.4 },
+  // content round 2. decoy: shown exactly as a bomber (same label, priority and scope blip) until it bursts
+  decoy: { name: 'BOMBER', danger: 1.4, radar: 4.2 },
+  tether: { name: 'TETHER', danger: 1.5, radar: 3.4 },
+  runner: { name: 'RUNNER', danger: 1.6, radar: 3.2 },
 };
 const SITE_IDS = ['village', 'plant', 'relay'];
 const SITE_SHORT = { village: 'VILLAGE', plant: 'PLANT', relay: 'RELAY', bridge: 'BRIDGE', convoy: 'CONVOY' };
@@ -182,8 +186,17 @@ export function createHud(game) {
     popWord = e && e.trade ? 'TRADE: BOTH DOWN' : e && e.killed ? (e.boosted ? 'BOOSTED RAM' : 'CLEAN RAM') : 'HIT: NOT DOWN YET';
     popGood = !!(e && e.killed); popT = clock; popHull = 0; popStr = '';
   });
-  on('bump', e => { if (e && e.immune) popWord = 'NO EFFECT: IT IS SHIELDED'; else popWord = 'TOO SLOW: BUMP'; popGood = false; popT = clock; popHull = 0; popStr = ''; });
+  on('bump', e => { if (e && e.immune) popWord = e.shield === 'link' ? SHIELD_WORD : 'NO EFFECT: IT IS SHIELDED'; else popWord = 'TOO SLOW: BUMP'; popGood = false; popT = clock; popHull = 0; popStr = ''; });
   on('ram:deflect', () => { popWord = 'ARMOUR HELD'; popGood = false; popT = clock; popHull = 0; popStr = ''; });
+  const SHIELD_WORD = 'SHIELDED - CUT THE LINK';
+  on('enemy:immune', e => { if (e && e.reason === 'link') { popWord = SHIELD_WORD; popGood = false; popT = clock; popStr = ''; } });
+  on('tether:break', () => { popWord = 'LINK DOWN - RAM NOW'; popGood = true; popT = clock; popHull = 0; popStr = ''; });
+  on('decoy:chaff', e => {
+    popWord = 'DECOY: CHAFF, NO DAMAGE'; popGood = false; popT = clock; popHull = 0; popStr = '';
+    // ask the feed for its static burst (post.js reads and decays fx.feed)
+    const f = game.fx && game.fx.feed, k = Math.max(0, Math.min(1, +(e && e.static) || 0.5));
+    if (f) { f.glitch = Math.max(f.glitch || 0, k); f.tear = Math.max(f.tear || 0, k * 0.6); }
+  });
   on('player:destroyed', e => { lastCause = (e && e.cause) || ''; });
   on('player:launch', () => { lastCause = ''; flyTime = 0; mah = 0; lastBat = -1; });
   on('wave:countdown', e => { nextBoss = !!(e && e.boss); });
@@ -263,7 +276,7 @@ export function createHud(game) {
   on('enemy:escaped', e => { dropHunter(e); toast('RUNNER ESCAPED', 'bad'); });
   // enemy wind-ups: flash the bracket and tag it for the telegraph time
   const TELE = 12, teleE = new Array(TELE).fill(null), teleT = new Float32Array(TELE), teleW = ['', '', '', '', '', '', '', '', '', '', '', ''];
-  const TELE_WORD = { dive: 'DIVING', bombrun: 'BOMB RUN', split: 'SPLITTING' };
+  const TELE_WORD = { dive: 'DIVING', bombrun: 'BOMB RUN', split: 'SPLITTING', 'tether-stretch': 'STRETCHING', 'tether-relink': 'RELINKING', 'runner-attack': 'ATTACK RUN' };
   on('enemy:telegraph', e => {
     if (e && e.type === 'hunter-run') return; // the break cue (attackEta) covers it
     if (e && e.type === 'hunter-raid') { const t = e.target, nm = t && (t.name || (typeof t === 'string' ? siteLong(t) : t.id && siteLong(t.id))); raidStr = 'HUNTER BREAKING OFF FOR ' + upper(nm || 'A SITE'); raidT = Math.max(2.5, Math.min(6, +e.time || 3)); return; }
@@ -271,6 +284,7 @@ export function createHud(game) {
     if (!en) return;
     let k = teleE.indexOf(en); if (k < 0) { k = 0; for (let j = 1; j < TELE; j++) if (teleT[j] < teleT[k]) k = j; }
     teleE[k] = en; teleT[k] = Math.max(0.6, Math.min(6, +e.time || 1.2)); teleW[k] = TELE_WORD[e.type] || 'WARNING';
+    if (e.type === 'runner-slow') { teleT[k] = Math.max(1.5, Math.min(6, (+e.time || 0) + 2)); teleW[k] = e.reason === 'bridge' ? 'SLOWING: BRIDGE' : 'SLOWING: BEND'; }
   });
   let raidStr = '', raidT = 0, heavyStr = '', heavyT = 0;
   on('heavy:hint', e => {
@@ -280,7 +294,18 @@ export function createHud(game) {
   });
   function teleOf(e) { for (let k = 0; k < TELE; k++) if (teleE[k] === e && teleT[k] > 0) return k; return -1; }
   function teleDraw(e, x, y, s, osd) {
-    const k = teleOf(e); if (k < 0) return;
+    const k = teleOf(e);
+    if (k < 0) { // no wind-up: a tether drone still shows its shield state
+      if (e.def && e.def.link) {
+        const lk = !!e.linked;
+        if (!lk || blinkOn(1)) {
+          const w = lk ? 'SHIELDED' : 'OPEN - RAM', px = Math.max(12, Math.round(fs * 0.74));
+          const yy = place(x, y + s + 13 * u, measure(w, px), px, 1, 'center', !lk);
+          if (yy === yy) { ga(lk ? 0.7 : 1); tx(w, x, yy, lk ? (osd ? H.col : H.dim) : (osd ? H.col : H.accent), 'center', px); ga(1); }
+        }
+      }
+      return;
+    }
     const c = osd ? OSD_HOT : H.enemy, on2 = blinkOn(5);
     if (on2) { bracketPath(x, y, s * 1.25, false); osd ? ol(c, Math.max(2, 2.4 * u)) : stk(c, lwu() + 1.5 * u); }
     tx(teleW[k], x, y - s * 1.25 - (hunting(e) || (game.combat && game.combat.lock === e) ? 30 : 12) * u, c, 'center', Math.max(12, Math.round(fs * 0.78))); // above: the ram cue sits below
@@ -615,6 +640,7 @@ export function createHud(game) {
     reserveFixed();
     const lay = (game.settings && game.settings.hudLayout) || 'full';
     showGame = lay !== 'osd'; showObj = tabHeld || lay === 'full';
+    { const ac = game.mission && game.mission.active; rdDown = !!(ac && ac.radarDown > 0); }
 
     // the first frames draw both edge flashes almost invisibly, so the browser builds their gradient fill now and not on the first ram
     if (flashWarm > 0) { flashWarm--; ga(0.012); ctx.fillStyle = flashWhite; ctx.fillRect(0, 0, W, Hh); ctx.fillStyle = flashRed; ctx.fillRect(0, 0, W, Hh); ga(1); }
@@ -646,6 +672,7 @@ export function createHud(game) {
   }
 
   // ================================================================ shared campaign elements (both styles)
+  let rdDown = false;      // Dark Relay: mission.active.radarDown hides the scope and every threat marker
   let showGame = true, showObj = true, objBottom = 300, topLeftEnd = 0, topRightStart = 1e9, flightRowY = 0, sitesRight = 0;
   function readMission() {
     const m = game.mission;
@@ -862,6 +889,7 @@ export function createHud(game) {
       const fol = kind === 'threat' && m.follow && m.follow.alive !== false ? m.follow : null;
       if (i === primI) { if (kind === 'gate') firstGate = false; drawPrimary(m, i, kind, pp); continue; }
       if (!showGame && kind !== 'gate' && kind !== 'land') continue;
+      if (rdDown && kind === 'threat') continue;
       view(m.pos.x, m.pos.y, m.pos.z);
       const d = pp ? Math.hypot(m.pos.x - pp.x, m.pos.y - pp.y, m.pos.z - pp.z) : Math.sqrt(vx * vx + vy * vy + vz * vz);
       const isGate = kind === 'gate', nextGate = isGate && firstGate;
@@ -1242,7 +1270,7 @@ export function createHud(game) {
   function drawEnemies() {
     const en = game.enemies, list = en && en.list;
     nNear = 0; nArrows = 0;
-    if (!list || !list.length) return;
+    if (!list || !list.length || rdDown) return;
     const pl = game.player, pp = pl && pl.pos;
     const n = Math.min(list.length, CAP);
     const margin = 14 * u;
@@ -1623,8 +1651,30 @@ export function createHud(game) {
   }
 
   // ---------------------------------------------------------------- radar
+  /** Repeaters restored so far (the 'repeaters' objective), for the RADAR DOWN tag. */
+  function repeatersUp() {
+    const os = game.mission && game.mission.objectives; if (!os) return 0;
+    for (let i = 0; i < os.length; i++) {
+      const o = os[i]; if (!o || o.id !== 'repeaters') continue;
+      if (o.state === 'done') return 3;
+      if (typeof o.count === 'string') { const n = parseInt(o.count, 10); if (n === n) return n; }
+      if (typeof o.count === 'number') return o.count;
+      return Math.round(clamp01(o.progress || 0) * 3);
+    }
+    return 0;
+  }
+  const RD_STR = ['RADAR DOWN 0/3', 'RADAR DOWN 1/3', 'RADAR DOWN 2/3', 'RADAR DOWN 3/3'];
+  function radarDownTag(rx, ry, R) {
+    const n = Math.max(0, Math.min(3, repeatersUp())), str = RD_STR[n], px = Math.max(13, Math.round(fs * 0.8));
+    const w = measure(str, px) + 18 * u, h = px + 12 * u;
+    plain(); ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(rx - w / 2, ry - h / 2, w, h);
+    ctx.strokeStyle = H.osd ? H.col : H.warn; ctx.lineWidth = Math.max(1, 1.2 * u); ctx.strokeRect(rx - w / 2, ry - h / 2, w, h);
+    tx(str, rx, ry, H.osd ? H.col : H.warn, 'center', px);
+    ga(0.6); tx('LAND ON THE REPEATERS', rx, ry + h * 0.5 + px * 0.9, H.osd ? H.col : H.dim, 'center', Math.max(12, Math.round(px * 0.78))); ga(1);
+  }
   function drawRadar(pl, sys) {
     const R = 64 * u, rx = W - R - 26 * u, ry = Hh - R - 26 * u;
+    if (rdDown) { radarDownTag(rx, ry, R); return; }
     const pp = pl && pl.pos; if (!pp) return;
     const rightX = -fwdZ, rightZ = fwdX;
     // disc
@@ -2495,6 +2545,7 @@ export function createHud(game) {
   function osdScope(pl, sys) {
     const pp = pl && pl.pos; if (!pp) return;
     const R = 54 * u, rx = W - R - 32 * u, ry = Hh - R - 34 * u, sm = Math.round(fs * 0.62);
+    if (rdDown) { radarDownTag(rx, ry, R); return; }
     const rightX = -fwdZ, rightZ = fwdX;
     plain(); ctx.beginPath(); ctx.arc(rx, ry, R, 0, 6.2832); ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.fill();
     ol(H.col, Math.max(1, 1.1 * u));

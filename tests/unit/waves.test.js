@@ -101,7 +101,12 @@ test('delayed groups spawn on time; remaining counts unspawned plus alive', () =
   run(game, 7, [waves]);
   assert.equal(en.list.filter(e => e.type === 'kamikaze').length, 0);
   run(game, 1.5, [waves]);
+  // from wave 2 raider groups stream in (streamGap apart): the second dive drone follows 7 s later
+  assert.equal(en.list.filter(e => e.type === 'kamikaze').length, 1);
+  assert.equal(waves.remaining, 5);
+  run(game, 7, [waves]);
   assert.equal(en.list.filter(e => e.type === 'kamikaze').length, 2);
+  assert.equal(en.list.filter(e => e.type === 'scout').length, 3);
   assert.equal(waves.remaining, 5);
   en.kill(en.list[0], 'ram'); run(game, 0.1, [waves]);
   assert.equal(waves.remaining, 4);
@@ -218,8 +223,8 @@ test('safety timeout is tunable and measured from the last spawn', () => {
   const old = TUNING.waves.safetyTimeout;
   TUNING.waves.safetyTimeout = 20;
   try {
-    waves.skip(); en.killAll(); waves.skip(); // wave 2: last spawn at +8 s
-    run(game, 25, [waves]);
+    waves.skip(); en.killAll(); waves.skip(); // wave 2: last spawn (the streamed second dive drone) at +15 s
+    run(game, 32, [waves]);
     assert.equal(en.killed.filter(k => k[1] === 'despawn').length, 0);
     run(game, 5, [waves]);
     assert.equal(en.killed.filter(k => k[1] === 'despawn').length, 5);
@@ -233,7 +238,7 @@ test('skip() jumps to the next wave and despawns leftovers', () => {
   waves.skip();
   assert.equal(waves.index, 2); assert.equal(waves.state, 'active');
   assert.equal(en.killed.filter(k => k[1] === 'despawn').length, 3);
-  assert.equal(en.list.length, 3, 'wave 2 first group spawned');
+  assert.equal(en.list.length, 1, 'wave 2 first raider of the streamed group spawned');
 });
 
 test('does not advance while the game is not playing', () => {

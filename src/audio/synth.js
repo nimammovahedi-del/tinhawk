@@ -19,6 +19,13 @@
 //   scramble         330-494 Hz   sawtooth, LP 1.1 kHz         2 x (rising pair)
 //   comms*           0.5-1.3 kHz  voice-band chirps by kind    squelch plus a 3 to 10 chirp train
 //   enemyEscaped     1.2 kHz->250 pitched doppler whoosh       swell then long fade
+// enemy cues (positioned, sfx bus) for content round 2:
+//   chaffFwump       0.2-8 kHz    noise puff + foil ticks + hiss  soft puff, scattered crinkles, 4 static chops (0.45 s)
+//   tetherSnap       0.3-3 kHz    HP crack + falling square zap   one instant snap (cut: + 9-tick crackle tail, 100 Hz buzz)
+//   tetherCharge     420->2.3 kHz two detuned triangles (beating) one continuous rising whine for `seconds`, click at the end
+//   linkTink         2.9-12 kHz   glassy inharmonic sines + thud  tink, thud 0.035 s later (ramDeflect is 560 Hz metal)
+//   runnerSpoolDown  1.1k->300 Hz saw + falling noise whoosh      one 0.75 s fall
+//   runnerAttack     160->1 kHz   saw + rising noise rush         one 0.3 s rise, hard stop
 
 const MIN = 0.0001;
 
@@ -865,6 +872,87 @@ export function heavyClank(ctx, dest, t) {
   return end - t;
 }
 
+// ---------- content round 2: decoy, tether pair, runner ----------
+
+/**
+ * Decoy burst into chaff: a papery foil "fwump" (soft noise puff, no tone, no metal ring), a scatter of tiny foil
+ * crinkles, and a short stutter of radio static. strength 0..1 (the decoy's chaff.static) scales the static.
+ */
+export function chaffFwump(ctx, dest, t, { strength = 0.55 } = {}) {
+  const r = rng(31), st = cl(Number.isFinite(strength) ? strength : 0.55, 0.2, 1);
+  // the puff: low brown-noise body plus a papery mid band, both with a soft (not percussive) attack
+  let end = noiseBurst(ctx, dest, t, { kind: 'brown', a: 0.018, d: 0.26, peak: 0.46, filter: { type: 'lowpass', f0: 900, f1: 240, q: 0.7, dur: 0.26 } });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.012, d: 0.17, peak: 0.22, filter: { type: 'bandpass', f0: 650, f1: 1900, q: 0.8, dur: 0.17 } }));
+  // foil crinkle: tiny high ticks, denser at first
+  for (let i = 0; i < 8; i++) {
+    const tt = t + 0.02 + Math.pow(i / 8, 1.6) * 0.42 + r() * 0.02;
+    end = Math.max(end, noiseBurst(ctx, dest, tt, { a: 0.001, d: 0.008 + r() * 0.014, peak: (0.14 - i * 0.011) * (0.7 + r() * 0.3), filter: { type: 'bandpass', f0: 3800 + r() * 4200, q: 3 } }));
+  }
+  // radio static: four chopped bursts of wide band hiss in the feed
+  let x = 0.06;
+  for (let i = 0; i < 4; i++) {
+    const len = 0.02 + r() * 0.03;
+    end = Math.max(end, noiseBurst(ctx, dest, t + x, { a: 0.002, hold: len, d: 0.015, peak: 0.2 * st * (1 - i * 0.15), filter: { type: 'bandpass', f0: 2600 + r() * 1400, q: 0.45 } }));
+    x += len + 0.025 + r() * 0.03;
+  }
+  return end - t;
+}
+
+/** Tether link snaps. cut (the player flew through it): louder, with a crackling discharge and a falling mains-like buzz. */
+export function tetherSnap(ctx, dest, t, { cut = false } = {}) {
+  const k = cut ? 1.35 : 1;
+  let end = noiseBurst(ctx, dest, t, { a: 0.0005, d: 0.03, peak: 0.3 * k, filter: { type: 'highpass', f0: 2000, q: 0.7 } });
+  end = Math.max(end, voice(ctx, dest, t, { type: 'square', f0: 3200, f1: 300, dur: 0.05, a: 0.001, d: 0.06, peak: 0.13 * k, filter: { type: 'bandpass', f0: 2000, q: 1 } }));
+  end = Math.max(end, voice(ctx, dest, t, { f0: 180, f1: 70, dur: 0.08, a: 0.002, d: 0.1, peak: 0.18 * k }));
+  if (cut) {
+    const r = rng(57);
+    let x = 0.04;
+    for (let i = 0; i < 9; i++) {
+      end = Math.max(end, noiseBurst(ctx, dest, t + x, { a: 0.0008, d: 0.01 + r() * 0.015, peak: (0.16 - i * 0.014) * (0.6 + r() * 0.4), filter: { type: 'highpass', f0: 2500 + r() * 3500, q: 0.8 } }));
+      x += 0.025 + i * 0.012 + r() * 0.02;
+    }
+    end = Math.max(end, voice(ctx, dest, t + 0.02, { type: 'sawtooth', f0: 100, f1: 55, dur: 0.4, a: 0.005, hold: 0.12, d: 0.28, peak: 0.08, filter: { type: 'lowpass', f0: 900, q: 1 } }));
+  }
+  return end - t;
+}
+
+/** Tether relink coming: a rising charge whine over `seconds` (two detuned triangles, the beat speeds up), a click at the end. */
+export function tetherCharge(ctx, dest, t, { seconds = 1.2 } = {}) {
+  const s = cl(Number.isFinite(seconds) ? seconds : 1.2, 0.3, 3);
+  let end = voice(ctx, dest, t, { type: 'triangle', f0: 420, f1: 2300, dur: s, a: s * 0.7, hold: s * 0.25, d: 0.05, peak: 0.08 });
+  end = Math.max(end, voice(ctx, dest, t, { type: 'triangle', f0: 425, f1: 2370, dur: s, a: s * 0.7, hold: s * 0.25, d: 0.05, peak: 0.07 }));
+  end = Math.max(end, voice(ctx, dest, t, { type: 'sine', f0: 840, f1: 4600, dur: s, a: s * 0.8, hold: s * 0.15, d: 0.05, peak: 0.025 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + s, { a: 0.001, d: 0.02, peak: 0.1, filter: { type: 'bandpass', f0: 3000, q: 1.5 } }));
+  return end - t;
+}
+
+/** Ram on a linked tether drone: a glassy "tink" (high inharmonic sines, no metal clang), then a soft thud. */
+export function linkTink(ctx, dest, t) {
+  let end = 0;
+  [[1, 0.16, 0.35], [2.32, 0.07, 0.2], [4.25, 0.04, 0.12]].forEach(([m, pk, d]) => {
+    end = Math.max(end, voice(ctx, dest, t, { f0: 2900 * m, a: 0.0008, d, peak: pk }));
+  });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.0005, d: 0.006, peak: 0.1, filter: { type: 'highpass', f0: 6000 } }));
+  end = Math.max(end, voice(ctx, dest, t + 0.035, { f0: 130, f1: 55, dur: 0.12, a: 0.003, d: 0.16, peak: 0.3 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t + 0.035, { kind: 'brown', a: 0.003, d: 0.1, peak: 0.12, filter: { type: 'lowpass', f0: 400, q: 0.7 } }));
+  return end - t;
+}
+
+/** Runner slowing for a bend or the bridge: the fan whine spools down with a falling whoosh. */
+export function runnerSpoolDown(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 1100, f1: 300, dur: 0.75, a: 0.01, hold: 0.45, d: 0.3, peak: 0.13, filter: { type: 'lowpass', f0: 3000, f1: 600, q: 2, dur: 0.75 } });
+  end = Math.max(end, voice(ctx, dest, t, { type: 'triangle', f0: 1650, f1: 450, dur: 0.75, a: 0.01, hold: 0.4, d: 0.3, peak: 0.05 }));
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.01, hold: 0.4, d: 0.35, peak: 0.12, filter: { type: 'bandpass', f0: 2600, f1: 500, q: 1.2, dur: 0.75 } }));
+  return end - t;
+}
+
+/** Runner commits to its attack: one sharp, fast pitch rise with a rising rush, hard stop. */
+export function runnerAttack(ctx, dest, t) {
+  let end = voice(ctx, dest, t, { type: 'sawtooth', f0: 160, f1: 1000, dur: 0.28, a: 0.005, hold: 0.22, d: 0.06, peak: 0.16, filter: { type: 'lowpass', f0: 800, f1: 5000, q: 3, dur: 0.28 } });
+  end = Math.max(end, noiseBurst(ctx, dest, t, { a: 0.005, hold: 0.22, d: 0.06, peak: 0.12, filter: { type: 'bandpass', f0: 600, f1: 3500, q: 1.5, dur: 0.28 } }));
+  return end - t;
+}
+
 /** Registry used by audio.js, the audition page and the offline self-check. bus: sfx | alarm | radio | sting | static */
 export const SOUNDS = [
   { id: 'ram', fn: ram, opts: {}, bus: 'sfx' },
@@ -952,5 +1040,14 @@ export const SOUNDS = [
   { id: 'cricket', fn: cricket, opts: {}, bus: 'amb' },
   { id: 'owlCall', fn: owlCall, opts: {}, bus: 'amb' },
   { id: 'farBark', fn: farBark, opts: {}, bus: 'amb' },
+  { id: 'chaffFwump', fn: chaffFwump, opts: { strength: 0.55 }, bus: 'sfx' },
+  { id: 'tetherSnap', fn: tetherSnap, opts: {}, bus: 'sfx' },
+  { id: 'tetherSnapCut', fn: tetherSnap, opts: { cut: true }, bus: 'sfx' },
+  { id: 'tetherCharge', fn: tetherCharge, opts: { seconds: 1.2 }, bus: 'sfx' },
+  { id: 'linkTink', fn: linkTink, opts: {}, bus: 'sfx' },
+  { id: 'runnerSpoolDown', fn: runnerSpoolDown, opts: {}, bus: 'sfx' },
+  { id: 'runnerAttack', fn: runnerAttack, opts: {}, bus: 'sfx' },
 ];
+/** The content-round-2 one-shots (decoy, tether pair, runner). */
+export const CONTENT2_SOUNDS = ['chaffFwump', 'tetherSnap', 'tetherSnapCut', 'tetherCharge', 'linkTink', 'runnerSpoolDown', 'runnerAttack'];
 export const SOUND_BY_ID = Object.fromEntries(SOUNDS.map(s => [s.id, s]));

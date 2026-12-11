@@ -49,6 +49,13 @@ export function createAutopilot(game) {
     if (!seenAt.has(e)) seenAt.set(e, now);
     return now - seenAt.get(e) >= (marked ? 0 : (dp < range ? 0.6 : 1.8) + P.react);
   }
+  // Long Watch only: a hunter comes to you, so a pilot defending the sites does not chase one across the
+  // valley while raiders are inbound (probe: average and strong spent 25-35 % of a run on hunter chases with no
+  // kill). The weak pilot ('nearest') still chases whatever is closest.
+  function endlessBias(e, dp) {
+    if (P.pick === 'nearest' || !e.def?.huntsPlayer || dp < 150) return 0;
+    return 700;
+  }
   function pick() {
     const list = game.enemies?.list, p = game.player; let best = null, bestS = Infinity;
     if (!list || !P.attack) return null;
@@ -72,6 +79,7 @@ export function createAutopilot(game) {
       else s = dp + dt * 1.2 + armour + (ap.target === e ? -120 : 0);
       if (objE && P.pick !== 'nearest' && (e === objE || e.parent === objE)) s -= 300;
       if (e.tag === 'teach' && !P.smart) s += 600;     // the radio calls it optional: only a confident pilot goes for it
+      if (game.mode === 'endless') s += endlessBias(e, dp);
       if (s < bestS) { bestS = s; best = e; }
     }
     return best;

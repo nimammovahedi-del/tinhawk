@@ -6,6 +6,7 @@
 import { LAYOUT } from '../world/layout.js';
 import { heightAt, RIVER, LAKE, GORGE, lakeField, WATER_LEVEL } from '../world/terrain.js';
 import { MISSIONS, missionById } from '../missions/missions.js';
+import { markSvg } from './brand.js';
 import { applyKeys, keysOf, defaultKeysOf, keyLabel, REBINDABLE, RESERVED_KEYS } from '../core/input.js';
 
 const THEMES = [['A', 'Sunrise'], ['B', 'Analog feed'], ['C', 'Toon'], ['D', 'Neon']];
@@ -17,7 +18,7 @@ const FALLBACK = {
 const BEST_KEY = 'fpv-interceptor-best';
 /** The game's display name, in one place so it can be swapped. The last word is drawn in the accent colour. */
 export const GAME_TITLE = 'Tinhawk';
-const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy' };
+const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy', decoy: 'Decoy', tether: 'Tether', runner: 'Runner' };
 const SKILL_NAMES = {
   lowpass: 'Low pass', threadgap: 'Threaded a gap', underbridge: 'Under the bridge', gorgerun: 'Gorge run', diveram: 'Dive ram',
   headon: 'Head-on ram', boostram: 'Boost ram', highg: 'High-g ram', butter: 'Butter landing', chain: 'Kill chain',
@@ -140,9 +141,24 @@ export function createMenus(game) {
     try { b = Math.max(b, Number(localStorage.getItem(BEST_KEY)) || 0); } catch (e) { /* ignore */ }
     return b;
   }
-  function campaignList() {
+  // ---- mission packs, challenge cards, Long Watch table (game.campaign / game.systems.score)
+  let packSel = 1, lwPlace = 0, lwPlaceT = 0;
+  if (game.events) game.events.on('longwatch:record', p => { lwPlace = (p && p.place) || 0; lwPlaceT = performance.now(); });
+  const isChallenge = id => { const d = missionById(id); return !!d && d.kind === 'challenge'; };
+  const packOf = id => { const d = missionById(id); return d && d.pack === 2 ? 2 : 1; };
+  function packList() { try { return game.campaign && game.campaign.packs ? game.campaign.packs() : null; } catch (e) { return null; } }
+  function challengeList() { try { return game.campaign && game.campaign.challenges ? game.campaign.challenges() || [] : []; } catch (e) { return []; } }
+  function lwBests() { try { const sc = game.systems && game.systems.score; return sc && sc.longWatchBests ? sc.longWatchBests() || [] : []; } catch (e) { return []; } }
+  function bestsTable(rows, hi) {
+    if (!rows.length) return '<p class="fm-sub fm-empty">No watches flown yet. Your five best appear here.</p>';
+    let h = '<table class="fm-bests"><thead><tr><th>#</th><th>Wave</th><th>Score</th><th>Time</th><th>Kills</th><th>Date</th></tr></thead><tbody>';
+    rows.forEach((r, i) => { h += `<tr${i === hi ? ' class="fm-hirow"' : ''}><td>${i + 1}</td><td>${fmt(r.wave)}</td><td>${fmt(r.score)}</td><td>${clock(r.time)}</td><td>${fmt(r.kills)}</td><td>${esc(String(r.date || '').slice(0, 10))}</td></tr>`; });
+    return h + '</tbody></table>';
+  }
+  function campaignList(pack = 1) {
     let list = null;
-    try { list = game.campaign && game.campaign.list ? game.campaign.list() : null; } catch (e) { list = null; }
+    try { list = game.campaign && game.campaign.list ? game.campaign.list(pack) : null; } catch (e) { list = null; }
+    if (pack !== 1) return list || [];
     if (!list || !list.length) list = MISSIONS.map((m, i) => ({ id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: i === 0, medal: null, best: 0, done: false }));
     return list;
   }
@@ -221,6 +237,33 @@ export function createMenus(game) {
     return h + `</table>${btn(ctlFull ? 'Fewer controls' : 'Full controls', 'ctlfull', 'data-small')}`;
   }
 
+  /** Compact briefing for a challenge card: the one rule in large type, then the short brief and the medal lines. */
+  function challengeBrief(id, d) {
+    const c = challengeList().find(x => x.id === id) || {};
+    const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
+    const brief = (d.briefing || []).filter(p => p && !/^Win: /.test(p)).map(p => `<p>${esc(nb(p))}</p>`).join('');
+    const rl = d.rules || {};
+    let objH = '';
+    for (const o of d.objectives || []) if (!o.hidden) objH += `<li class="${o.kind === 'bonus' ? 'fm-bonus' : ''}">${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(nb(o.text))}</li>`;
+    return `${header('CHALLENGE // C' + esc(d.index || ''), esc(cond[0]).toUpperCase())}
+      <div class="fm-panel fm-narrow fm-cbrief" style="width:min(900px,94vw)">
+        <p class="fm-kicker">Challenge ${esc(d.index || '')}${rl.length ? ' // ' + esc(rl.length) : ''}</p>
+        <h1 class="fm-big">${esc(d.name || id)}</h1>
+        ${d.tagline ? `<p class="fm-tagline">${esc(d.tagline)}</p>` : ''}
+        <div class="fm-rulebox fm-rulebig"><span class="fm-rulelab">The rule</span><b>${esc(nb(d.rule || ''))}</b></div>
+        <div class="fm-btext">${brief}</div>
+        ${objH ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objH}</ul>` : ''}
+        <table class="fm-facts">
+          ${rl.lose ? `<tr><td>Ends if</td><td>${esc(nb((rl.lose || []).map(cap).join('; ')))}</td></tr>` : ''}
+          <tr><td>Conditions</td><td>${esc(cond[0])}${cond[1] ? ` <small>${esc(cond[1])}</small>` : ''}</td></tr>
+          <tr><td>Airframes</td><td>${esc(d.airframes != null ? d.airframes : 1)}</td></tr>
+          ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
+        </table>
+        ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
+        <div class="fm-row">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'challenges', 'data-back')}<span class="fm-hint">${esc(rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
+      </div>${hints('back')}`;
+  }
+
   function failText(r) {
     const t = r.reasonText;
     if (t && !/^Mission (failed|complete)\.?$/i.test(t)) return t;
@@ -240,27 +283,32 @@ export function createMenus(game) {
       const done = list.filter(m => m.done).length, medals = list.filter(m => m.medal).length;
       const next = list.find(m => m.unlocked && !m.done) || list[0];
       const tw = GAME_TITLE.trim().split(/\s+/), tLast = tw.pop();
+      const ch = challengeList(), chDone = ch.filter(c => c.done).length, chOpen = ch.some(c => c.unlocked);
       return `${header('GROUND STATION', 'LINK STANDBY')}
       <div class="fm-panel fm-title">
         <p class="fm-kicker">Valley defence // interceptor drone</p>
-        <h1 class="fm-h1">${tw.length ? esc(tw.join(' ')) + ' ' : ''}<em>${esc(tLast)}</em></h1>
+        <h1 class="fm-h1 fm-brandh">${markSvg('fm-mark', osd)}<span>${tw.length ? esc(tw.join(' ')) + ' <em>' + esc(tLast) + '</em>' : esc(tLast)}</span></h1>
         <p class="fm-premise">Hostile drones are raiding a quiet mountain valley. You fly a first-person interceptor: take off from a launch pad, hunt them down and <b>ram</b> them out of the sky before they reach what you defend. Land back on a pad to recharge.</p>
         <nav class="fm-menu">
           ${btn(`Campaign <small>${done}/${list.length} complete${next ? ' - next: ' + esc(next.name) : ''}</small>`, 'campaign', 'data-primary')}
-          ${btn('Long Watch <small>endless waves, all three sites</small>', 'endless')}
+          ${btn('Long Watch <small>endless waves, all three sites</small>', 'longwatch')}
+          ${ch.length ? btn(`Challenges <small>${chOpen ? `${chDone}/${ch.length} cleared, one rule each` : esc((ch[0] && ch[0].lockText) || 'locked')}</small>`, 'challenges') : ''}
           ${game.hangar ? btn(`Hangar <small>airframe: ${esc(frameName())}</small>`, 'hangar') : ''}
           ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
           ${btn('Controls <small>keyboard and gamepad</small>', 'controls')}
+          <div class="fm-foot fm-navstats">
+            <div class="fm-best"><b>${fmt(bestScore())}</b><span>Long Watch best</span></div>
+            <div class="fm-best"><b>${medals}/${list.length}</b><span>Medals</span></div>
+          </div>
         </nav>
-        <div class="fm-row fm-foot">
-          <div class="fm-best"><b>${fmt(bestScore())}</b><span>Long Watch best</span></div>
-          <div class="fm-best"><b>${medals}/${list.length}</b><span>Medals</span></div>
-        </div>
       </div>${hints()}`;
     },
 
     missions() {
-      const list = campaignList();
+      const packs = packList();
+      if (packs) { const ps = packs.find(p => p.id === packSel); if (!ps || !ps.unlocked) packSel = 1; } else packSel = 1;
+      const list = campaignList(packSel), pk = packs && packs.find(p => p.id === packSel);
+      const tabs = packs && packs.length > 1 ? `<div class="fm-tabs" role="tablist">${packs.map(p => btn(`${esc(p.name)} <small>${p.unlocked ? p.done + '/' + p.total + ' done' : esc(p.lockText || 'locked')}</small>`, p.unlocked ? 'pack' : 'packlocked', `data-id="${p.id}" role="tab" aria-selected="${p.id === packSel}"${p.id === packSel ? ' data-on' : ''}${p.unlocked ? '' : ' data-lockedtab'}`)).join('')}</div>` : '';
       let cards = '';
       for (let li = 0; li < list.length; li++) {
         const m = list[li], lock = !m.unlocked, pm = list[li - 1];
@@ -268,15 +316,16 @@ export function createMenus(game) {
         cards += `<button class="fm-card fm-nav${lock ? ' fm-locked' : ''}${m.done ? ' fm-done' : ''}" data-act="${lock ? 'locked' : 'brief'}" data-id="${esc(m.id)}" ${lock ? 'aria-disabled="true"' : ''}>
           <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
           <span class="fm-cname">${esc(m.name)}</span>
-          <span class="fm-tag">${esc(lock ? 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.' : m.tagline || '')}</span>
+          <span class="fm-tag">${esc(lock ? (packSel === 2 ? (pk && pk.lockText) || 'Locked' : 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.') : m.tagline || '')}</span>
           ${lock ? '' : `<span class="fm-ccond">${esc(condName(m))}</span>`}
           <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>${m.attempts ? `<span class="fm-cbest">TRIES ${m.attempts}</span>` : ''}`}</span>
           ${netUnlock || m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
           ${m.assistOffered ? '<span class="fm-tag fm-note fm-assistnote">Reduced threat available</span>' : ''}
         </button>`;
       }
-      return `${header('CAMPAIGN // SELECT MISSION', 'MISSIONS ' + list.filter(m => m.done).length + '/' + list.length)}
+      return `${header((packSel === 2 ? 'PACK 2' : 'CAMPAIGN') + ' // SELECT MISSION', 'MISSIONS ' + list.filter(m => m.done).length + '/' + list.length)}
       <div class="fm-panel fm-wide">
+        ${tabs}
         <div class="fm-cards">${cards}</div>
         <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
       </div>${hints('back')}`;
@@ -285,6 +334,8 @@ export function createMenus(game) {
     briefing(data) {
       const id = (data && data.id) || 'm1';
       const d = missionById(id) || {};
+      if (d.kind === 'challenge') return challengeBrief(id, d);
+      if (d.pack === 2) packSel = 2;
       const launch = padById((d.pads || [])[0]);
       const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
       const paras = d.briefing && d.briefing.length ? d.briefing
@@ -391,13 +442,16 @@ export function createMenus(game) {
       for (const p of r.ratingParts || []) rating += `<span><i>${esc(p.label)}</i>${fmt(p.points)}</span>`;
       const rv = r.rating != null ? r.rating : r.score || 0;
       const medalNext = d.medals ? MEDALS.find(k => d.medals[k] != null && rv < d.medals[k]) : null;
-      return `${header('DEBRIEF // MISSION ' + String(d.index || '').padStart(2, '0'), ok ? 'MISSION COMPLETE' : 'MISSION FAILED')}
+      const chal = d.kind === 'challenge' || r.kind === 'challenge', broken = chal && r.reason === 'rule';
+      const word = chal ? 'Challenge' : 'Mission';
+      const ruleBox = chal && d.rule ? `<div class="fm-rulebox${broken ? ' fm-broken' : ''}"><span class="fm-rulelab">The rule</span><b>${esc(nb(d.rule))}</b><span class="fm-rulestate">${broken ? 'Broken' : ok ? 'Kept' : 'Kept, but the card was lost'}</span></div>` : '';
+      return `${header('DEBRIEF // ' + (chal ? 'CHALLENGE C' + esc(d.index || '') : 'MISSION ' + String(d.index || '').padStart(2, '0')), ok ? word.toUpperCase() + ' COMPLETE' : broken ? 'RULE BROKEN' : word.toUpperCase() + ' FAILED')}
       <div class="fm-panel fm-wide fm-debrief">
         <div class="fm-dhead">
           ${medal(r.medal, true)}
           <div>
             <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
-            <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? 'Mission complete' : 'Mission failed'}</h1>
+            <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? word + ' complete' : broken ? 'Rule broken' : word + ' failed'}</h1>
             ${assist ? '<span class="fm-tagbox">Reduced threat</span>' : ''}
             <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - ${medalNext} at ${fmt(d.medals[medalNext])} (you: ${fmt(r.rating != null ? r.rating : r.score || 0)})` : '') : esc(reason)}</p>
             ${r.tip ? `<p class="fm-tip">${esc(r.tip)}</p>` : ''}
@@ -405,12 +459,14 @@ export function createMenus(game) {
             ${missed.length && ok ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
           </div>
         </div>
+        ${ruleBox}
         <div class="fm-stats">
-          <div class="fm-stat fm-hi"><b>${fmt(r.score)}</b><span>Score</span></div>
+          ${chal && r.stat ? `<div class="fm-stat fm-hi fm-statwide"><b>${esc(r.stat)}</b><span>This run</span></div>` : ''}
+          <div class="fm-stat${chal && r.stat ? '' : ' fm-hi'}"><b>${fmt(r.score)}</b><span>Score</span></div>
           <div class="fm-stat"><b>${timeStr}</b><span>Time${par && ok ? (under ? ' - under par' : ' - over par') : ''}</span></div>
           <div class="fm-stat"><b>${fmt(total)}</b><span>Drones downed</span></div>
           <div class="fm-stat"><b>${fmt(st.rams)}</b><span>Rams${st.boostedRams ? ' (' + fmt(st.boostedRams) + ' boosted)' : ''}</span></div>
-          <div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Airframes lost</span></div>
+          ${chal && r.stat ? '' : `<div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Airframes lost</span></div>`}
         </div>
         <div class="fm-dcols">
           <div>${objs ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objs}</ul>` : ''}</div>
@@ -425,9 +481,9 @@ export function createMenus(game) {
           ${data && data.next && !cc ? btn('Next mission', 'next', 'data-primary') : ''}
           ${btn('Retry', 'retry', (data && data.next) || cc ? '' : 'data-primary')}
           ${!ok && !cc && assistOffered(r.missionId) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}
-          ${cc ? '' : btn('Missions', 'abort', 'data-back')}
+          ${cc ? '' : chal ? btn('Challenges', 'abortc', 'data-back') : btn('Missions', 'abort', 'data-back')}
         </div>
-      </div>${hints('missions')}`;
+      </div>${hints(chal ? 'challenges' : 'missions')}`;
     },
 
     gameover(data) {
@@ -441,6 +497,9 @@ export function createMenus(game) {
       let kills = '', total = 0;
       for (const k in by) { if (typeof by[k] !== 'number') continue; total += by[k]; kills += `<span><i>${esc(TYPE_NAMES[k] || k)}</i>${by[k]}</span>`; }
       const newBest = score > 0 && score >= best;
+      const lwB = lwBests();
+      let hiB = performance.now() - lwPlaceT < 20000 && lwPlace > 0 ? lwPlace - 1 : -1;
+      if (hiB < 0 && lwB.length) { let k = 0; for (let i = 1; i < lwB.length; i++) if (String(lwB[i].date) > String(lwB[k].date)) k = i; if (lwB[k].score === Math.round(score || 0)) hiB = k; }
       return `${header('LONG WATCH // END OF WATCH', 'SIGNAL LOST')}
       <div class="fm-panel fm-narrow" style="width:min(680px,94vw)">
         <p class="fm-kicker">Long Watch over</p>
@@ -455,8 +514,45 @@ export function createMenus(game) {
           <div class="fm-stat"><b>${clock(st.time)}</b><span>Time</span></div>
         </div>
         ${kills ? `<div class="fm-kills">${kills}</div>` : ''}
+        <h3 class="fm-h3">Personal bests${hiB >= 0 ? ` <small>- this watch placed #${hiB + 1}</small>` : ''}</h3>
+        ${bestsTable(lwB, hiB)}
         <div class="fm-row">${btn('Restart', 'restart', 'data-primary')}${btn('Title', 'title', 'data-back')}</div>
       </div>${hints('title')}`;
+    },
+
+    challenges() {
+      const list = challengeList(), allLocked = list.length && list.every(c => !c.unlocked);
+      let cards = '';
+      for (const c of list) {
+        const lock = !c.unlocked, n = String(c.id || '').replace(/^c/i, '');
+        cards += `<button class="fm-card fm-chal fm-nav${lock ? ' fm-locked' : ''}${c.done ? ' fm-done' : ''}" data-act="${lock ? 'chlocked' : 'brief'}" data-id="${esc(c.id)}" ${lock ? 'aria-disabled="true"' : ''}>
+          <span class="fm-num">C${esc(n)}</span>
+          <span class="fm-cname">${esc(c.name)}</span>
+          <span class="fm-crule">${esc(nb(c.rule || ''))}</span>
+          ${lock ? '' : `<span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>`}
+          <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span>${allLocked ? '' : `<span class="fm-funlock">${esc(c.lockText || '')}</span>`}` : medal(c.medal) + `<span class="fm-cbest">${c.bestStat ? esc(c.bestStat) : c.best ? 'BEST ' + fmt(c.best) : c.done ? 'DONE' : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}`}</span>
+        </button>`;
+      }
+      return `${header('CHALLENGES // ONE RULE EACH', 'CLEARED ' + list.filter(c => c.done).length + '/' + list.length)}
+      <div class="fm-panel fm-wide">
+        <p class="fm-sub">Short runs of two to three minutes, one airframe, one rule. Break the rule and the card ends at once.</p>
+        ${allLocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(list[0].lockText || 'not open yet')}</p>` : ''}
+        <div class="fm-cards">${cards || '<p class="fm-sub">No challenge cards in this build.</p>'}</div>
+        <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
+      </div>${hints('back')}`;
+    },
+
+    longwatch() {
+      const b = lwBests();
+      return `${header('LONG WATCH', 'ENDLESS')}
+      <div class="fm-panel fm-narrow" style="width:min(760px,94vw)">
+        <p class="fm-kicker">Endless waves, all three sites</p>
+        <h1 class="fm-big">Long Watch</h1>
+        <p class="fm-sub">Hold Brindle Hollow, Kessler Station and Relay Hill against wave after wave. The watch ends when a site falls. Every few waves a heavier raid comes in.</p>
+        <h3 class="fm-h3">Personal bests</h3>
+        ${bestsTable(b, -1)}
+        <div class="fm-row">${btn('Start watch', 'endless', 'data-primary')}${btn('Back', 'title', 'data-back')}</div>
+      </div>${hints('back')}`;
     },
 
     hangar(data) {
@@ -918,6 +1014,16 @@ export function createMenus(game) {
     switch (a) {
       case 'campaign': show('missions'); break;
       case 'endless': emit('ui:start'); break;
+      case 'longwatch': show('longwatch'); break;
+      case 'challenges': show('challenges'); break;
+      case 'abortc': emit('ui:menu', { menu: 'challenges' }); break;
+      case 'pack': packSel = +el.dataset.id || 1; show('missions'); focusEl(root.querySelector('[data-act="pack"][data-on]')); break;
+      case 'packlocked': case 'chlocked': {
+        const m = root.querySelector('[data-msg]');
+        const t = el.dataset.act === 'packlocked' ? ((packList() || []).find(p => String(p.id) === el.dataset.id) || {}).lockText : (challengeList()[0] || {}).lockText;
+        if (m) m.textContent = 'Locked: ' + (t || 'not open yet');
+        el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break;
+      }
       case 'settings': show('settings'); break;
       case 'controls': bindWait = null; bindMsg = ''; show('controls'); break;
       case 'rebind': bindWait = el.dataset.action; bindMsg = 'Press the new key for ' + (ACTION_NAMES[bindWait] || bindWait) + '. Esc cancels.'; show('controls'); break;
@@ -932,7 +1038,7 @@ export function createMenus(game) {
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
       case 'brief': show('briefing', { id: el.dataset.id }); break;
-      case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
+      case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = packSel === 2 ? 'Locked: ' + (((packList() || []).find(p => p.id === 2) || {}).lockText || 'not open yet') : 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
       case 'hangar': {
         if (!game.hangar) break;

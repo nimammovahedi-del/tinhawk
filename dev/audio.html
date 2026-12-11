@@ -74,16 +74,16 @@ const game = makeGame();
 const audio = createAudio(game);
 window.audio = audio; window.game = game;
 
-const ENEMY_TYPES = ['scout', 'kamikaze', 'bomber', 'swarmlet', 'jammer', 'hunter', 'courier', 'heavy', 'carrier'];
+const ENEMY_TYPES = ['scout', 'kamikaze', 'bomber', 'swarmlet', 'jammer', 'hunter', 'courier', 'heavy', 'carrier', 'decoy', 'tether', 'runner'];
 const mkEnemy = (type, i) => ({ id: i, type, alive: true, pos: new THREE.Vector3(), vel: new THREE.Vector3() });
 const fakeEnemies = ENEMY_TYPES.map(mkEnemy);
 let enemyShow = new Set();
 const ui = {
-  az: 40, dist: 60, speed: 30, thrust: 0.5, gLoad: 1, agl: 40, vy: 0, signal: 1, battery: 1, rain: 0, gust: 0, wind: 0, jammed: 0, intensity: 0,
+  az: 40, dist: 60, link: 16, speed: 30, thrust: 0.5, gLoad: 1, agl: 40, vy: 0, signal: 1, battery: 1, rain: 0, gust: 0, wind: 0, jammed: 0, intensity: 0,
   armed: true, grounded: false, landed: false, boost: false, alive: true, hit: false,
 };
 const SL = [['thrust', 0, 1, 0.01], ['speed', 0, 90, 1], ['gLoad', 0, 7, 0.1], ['agl', 0, 100, 1], ['vy', -30, 20, 1], ['wind', 0, 30, 0.5], ['gust', 0, 1, 0.01],
-  ['rain', 0, 1, 0.01], ['jammed', 0, 1, 0.01], ['intensity', 0, 1, 0.01], ['signal', 0, 1, 0.01], ['battery', 0, 1, 0.01], ['az', -180, 180, 1], ['dist', 1, 300, 1]];
+  ['rain', 0, 1, 0.01], ['jammed', 0, 1, 0.01], ['intensity', 0, 1, 0.01], ['signal', 0, 1, 0.01], ['battery', 0, 1, 0.01], ['az', -180, 180, 1], ['dist', 1, 300, 1], ['link', 0, 46, 1]];   // link: tether pair span (m), the hum's beat rises with it
 const CB = [['armed', 'armed'], ['grounded', 'grounded'], ['landed', 'landed (recharge hum)'], ['boost', 'boosting'], ['alive', 'player alive'], ['hit', 'hit-stop (time.scale 0.2)']];
 const sliderEls = {}, checkEls = {};
 function sliders() {
@@ -154,6 +154,13 @@ const PRESETS = {
   sb.onclick = () => { audio.unlock(); const e = fakeEnemies[5]; const on = !e.runArmed; if (on) enemyShow.add(e.type); e.runArmed = on; e.attackEta = on ? 1.5 : -1; sb.style.background = on ? '#3a6a3a' : ''; };
   document.getElementById('oneshots').after(sb);
   box.appendChild(b);
+  // tether survivor: the voice jumps to the strained rising whine (fires tether:frantic so the rise restarts)
+  const tf = document.createElement('button'); tf.textContent = 'tether frantic on / off';
+  tf.onclick = () => { audio.unlock(); const e = fakeEnemies[ENEMY_TYPES.indexOf('tether')]; e.frantic = !e.frantic; if (e.frantic) { enemyShow.add('tether'); game.events.emit('tether:frantic', { enemy: e, lost: null, cause: 'ram' }); } tf.style.background = e.frantic ? '#3a6a3a' : ''; };
+  box.appendChild(tf);
+  const tl = document.createElement('button'); tl.textContent = 'tether link up / down';
+  tl.onclick = () => { audio.unlock(); const e = fakeEnemies[ENEMY_TYPES.indexOf('tether')]; e.linked = e.linked === false; tl.style.background = e.linked === false ? '#6a3a3a' : ''; };
+  box.appendChild(tl);
 })();
 window.showEnemies = types => { enemyShow = new Set(types); };
 
@@ -180,6 +187,7 @@ function frame() {
   applyState(game, ui);
   game.enemies.list = fakeEnemies.filter(e => enemyShow.has(e.type));
   fakeEnemies.forEach((e, i) => {
+    if (e.type === 'tether') e.linkDist = ui.link;
     const a = t * (0.4 + i * 0.1) + i * 1.7, r = 25 + i * 12;
     e.pos.set(Math.sin(a) * r, 5, Math.cos(a) * r);
     e.vel.set(Math.cos(a) * r * (0.4 + i * 0.1), 0, -Math.sin(a) * r * (0.4 + i * 0.1));
@@ -247,6 +255,17 @@ function buttons() {
     ['enemy:lockon', () => ({ enemy: fakeEnemies[5] })], ['enemy:lockoff', () => ({ enemy: fakeEnemies[5] })],
     ['enemy:escaped', () => ({ enemy: fakeEnemies[6] })],
     ['ram:deflect', () => ({ enemy: { pos: evPos() }, speed: 25, need: 42 })],
+    // content round 2: decoy, tether pair, runner
+    ['decoy:chaff', () => ({ enemy: { type: 'decoy', pos: evPos() }, pos: evPos(), static: 0.55, time: 0.45, radius: 14 }), ' (chaff fwump)'],
+    ['ram', () => ({ enemy: { type: 'decoy', pos: evPos() }, pos: evPos(), speed: 40, damage: 1, killed: true, boosted: false, chaff: true }), ' (decoy: chaff, no crunch)'],
+    ['tether:break', () => ({ enemy: { pos: evPos() }, partner: { pos: evPos().add(new THREE.Vector3(20, 0, 0)) }, cause: 'stretch', time: 6 }), ' (stretch snap)'],
+    ['tether:break', () => ({ enemy: { pos: evPos() }, partner: { pos: evPos().add(new THREE.Vector3(20, 0, 0)) }, cause: 'cut', time: 9 }), ' (cut snap)'],
+    ['enemy:telegraph', () => ({ id: 1, type: 'tether-relink', enemy: { pos: evPos() }, time: 1.2 }), ' (tether relink charge)'],
+    ['enemy:immune', () => ({ enemy: { pos: evPos() }, cause: 'ram', reason: 'link' }), ' (link tink)'],
+    ['bump', () => ({ enemy: { pos: evPos() }, pos: evPos(), speed: 20, immune: true, shield: 'link' }), ' (link shield bump)'],
+    ['tether:frantic', () => ({ enemy: fakeEnemies[ENEMY_TYPES.indexOf('tether')], lost: null, cause: 'ram' }), ' (marks the voice; toggle the frantic button to hear it)'],
+    ['enemy:telegraph', () => ({ id: 1, type: 'runner-slow', enemy: { pos: evPos() }, reason: 'bridge', time: 2.5, pos: evPos() }), ' (runner spool-down)'],
+    ['enemy:telegraph', () => ({ id: 1, type: 'runner-attack', enemy: { pos: evPos() }, time: 2 }), ' (runner attack rise)'],
   ];
   const ev = document.getElementById('events');
   for (const [name, mk, suffix] of E) {
@@ -433,7 +452,11 @@ const SCEN = () => [
       }
     }],
 ];
-const ENEMY_SCEN = ENEMY_TYPES.map(ty => [`enemy-${ty}`, 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, [ty]); }, null]);
+const ENEMY_SCEN = [...ENEMY_TYPES.map(ty => [`enemy-${ty}`, 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, [ty]); }, null]),
+  ['enemy-tether-stretched', 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, ['tether']); g.enemies.list[0].linkDist = 40; }, null],
+  ['enemy-tether-frantic', 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, ['tether']); g.enemies.list[0].frantic = true; }, null],
+  ['enemy-runner-flyby', 2.5, g => { applyState(g, { ...REST, armed: false, grounded: true, thrust: 0, speed: 0 }); g.player.state = 'ready'; withEnemies(g, ['runner']); g.enemies.list[0].pos.set(-40, 5, -8); g.enemies.list[0].vel.set(38, 0, 0); },
+    (tt, g) => { g.enemies.list[0].pos.x = -40 + 38 * tt; }]];
 
 window.__scenario = scenario; window.__SCEN = SCEN; window.__REST = REST; window.__applyState = applyState;
 function bandPower(buf, from, to, f0, f1) {
@@ -526,7 +549,7 @@ async function survival() {
     report.alarmMargins = await alarmMargins();
     report.similarity = await similarity();
     const vecOf = n => (report.scenarios.find(x => x.name === n) || {}).vec;
-    report.voicePairs = [['enemy-scout', 'enemy-kamikaze'], ['enemy-heavy', 'enemy-carrier']].map(([x, y]) => ({ pair: x + '/' + y, spec: +corr(vecOf(x), vecOf(y)).toFixed(2) }));
+    report.voicePairs = [['enemy-scout', 'enemy-kamikaze'], ['enemy-heavy', 'enemy-carrier'], ['enemy-decoy', 'enemy-bomber'], ['enemy-runner', 'enemy-courier'], ['enemy-tether', 'enemy-heavy']].map(([x, y]) => ({ pair: x + '/' + y, spec: +corr(vecOf(x), vecOf(y)).toFixed(2) }));
     for (const sc of report.scenarios) { delete sc.vec; delete sc.buf; }
     report.worstPair = report.similarity[0];
     report.survival = await survival();
