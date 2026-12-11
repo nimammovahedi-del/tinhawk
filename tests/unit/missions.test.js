@@ -431,7 +431,7 @@ test('signal: link stays above 0.5 along the gorge, the river trench and at the 
 function memStore() { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), map: m }; }
 test('campaign: m1 unlocked, each mission unlocks after the previous is complete; medals keep the best', () => {
   const storage = memStore();
-  const c = createCampaign({ storage });
+  const c = createCampaign({ unlockAll: false, storage });
   assert.equal(c.isUnlocked('m1'), true); assert.equal(c.isUnlocked('m2'), false);
   c.record({ missionId: 'm1', success: false, score: 900 });
   assert.equal(c.isUnlocked('m2'), false);
@@ -441,10 +441,10 @@ test('campaign: m1 unlocked, each mission unlocks after the previous is complete
   const e = c.list()[0];
   assert.equal(e.medal, 'silver'); assert.equal(e.best, 3000); assert.equal(e.done, true); assert.equal(e.attempts, 3); assert.equal(e.bestTime, 180);
   assert.equal(c.next('m1'), 'm2'); assert.equal(c.next('m8'), null);
-  const c2 = createCampaign({ storage });
+  const c2 = createCampaign({ unlockAll: false, storage });
   assert.equal(c2.isUnlocked('m2'), true, 'persisted');
   c2.reset(); assert.equal(c2.isUnlocked('m2'), false);
-  const c3 = createCampaign({ storage: null });
+  const c3 = createCampaign({ unlockAll: false, storage: null });
   assert.doesNotThrow(() => c3.record({ missionId: 'm1', success: true }));
   assert.equal(c3.list().length, 8);
   c3.unlockAll(); assert.equal(c3.isUnlocked('m8'), true);
@@ -566,7 +566,7 @@ test('M8: a carrier that leaves without being killed ends the mission instead of
 
 test('after the last mission the result carries the campaign summary', () => {
   const { game, mission } = setup('m8', 5);
-  game.campaign = createCampaign({ storage: null });
+  game.campaign = createCampaign({ unlockAll: false, storage: null });
   game.campaign.record({ missionId: 'm1', success: true, medal: 'gold', rating: 9000, time: 200 });
   playToEnd(game);
   const r = mission.result;
@@ -731,7 +731,7 @@ test('result: next-medal gaps and a concrete tip on failure', () => {
 
 test('campaign: three failures open the next mission and offer reduced threat; assist caps the medal and thins the enemy', () => {
   const store = new Map(), storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
-  const c = createCampaign({ storage });
+  const c = createCampaign({ unlockAll: false, storage });
   assert.equal(c.isUnlocked('m3'), false);
   for (let i = 0; i < 3; i++) c.record({ missionId: 'm2', success: false });
   // m2 is locked behind m1, but its three failures still open m3 and offer assist on m2
@@ -761,7 +761,7 @@ test('the pass gate carries a permanent repeater in every mission and in Long Wa
 
 test('campaign: a damaged save entry (not an object) does not crash record() or list()', () => {
   const store = new Map([['k', JSON.stringify({ m1: 'x', m2: 7, m3: null })]]);
-  const c = createCampaign({ key: 'k', storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+  const c = createCampaign({ unlockAll: false, key: 'k', storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
   assert.doesNotThrow(() => c.list());
   const r = c.record({ missionId: 'm1', success: true, medal: 'bronze', rating: 5000, score: 1 });
   assert.ok(r !== undefined);

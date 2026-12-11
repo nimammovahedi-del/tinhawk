@@ -207,17 +207,58 @@ export function createMenus(game) {
   const frameName = () => { try { return (game.hangar && game.hangar.current().name) || ''; } catch (e) { return ''; } };
   function frameCard(a) {
     const lock = !a.unlocked, sel = a.selected;
-    let bars = '';
-    for (const s of game.hangar.stats(a.id)) {
-      const w = Math.max(4, Math.min(100, s.rel / 2 * 100)), cls = s.rel > 1.005 ? ' fm-up' : s.rel < 0.995 ? ' fm-down' : '';
-      bars += `<div class="fm-fbar${cls}"><span>${esc(s.label)}</span><i><b style="width:${w.toFixed(1)}%"></b><u></u></i><em>${esc(s.text)}</em></div>`;
-    }
+    const th = hangarThumbs[a.id];
     return `<button class="fm-card fm-frame fm-nav${lock ? ' fm-locked' : ''}${sel ? ' fm-sel' : ''}" data-act="${lock ? 'framelocked' : 'frame'}" data-id="${esc(a.id)}" ${lock ? 'aria-disabled="true"' : ''} aria-pressed="${sel}">
+      <span class="fm-thumb">${th ? `<img alt="" src="${th}">` : ''}</span>
       <span class="fm-fhead"><span class="fm-cname">${esc(a.name)}</span><span class="fm-frole">${esc(a.role)}</span></span>
-      <span class="fm-tag">${esc(a.description)}</span>
-      <span class="fm-fbars">${bars}</span>
+      <span class="fm-bestfor"><b>Best for</b> ${esc(a.bestFor || '')}</span>
       <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span><span class="fm-funlock">${esc(game.hangar.unlockRule)}</span>` : sel ? '<span class="fm-fsel">SELECTED</span>' : '<span class="fm-cbest">SELECT</span>'}</span>
     </button>`;
+  }
+  /** All four airframes against each other: one row per stat, real values, the best marked, the selected column lit. */
+  function compareTable(list) {
+    const rows = game.hangar.compare ? game.hangar.compare() : [];
+    const selId = (list.find(a => a.selected) || {}).id;
+    let h = `<table class="fm-cmp"><thead><tr><th></th>${list.map(a => `<th class="${a.id === selId ? 'fm-csel' : ''}">${esc(a.name)}</th>`).join('')}</tr></thead><tbody>`;
+    for (const r of rows) {
+      const max = Math.max(...r.cells.map(c => c.rel));
+      h += `<tr><td>${esc(r.label)}</td>`;
+      for (const c of r.cells) {
+        const w = Math.max(6, Math.min(100, c.rel / max * 100));
+        h += `<td class="${c.id === selId ? 'fm-csel' : ''}${c.best ? ' fm-cbestv' : ''}"><i><b style="width:${w.toFixed(0)}%"></b></i><em>${c.best ? '<span class="fm-star" title="Best">&#9670;</span>' : ''}${esc(c.text)}</em></td>`;
+      }
+      h += '</tr>';
+    }
+    return h + `</tbody></table><p class="fm-cmpnote"><span class="fm-star">&#9670;</span> best in each row. Longer bar is better.</p>`;
+  }
+  // ---- hangar 3D view (src/ui/hangarView.js): one small separate renderer while the Hangar page is open
+  let hangarView = null, hangarViewLoading = false;
+  const hangarThumbs = {};
+  function hangarViewSync(focusId) {
+    if (api.current !== 'hangar') { if (hangarView) { hangarView.dispose(); hangarView = null; } return; }
+    const slot = root.querySelector('[data-turn]');
+    if (!slot) return;
+    if (!hangarView) {
+      if (hangarViewLoading) return;
+      hangarViewLoading = true;
+      import('./hangarView.js').then(mod => {
+        hangarViewLoading = false;
+        if (api.current !== 'hangar' || hangarView) return;
+        hangarView = mod.createHangarView({ airframes: game.hangar.list().map(a => ({ id: a.id, look: a.look })) });
+        if (!hangarView) return;
+        Object.assign(hangarThumbs, hangarView.thumbs());
+        for (const img of root.querySelectorAll('.fm-frame')) { const t = hangarThumbs[img.dataset.id], s = img.querySelector('.fm-thumb'); if (t && s && !s.firstChild) s.innerHTML = `<img alt="" src="${t}">`; }
+        hangarViewSync();
+      }).catch(() => { hangarViewLoading = false; });
+      return;
+    }
+    if (hangarView.canvas.parentNode !== slot) slot.prepend(hangarView.canvas);
+    const f = document.activeElement, id = focusId || (f && f.classList && f.classList.contains('fm-frame') ? f.dataset.id : null) || game.hangar.selected;
+    hangarView.show(id);
+    const a = game.hangar.list().find(x => x.id === id);
+    const nm = root.querySelector('[data-turnname]'), ds = root.querySelector('[data-turndesc]');
+    if (a && nm) nm.innerHTML = `${esc(a.name)} <small>${esc(a.role)}</small>`;
+    if (a && ds) ds.textContent = a.description;
   }
   const muteLabel = () => 'Sound: ' + (game.audio && game.audio.muted ? 'Muted' : 'On') + ' <small>N in flight</small>';
   const assistOffered = id => { try { return !!(game.campaign && game.campaign.offerAssist && game.campaign.offerAssist(id)); } catch (e) { return false; } };
@@ -235,6 +276,22 @@ export function createMenus(game) {
     let h = `<table class="fm-controls fm-ctl${ctlFull ? ' fm-ctlfull' : ''}"><caption>Controls <span>${rateMode() ? 'acro' : 'angle'} mode: keyboard / gamepad</span></caption>`;
     for (const r of rows) h += `<tr class="${r[3] ? '' : 'fm-extra'}"><td>${r[0]}</td><td>${kbCell(r[1])}</td><td>${esc(r[2])}</td></tr>`;
     return h + `</table>${btn(ctlFull ? 'Fewer controls' : 'Full controls', 'ctlfull', 'data-small')}`;
+  }
+
+  /** The unlock rule in words when `id` (mission, pack 2 mission or challenge) cannot be launched yet, else null. */
+  function lockRule(id) {
+    if (isChallenge(id)) { const c = challengeList().find(x => x.id === id); return c && !c.unlocked ? 'Locked: ' + (c.lockText || 'not open yet') : null; }
+    const pack = packOf(id), m = campaignList(pack).find(x => x.id === id);
+    if (!m || m.unlocked) return null;
+    if (pack === 2) return 'Locked: ' + (((packList() || []).find(p => p.id === 2) || {}).lockText || 'not open yet');
+    const prev = campaignList(1).find(x => x.index === (m.index || 1) - 1);
+    return 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + (prev ? ' (' + prev.name + ')' : '') + ' first.';
+  }
+  /** Launch, or for a locked mission a disabled Launch (Back takes the primary slot) plus the rule. */
+  function launchRow(id, back, extra = '') {
+    const rule = lockRule(id);
+    if (!rule) return btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`) + extra + back(false);
+    return `<button class="fm-btn fm-nav fm-launchoff" data-act="launchlocked" data-id="${esc(id)}" aria-disabled="true">Launch</button>${back(true)}<span class="fm-hint fm-lockrule" data-msg>${esc(rule)}</span>`;
   }
 
   /** Compact briefing for a challenge card: the one rule in large type, then the short brief and the medal lines. */
@@ -260,7 +317,7 @@ export function createMenus(game) {
           ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
         </table>
         ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
-        <div class="fm-row">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${btn('Back', 'challenges', 'data-back')}<span class="fm-hint">${esc(rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
+        <div class="fm-row">${launchRow(id, p => btn('Back', 'challenges', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
       </div>${hints('back')}`;
   }
 
@@ -306,18 +363,20 @@ export function createMenus(game) {
 
     missions() {
       const packs = packList();
-      if (packs) { const ps = packs.find(p => p.id === packSel); if (!ps || !ps.unlocked) packSel = 1; } else packSel = 1;
+      if (packs) { const ps = packs.find(p => p.id === packSel); if (!ps) packSel = 1; } else packSel = 1;   // a locked pack still opens, view only
       const list = campaignList(packSel), pk = packs && packs.find(p => p.id === packSel);
-      const tabs = packs && packs.length > 1 ? `<div class="fm-tabs" role="tablist">${packs.map(p => btn(`${esc(p.name)} <small>${p.unlocked ? p.done + '/' + p.total + ' done' : esc(p.lockText || 'locked')}</small>`, p.unlocked ? 'pack' : 'packlocked', `data-id="${p.id}" role="tab" aria-selected="${p.id === packSel}"${p.id === packSel ? ' data-on' : ''}${p.unlocked ? '' : ' data-lockedtab'}`)).join('')}</div>` : '';
+      const tabs = packs && packs.length > 1 ? `<div class="fm-tabs" role="tablist">${packs.map(p => btn(`${esc(p.name)} <small>${p.unlocked ? p.done + '/' + p.total + ' done' : 'Locked: view only'}</small>`, 'pack',`data-id="${p.id}" role="tab" aria-selected="${p.id === packSel}"${p.id === packSel ? ' data-on' : ''}${p.unlocked ? '' : ' data-lockedtab'}`)).join('')}</div>` : '';
       let cards = '';
       for (let li = 0; li < list.length; li++) {
         const m = list[li], lock = !m.unlocked, pm = list[li - 1];
         const netUnlock = !lock && pm && !pm.done && (pm.fails || 0) >= 3; // the safety net opened it
-        cards += `<button class="fm-card fm-nav${lock ? ' fm-locked' : ''}${m.done ? ' fm-done' : ''}" data-act="${lock ? 'locked' : 'brief'}" data-id="${esc(m.id)}" ${lock ? 'aria-disabled="true"' : ''}>
+        // locked cards stay readable (name, pitch, conditions) and open their briefing with Launch disabled
+        cards += `<button class="fm-card fm-nav${lock ? ' fm-locked' : ''}${m.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(m.id)}">
           <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
           <span class="fm-cname">${esc(m.name)}</span>
-          <span class="fm-tag">${esc(lock ? (packSel === 2 ? (pk && pk.lockText) || 'Locked' : 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + ' first.') : m.tagline || '')}</span>
-          ${lock ? '' : `<span class="fm-ccond">${esc(condName(m))}</span>`}
+          <span class="fm-tag">${esc(m.tagline || '')}</span>
+          <span class="fm-ccond">${esc(condName(m))}</span>
+          ${lock ? `<span class="fm-tag fm-note fm-lockrule">${esc(lockRule(m.id) || 'Locked')}</span>` : m.ruleLocked ? '<span class="fm-tag fm-note fm-testnote">Open for testing</span>' : ''}
           <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>${m.attempts ? `<span class="fm-cbest">TRIES ${m.attempts}</span>` : ''}`}</span>
           ${netUnlock || m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
           ${m.assistOffered ? '<span class="fm-tag fm-note fm-assistnote">Reduced threat available</span>' : ''}
@@ -326,6 +385,7 @@ export function createMenus(game) {
       return `${header((packSel === 2 ? 'PACK 2' : 'CAMPAIGN') + ' // SELECT MISSION', 'MISSIONS ' + list.filter(m => m.done).length + '/' + list.length)}
       <div class="fm-panel fm-wide">
         ${tabs}
+        ${pk && !pk.unlocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(pk.lockText || 'not open yet')}. Every mission can be read; none can be launched yet.</p>` : ''}
         <div class="fm-cards">${cards}</div>
         <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
       </div>${hints('back')}`;
@@ -380,7 +440,7 @@ export function createMenus(game) {
           <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
-        <div class="fm-row fm-span">${btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`)}${game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : ''}${btn('Back', 'missions', 'data-back')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
+        <div class="fm-row fm-span">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')), game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : '')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
       </div>${hints('back')}`;
     },
 
@@ -525,11 +585,11 @@ export function createMenus(game) {
       let cards = '';
       for (const c of list) {
         const lock = !c.unlocked, n = String(c.id || '').replace(/^c/i, '');
-        cards += `<button class="fm-card fm-chal fm-nav${lock ? ' fm-locked' : ''}${c.done ? ' fm-done' : ''}" data-act="${lock ? 'chlocked' : 'brief'}" data-id="${esc(c.id)}" ${lock ? 'aria-disabled="true"' : ''}>
+        cards += `<button class="fm-card fm-chal fm-nav${lock ? ' fm-locked' : ''}${c.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(c.id)}">
           <span class="fm-num">C${esc(n)}</span>
           <span class="fm-cname">${esc(c.name)}</span>
           <span class="fm-crule">${esc(nb(c.rule || ''))}</span>
-          ${lock ? '' : `<span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>`}
+          ${`<span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>`}
           <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span>${allLocked ? '' : `<span class="fm-funlock">${esc(c.lockText || '')}</span>`}` : medal(c.medal) + `<span class="fm-cbest">${c.bestStat ? esc(c.bestStat) : c.best ? 'BEST ' + fmt(c.best) : c.done ? 'DONE' : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}`}</span>
         </button>`;
       }
@@ -559,11 +619,20 @@ export function createMenus(game) {
       const list = game.hangar ? game.hangar.list() : [];
       const open = list.filter(a => a.unlocked).length, cur = list.find(a => a.selected) || list[0] || {};
       const fromBrief = data && data.from === 'briefing';
+      const launchable = fromBrief && data.id && !lockRule(data.id);
       return `${header('HANGAR // SELECT AIRFRAME', 'AIRFRAMES ' + open + '/' + list.length)}
       <div class="fm-panel fm-wide fm-hangar">
-        <p class="fm-sub">Bars compare each airframe with the standard Warden (tick mark). Your choice flies every mission.</p>
-        <div class="fm-cards fm-frames">${list.map(frameCard).join('')}</div>
-        <div class="fm-row">${btn(fromBrief ? 'Back to briefing' : 'Done', 'hangarback', 'data-back data-primary')}<span class="fm-hint" data-msg>Flying: ${esc(cur.name || '')}${cur.role ? ' (' + esc(cur.role) + ')' : ''}</span></div>
+        <div class="fm-hgrid">
+          <div class="fm-hleft">
+            <div class="fm-turn" data-turn><span class="fm-turnname" data-turnname>${esc(cur.name || '')} <small>${esc(cur.role || '')}</small></span><span class="fm-turnhint">Drag to spin</span></div>
+            <p class="fm-turndesc" data-turndesc>${esc(cur.description || '')}</p>
+          </div>
+          <div class="fm-hright">
+            <div class="fm-frames">${list.map(frameCard).join('')}</div>
+            ${compareTable(list)}
+          </div>
+        </div>
+        <div class="fm-row">${btn(fromBrief ? 'Back to briefing' : 'Done', 'hangarback', 'data-back' + (launchable ? '' : ' data-primary'))}${launchable ? btn('Launch', 'launch', `data-primary data-id="${esc(data.id)}"`) : ''}<span class="fm-hint" data-msg>Flying: ${esc(cur.name || '')}${cur.role ? ' (' + esc(cur.role) + ')' : ''}. Select a card to change.</span></div>
       </div>${hints('back')}`;
     },
 
@@ -951,13 +1020,14 @@ export function createMenus(game) {
     const key = prevFocus || (name !== 'briefing' && name !== 'debrief' ? lastFocus[name] : null);
     const restore = key && root.querySelector(key);
     focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('.fm-nav'));
+    hangarViewSync();                                  // the hangar's 3D view lives only while its page is open
     if (!same || name !== 'padsetup') padCancel();
     if (name === 'padsetup' && !padLoop && hasPadSetup()) { padLoop = true; requestAnimationFrame(padTick); }
     startPadPoll(!same); // a new view ignores whatever was held when it opened; a re-render keeps repeats going
   }
   window.addEventListener('resize', () => { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); });
   function refresh() { if (api.current) show(api.current, api.data); }
-  function hide() { api.current = null; api.data = null; root.classList.remove('fm-open'); root.innerHTML = ''; }
+  function hide() { api.current = null; api.data = null; root.classList.remove('fm-open'); root.innerHTML = ''; hangarViewSync(); }
   function focusKey(el) {
     if (el.dataset.key) return `.fm-set[data-key="${el.dataset.key}"]`;
     if (el.dataset.id && el.dataset.act) return `[data-act="${el.dataset.act}"][data-id="${el.dataset.id}"]`;
@@ -1040,6 +1110,7 @@ export function createMenus(game) {
       case 'brief': show('briefing', { id: el.dataset.id }); break;
       case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = packSel === 2 ? 'Locked: ' + (((packList() || []).find(p => p.id === 2) || {}).lockText || 'not open yet') : 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
+      case 'launchlocked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = lockRule(el.dataset.id) || ''; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'hangar': {
         if (!game.hangar) break;
         show('hangar', el.dataset.from === 'briefing' ? { from: 'briefing', id: el.dataset.id } : { from: 'title' });
@@ -1074,6 +1145,8 @@ export function createMenus(game) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     act(b.dataset.act, b);
   });
+  // the hangar turntable follows the focused airframe card (keyboard, gamepad, mouse)
+  root.addEventListener('focusin', e => { const c = e.target.closest && e.target.closest('.fm-frame'); if (c && api.current === 'hangar' && hangarView) hangarViewSync(c.dataset.id); });
   root.addEventListener('mouseover', e => {
     const n = e.target.closest('.fm-nav');
     if (n && n !== document.activeElement) focusEl(n);

@@ -8,7 +8,11 @@ import { createFlight, FLIGHT, PHYS } from '../../src/player/flight.js';
 import '../../src/player/player.js';
 import '../../src/systems/battery.js';
 import '../../src/combat/combat.js';
-import { createHangar, AIRFRAMES, DEFAULT_AIRFRAME, UNLOCK_ALL_FOR_TESTING, validAirframe, airframeStats } from '../../src/systems/hangar.js';
+import { createHangar, AIRFRAMES, DEFAULT_AIRFRAME, UNLOCK_ALL_FOR_TESTING, validAirframe, airframeStats, compareAirframes, BASE_REF } from '../../src/systems/hangar.js';
+import { UNLOCK_ALL_FOR_TESTING as SWITCH } from '../../src/core/testing.js';
+import '../../src/missions/pack2.js';
+import '../../src/missions/challenges.js';
+import { createCampaign } from '../../src/missions/campaign.js';
 
 const snapshot = () => JSON.parse(JSON.stringify(TUNING));
 const fakeCampaign = done => ({ list: () => [{ id: 'm1', done }, { id: 'm2', done: false }] });
@@ -136,11 +140,13 @@ test('stats are relative to the standard: the standard is all ones, trade-offs p
   for (const id of ['standard', 'light', 'heavy', 'endurance']) for (const r of airframeStats(id)) assert.ok(r.label && r.text && Number.isFinite(r.rel), id + ' ' + r.key);
 });
 
-test('the speed, boost and turn numbers on the cards match the flight model', () => {
+test('the speed, boost, turn and flight-time numbers on the cards match the flight and battery models', () => {
   const deep = () => -5000, dt = 1 / 120, env = { power: 0.93 };
   const mk = () => { const f = createFlight({ heightAt: deep }); f.reset({ pos: new THREE.Vector3(0, 300, 0), yaw: 0, pitch: 0 }); return f; };
   function measure() {
-    let f = mk(); for (let i = 0; i < 20 / dt; i++) f.step(dt, { forward: 1 }, env); const cruise = Math.hypot(f.vel.x, f.vel.z);
+    const P = TUNING.physics, B = TUNING.battery; let amps = 0, na = 0;
+    let f = mk(); for (let i = 0; i < 20 / dt; i++) { f.step(dt, { forward: 1 }, env); if (i > 10 / dt) { const thr = Math.max(0, f.thrustAccel / (P.thrustToWeight * P.gravity)); amps += B.idleAmps + (B.fullAmps - B.idleAmps) * thr ** 1.5 + B.airAmps * (f.airspeed / 40) ** 3; na++; } }
+    const cruise = Math.hypot(f.vel.x, f.vel.z), flightMin = 60 * B.capacityMah / 1000 / (amps / na);
     f = mk(); for (let i = 0; i < 20 / dt; i++) { f.boostCharge = 1; f.step(dt, { forward: 1, boost: true }, env); } const boost = Math.hypot(f.vel.x, f.vel.z);
     f = mk(); for (let i = 0; i < 15 / dt; i++) f.step(dt, { forward: 1 }, env);
     let turned = 0, prev = Math.atan2(-f.vel.x, -f.vel.z), t = 0, vs = 0;
@@ -149,10 +155,11 @@ test('the speed, boost and turn numbers on the cards match the flight model', ()
       const a = Math.atan2(-f.vel.x, -f.vel.z); let d = a - prev; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
       turned += Math.abs(d); prev = a; vs += Math.hypot(f.vel.x, f.vel.z) * dt;
     }
-    return { cruise, boost, lateral: (vs / t) * Math.PI / t };
+    return { cruise, boost, lateral: (vs / t) * Math.PI / t, flightMin };
   }
   const before = snapshot();
   const base = measure();
+  assert.ok(Math.abs(base.flightMin - AIRFRAMES[0].perf.flightMin) / AIRFRAMES[0].perf.flightMin < 0.05, 'standard flight time ' + base.flightMin.toFixed(2));
   for (const a of AIRFRAMES.slice(1)) {
     const g = makeGame(); const h = createHangar(g, { unlockAll: true, save() {} });
     h.select(a.id); h.apply(g);
@@ -162,7 +169,43 @@ test('the speed, boost and turn numbers on the cards match the flight model', ()
       const rel = m[k] / base[k];
       assert.ok(Math.abs(rel - a.perf[k]) < 0.03, `${a.id} ${k}: measured x${rel.toFixed(3)}, card says x${a.perf[k]}`);
     }
+    assert.ok(Math.abs(m.flightMin - a.perf.flightMin) / a.perf.flightMin < 0.05, `${a.id} flight time: measured ${m.flightMin.toFixed(2)} min, card says ${a.perf.flightMin}`);
   }
   assert.deepEqual(snapshot(), before);
   assert.equal(FLIGHT.cruiseSpeed, 38); assert.equal(FLIGHT.boostSpeed, 60); assert.equal(PHYS.boostPropSpeed, 125);
+});
+
+test('comparison view: every stat row has all four airframes with real units and a best mark', () => {
+  const rows = compareAirframes();
+  assert.deepEqual(rows.map(r => r.key), ['speed', 'boost', 'agility', 'hull', 'ram', 'armour', 'battery', 'pit']);
+  for (const r of rows) {
+    assert.equal(r.cells.length, 4);
+    assert.ok(r.cells.some(c => c.best), r.key + ' has a best');
+    for (const c of r.cells) assert.ok(/\d/.test(c.text), r.key + ' ' + c.id + ' ' + c.text);
+  }
+  const best = k => rows.find(r => r.key === k).cells.filter(c => c.best).map(c => c.id);
+  assert.deepEqual(best('speed'), ['light']); assert.deepEqual(best('hull'), ['heavy']); assert.deepEqual(best('ram'), ['heavy']);
+  assert.deepEqual(best('armour'), ['heavy']); assert.deepEqual(best('battery'), ['endurance']); assert.deepEqual(best('pit'), ['endurance']);
+  for (const a of AIRFRAMES) assert.ok(a.bestFor && a.bestFor.length < 70, a.id + ' best-for line');
+});
+
+test('the armour reference matches the armoured raider', async () => {
+  const types = await import('../../src/enemies/types.js');
+  const defs = types.ENEMY_TYPES || types.TYPES || types.default || types;
+  const heavy = defs.heavy || Object.values(defs).find(d => d && d.armorSpeed);
+  assert.equal(heavy.armorSpeed, BASE_REF.armourSpeed);
+});
+
+test('one testing switch: hangar and campaign share it; it opens everything without marking progress', () => {
+  assert.equal(SWITCH, UNLOCK_ALL_FOR_TESTING);
+  const store = new Map(), storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const open = createCampaign({ storage, unlockAll: true });
+  assert.ok(open.list(1).every(m => m.unlocked) && open.list(2).every(m => m.unlocked) && open.challenges().every(c => c.unlocked));
+  assert.ok(open.packs().every(p => p.unlocked));
+  assert.ok(open.list(1).every(m => !m.done) && open.list(2).every(m => !m.done), 'nothing is marked completed');
+  assert.ok(open.list(1)[1].ruleLocked && open.list(2)[0].ruleLocked && open.challenges()[0].ruleLocked, 'the real rule is still reported');
+  assert.equal(store.size, 0, 'saved progress untouched');
+  const real = createCampaign({ storage, unlockAll: false });
+  assert.equal(real.isUnlocked('m2'), false); assert.equal(real.packs()[1].unlocked, false); assert.equal(real.challenges()[0].unlocked, false);
+  assert.ok(real.isUnlocked('m1'));
 });

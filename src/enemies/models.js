@@ -805,7 +805,7 @@ let linkGeo = null;
 const LINK_VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const LINK_FS = `uniform float uTime, uOn, uStress; uniform vec3 uCol, uWarn; varying vec2 vUv;
   void main() {
-    float across = 1.0 - abs(vUv.x - 0.5) * 2.0;
+    float across = clamp(1.0 - abs(vUv.x - 0.5) * 2.0, 0.0001, 1.0);
     float core = pow(across, mix(3.0, 9.0, uStress));
     float pulse = 0.65 + 0.35 * sin(vUv.y * 40.0 - uTime * 18.0);
     vec3 c = mix(uCol, uWarn, uStress) * (core * 2.2 + pow(across, 1.5) * 0.4) * pulse;

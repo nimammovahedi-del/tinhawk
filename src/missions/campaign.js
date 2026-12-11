@@ -8,6 +8,7 @@
 // result as result.assist / result.assistText). record() clears assist after each run.
 import { MISSIONS, PACK2, CHALLENGES } from './missions.js';
 import { betterMedal } from '../systems/score.js';
+import { unlockAllForTesting } from '../core/testing.js';
 
 const KEY = 'fpv-interceptor-campaign';
 const NET = 3;          // failed attempts before the next mission opens and reduced threat is offered
@@ -31,12 +32,18 @@ export function createCampaign(opts = {}) {
   const known = id => indexOf(id) >= 0 || inPack2(id) || isChallenge(id);
   const doneOf = id => !!entry(id)?.done;
   // pack 2 opens once Static (M4) is completed, every mission of it at once; challenges once First Light (M1) is
-  const pack2Open = () => !!data.__all || doneOf(PACK2_AFTER);
-  const challengesOpen = () => !!data.__all || doneOf(CHALLENGES_AFTER);
+  // the testing switch (src/core/testing.js) opens everything for play; the real rules still decide ruleLocked and
+  // lockText. opts.unlockAll overrides the switch (unit tests pass false to check the real rules).
+  const testOpen = opts.unlockAll != null ? !!opts.unlockAll : unlockAllForTesting();
+  const pack2Rule = () => !!data.__all || doneOf(PACK2_AFTER);
+  const challengesRule = () => !!data.__all || doneOf(CHALLENGES_AFTER);
+  const pack2Open = () => testOpen || pack2Rule();
+  const challengesOpen = () => testOpen || challengesRule();
 
-  function isUnlocked(id) {
-    if (inPack2(id)) return pack2Open();
-    if (isChallenge(id)) return challengesOpen();
+  function isUnlocked(id) { return ruleUnlocked(id) || (testOpen && known(id)); }
+  function ruleUnlocked(id) {
+    if (inPack2(id)) return pack2Rule();
+    if (isChallenge(id)) return challengesRule();
     if (data.__all) return indexOf(id) >= 0;
     const i = indexOf(id);
     if (i < 0) return false;
@@ -46,7 +53,7 @@ export function createCampaign(opts = {}) {
   }
   function row(m, pack) {
     const d = entry(m.id) || {};
-    return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: isUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
+    return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, unlocked: isUnlocked(m.id), ruleLocked: !ruleUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
       bestRating: d.bestRating || 0, done: !!d.done, attempts: d.attempts || 0, fails: d.fails || 0, assistOffered: offerAssist(m.id), bestTime: d.bestTime ?? null, medals: m.medals, conditions: m.conditions, pack };
   }
   const offerAssist = id => { const d = entry(id); return !!d && !d.done && (d.fails || 0) >= NET; };
@@ -57,7 +64,7 @@ export function createCampaign(opts = {}) {
     /** Mission packs for the menu tabs: [{ id, name, unlocked, lockText, total, done }]. */
     packs: () => [
       { id: 1, name: 'Campaign', unlocked: true, lockText: null, total: MISSIONS.length, done: MISSIONS.filter(m => doneOf(m.id)).length },
-      { id: 2, name: 'Pack 2', unlocked: pack2Open(), lockText: pack2Open() ? null : 'Complete Static (M4) to open', total: PACK2.length, done: PACK2.filter(m => doneOf(m.id)).length },
+      { id: 2, name: 'Pack 2', unlocked: pack2Open(), ruleLocked: !pack2Rule(), lockText: pack2Rule() ? null : 'Complete Static (M4) to open', total: PACK2.length, done: PACK2.filter(m => doneOf(m.id)).length },
     ],
     /**
      * Challenge cards: [{ id, name, rule, tagline, length, unlocked, lockText, medal, medals, best, bestRating, bestTime,
@@ -66,11 +73,13 @@ export function createCampaign(opts = {}) {
      */
     challenges: () => CHALLENGES.map(m => {
       const d = entry(m.id) || {};
-      return { id: m.id, name: m.name, rule: m.rule, tagline: m.tagline, length: m.rules?.length || null, unlocked: challengesOpen(),
-        lockText: challengesOpen() ? null : 'Complete First Light (M1) to open', medal: d.medal || null, medals: m.medals,
+      return { id: m.id, name: m.name, rule: m.rule, tagline: m.tagline, length: m.rules?.length || null, unlocked: challengesOpen(), ruleLocked: !challengesRule(),
+        lockText: challengesRule() ? null : 'Complete First Light (M1) to open', medal: d.medal || null, medals: m.medals,
         best: d.best || 0, bestRating: d.bestRating || 0, bestTime: d.bestTime ?? null, bestStat: d.bestStat ?? null, attempts: d.attempts || 0, done: !!d.done };
     }),
     isUnlocked,
+    /** True while the testing switch opens everything (src/core/testing.js; ?locks=on applies the real rules). */
+    testUnlock: testOpen,
     get: id => ({ ...(entry(id) || {}) }),
     /** Runs flown of a mission (wins and losses). */
     attempts: id => entry(id)?.attempts || 0,

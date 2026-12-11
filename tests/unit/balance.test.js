@@ -138,7 +138,7 @@ test('skipPhase walks every mission to a flagged win that the campaign ignores',
     for (let i = 0; i < 40 && mission.state !== 'complete' && mission.state !== 'failed'; i++) { mission.skipPhase(); mission.update(0.1); }
     assert.equal(mission.state, 'complete', `${m.id} ${mission.result?.reason}`);
     assert.equal(mission.result.skipped, true);
-    const store = new Map(), c = createCampaign({ storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
+    const store = new Map(), c = createCampaign({ unlockAll: false, storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) } });
     assert.equal(c.record(mission.result), null);
     assert.equal(c.attempts(m.id), 0);
     mission.reset(); mission.reset();               // safe twice

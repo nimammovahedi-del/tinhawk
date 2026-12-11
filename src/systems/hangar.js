@@ -18,31 +18,38 @@
 //   hangar.unlockRule      -> the unlock rule in words
 //
 // Unlocking (the owner's rule): the other airframes open once the FIRST campaign mission has been completed.
-// For testing they are all open while UNLOCK_ALL_FOR_TESTING is true; ?hangar=locked in the URL applies the
-// real rule anyway (and ?hangar=open opens everything).
+// For testing they are all open while UNLOCK_ALL_FOR_TESTING (src/core/testing.js, the one switch for missions,
+// packs, challenges and airframes) is true; ?locks=on (or ?hangar=locked) applies the real rule anyway, ?hangar=open
+// opens everything.
 import { TUNING } from '../config.js';
+import { UNLOCK_ALL_FOR_TESTING } from '../core/testing.js';
 
-/** Flip to false to apply the real unlock rule (first mission completed). */
-export const UNLOCK_ALL_FOR_TESTING = true;
+export { UNLOCK_ALL_FOR_TESTING };
 
 export const DEFAULT_AIRFRAME = 'standard';
 
 // Reference numbers of the standard airframe in the real game (measured: level full throttle, boost, sustained
 // 180-degree turn). Enemies are balanced against these; the airframes below are relative to them.
-export const BASE_REF = { cruise: 37.7, boost: 54.7, lateral: 35.3, hull: 100, capacityMah: 2700, pitTime: 10 };
+// armourSpeed: closing speed an armoured raider needs (src/enemies/types.js heavy.armorSpeed, checked by a unit test).
+export const BASE_REF = { cruise: 37.7, boost: 54.7, lateral: 35.3, hull: 100, capacityMah: 2700, pitTime: 10, armourSpeed: 42 };
 
 /**
  * The airframes. mods: tuning multipliers. perf: the flight model's measured top speed, boost speed and sustained
  * turn acceleration relative to the standard. Speeds were measured in the real game (level full throttle and full
  * boost at 150 m, so battery sag is included: a small pack sags more, a big one less); turning in the flight model.
- * tests/unit/hangar.test.js re-measures all three through the flight code and fails if a card drifts by 3 % or more. look: first-person tint of the rotor discs and prop guards.
+ * flightMin: minutes on one pack flying flat out at full throttle (no boost), from the battery model's current at
+ * that airframe's own top speed (a fast frame pays air drag, a slow one saves it).
+ * tests/unit/hangar.test.js re-measures all of these through the flight code and fails if a card drifts by 3 %
+ * (flight time 5 %). look: first-person tint of the rotor discs and prop guards; also the hangar model's colours.
+ * bestFor: the one-line summary on the hangar card.
  */
 export const AIRFRAMES = [
   {
     id: 'standard', name: 'Warden', role: 'Standard',
     description: 'The all-round interceptor: balanced speed, hull and battery.',
     mods: {},
-    perf: { cruise: 1, boost: 1, lateral: 1 },
+    perf: { cruise: 1, boost: 1, lateral: 1, flightMin: 5.5 },
+    bestFor: 'Every mission while you learn it; no weak spot.',
     look: { rotor: '#101216', guard: null, size: 1 },
   },
   {
@@ -53,7 +60,8 @@ export const AIRFRAMES = [
       'flight.tiltResponse': 1.25, 'flight.steerResponse': 1.2, 'flight.accelGain': 1.2,
       'player.maxHull': 0.7, 'battery.capacityMah': 0.8,
     },
-    perf: { cruise: 1.08, boost: 1.07, lateral: 1.06 },
+    perf: { cruise: 1.08, boost: 1.07, lateral: 1.06, flightMin: 3.4 },
+    bestFor: 'Running down fast scouts and runners; short sorties.',
     look: { rotor: '#2c2a24', guard: '#d8c25a', size: 0.9 },
   },
   {
@@ -63,9 +71,10 @@ export const AIRFRAMES = [
       'player.maxHull': 1.5, 'combat.ramHullScale': 0.6, 'combat.armorScale': 0.85,
       'flight.cruiseSpeed': 0.92, 'flight.boostSpeed': 0.92, 'flight.turnTiltDeg': 0.96,
       'flight.tiltResponse': 0.8, 'flight.steerResponse': 0.85, 'flight.accelGain': 0.85,
-      'battery.idleAmps': 1.2, 'battery.fullAmps': 1.2, 'battery.airAmps': 1.2,
+      'battery.idleAmps': 1.3, 'battery.fullAmps': 1.3, 'battery.airAmps': 1.3,
     },
-    perf: { cruise: 0.92, boost: 0.92, lateral: 0.90 },
+    perf: { cruise: 0.92, boost: 0.92, lateral: 0.90, flightMin: 5.1 },
+    bestFor: 'Armoured raiders and head-on rams; taking hits.',
     look: { rotor: '#1a1c20', guard: '#8a9096', size: 1.12 },
   },
   {
@@ -75,7 +84,8 @@ export const AIRFRAMES = [
       'battery.capacityMah': 1.4, 'battery.pitTime': 0.7, 'player.repairTime': 0.7,
       'flight.cruiseSpeed': 0.96, 'flight.boostSpeed': 0.96,
     },
-    perf: { cruise: 0.97, boost: 0.98, lateral: 0.99 },
+    perf: { cruise: 0.97, boost: 0.98, lateral: 0.99, flightMin: 8.5 },
+    bestFor: 'Long patrols, escorts and far-flung sites.',
     look: { rotor: '#121c18', guard: '#5aa880', size: 1 },
   },
 ];
@@ -86,25 +96,39 @@ const m = (af, path) => (af.mods[path] ?? 1);
 /** A saved or requested id checked against the registry: anything unknown is the standard airframe. */
 export function validAirframe(id) { return typeof id === 'string' && byId(id) ? id : DEFAULT_AIRFRAME; }
 
-/** Relative stats of an airframe for a bar chart: rel 1 = the standard, bigger is always better. */
+/**
+ * Stats of an airframe for the hangar: one row per stat with the real value and unit (text), the raw number (value)
+ * and rel = how it compares with the standard where bigger is always better (for bars). better: 'high' | 'low' says
+ * which way the raw value is better (used to mark the best airframe per row).
+ */
 export function airframeStats(id) {
-  const af = byId(validAirframe(id));
-  const drain = m(af, 'battery.fullAmps');
-  const battery = m(af, 'battery.capacityMah') / drain;
+  const af = byId(validAirframe(id)), p = af.perf;
   const pit = Math.max(m(af, 'battery.pitTime'), m(af, 'player.repairTime'));
-  const ram = m(af, 'combat.ramHullScale'), armour = m(af, 'combat.armorScale');
-  const pct = r => (r === 1 ? 'standard' : (r > 1 ? '+' : '') + Math.round((r - 1) * 100) + '%');
-  const row = (key, label, rel, text) => ({ key, label, rel: +rel.toFixed(3), text });
+  const ram = m(af, 'combat.ramHullScale'), armour = m(af, 'combat.armorScale'), hull = m(af, 'player.maxHull');
+  const fmin = p.flightMin ?? 5.5, base = AIRFRAMES[0].perf.flightMin;
+  const row = (key, label, rel, value, text, better = 'high') => ({ key, label, rel: +rel.toFixed(3), value: +value.toFixed(2), text, better });
+  const kmh = BASE_REF.cruise * p.cruise * 3.6, bkmh = BASE_REF.boost * p.boost * 3.6, lat = BASE_REF.lateral * p.lateral / 9.81;
+  const arm = BASE_REF.armourSpeed * armour * 3.6;
   return [
-    row('speed', 'Top speed', af.perf.cruise, Math.round(BASE_REF.cruise * af.perf.cruise * 3.6) + ' km/h'),
-    row('boost', 'Boost', af.perf.boost, Math.round(BASE_REF.boost * af.perf.boost * 3.6) + ' km/h'),
-    row('agility', 'Turning', af.perf.lateral, pct(af.perf.lateral)),
-    row('hull', 'Hull', m(af, 'player.maxHull'), Math.round(BASE_REF.hull * m(af, 'player.maxHull')) + ''),
-    row('ram', 'Ram damage', 1 / ram, pct(ram)),
-    row('armour', 'Armour need', 1 / armour, pct(armour)),
-    row('battery', 'Flight time', battery, pct(battery)),
-    row('pit', 'Pit stop', 1 / pit, Math.round(BASE_REF.pitTime * pit * 10) / 10 + ' s'),
+    row('speed', 'Top speed', p.cruise, kmh, Math.round(kmh) + ' km/h'),
+    row('boost', 'Boost', p.boost, bkmh, Math.round(bkmh) + ' km/h'),
+    row('agility', 'Turning', p.lateral, lat, lat.toFixed(1) + ' g'),
+    row('hull', 'Hull', hull, BASE_REF.hull * hull, Math.round(BASE_REF.hull * hull) + ''),
+    row('ram', 'Ram damage taken', 1 / ram, ram * 100, Math.round(ram * 100) + '%', 'low'),
+    row('armour', 'Armour speed needed', 1 / armour, arm, Math.round(arm) + ' km/h', 'low'),
+    row('battery', 'Flight time', fmin / base, fmin, fmin.toFixed(1) + ' min'),
+    row('pit', 'Pit stop', 1 / pit, BASE_REF.pitTime * pit, Math.round(BASE_REF.pitTime * pit) + ' s', 'low'),
   ];
+}
+
+/** Every stat row with all airframes side by side, and which airframe(s) are best in each row. */
+export function compareAirframes() {
+  const all = AIRFRAMES.map(a => ({ id: a.id, rows: airframeStats(a.id) }));
+  return all[0].rows.map((r, i) => {
+    const cells = all.map(a => ({ id: a.id, ...a.rows[i] }));
+    const vals = cells.map(c => c.value), bestV = r.better === 'low' ? Math.min(...vals) : Math.max(...vals);
+    return { key: r.key, label: r.label, better: r.better, cells: cells.map(c => ({ ...c, best: Math.abs(c.value - bestV) < 1e-6 })) };
+  });
 }
 
 function readQuery() {
@@ -118,7 +142,7 @@ function readQuery() {
 export function createHangar(game = {}, opts = {}) {
   const tuning = opts.tuning || game.tuning || TUNING;
   const q = opts.query !== undefined ? opts.query : readQuery();
-  const urlMode = q && q.get ? q.get('hangar') : null;
+  const urlMode = q && q.get ? (q.get('locks') === 'on' ? 'locked' : q.get('hangar')) : null;
   const unlockAll = opts.unlockAll != null ? !!opts.unlockAll
     : urlMode === 'locked' ? false : urlMode === 'open' ? true : UNLOCK_ALL_FOR_TESTING;
   const campaign = () => opts.campaign || game.campaign || null;
@@ -189,9 +213,9 @@ export function createHangar(game = {}, opts = {}) {
     get selected() { return selectedId(); },
     current: () => byId(selectedId()),
     get: id => byId(id),
-    list: () => AIRFRAMES.map(a => ({ id: a.id, name: a.name, role: a.role, description: a.description, look: { ...a.look },
+    list: () => AIRFRAMES.map(a => ({ id: a.id, name: a.name, role: a.role, description: a.description, bestFor: a.bestFor, look: { ...a.look },
       unlocked: isUnlocked(a.id), selected: a.id === selectedId() })),
-    isUnlocked, select, stats: airframeStats, apply, reset,
+    isUnlocked, select, stats: airframeStats, compare: compareAirframes, apply, reset,
   };
   return h;
 }

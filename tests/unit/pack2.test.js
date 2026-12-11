@@ -37,7 +37,7 @@ test('six pack-2 missions are registered beside the eight-mission campaign', () 
 });
 
 test('pack 2 opens once Static (M4) is completed, all six at once; ?unlock style unlockAll opens it too', () => {
-  const c = createCampaign({ storage: store() });
+  const c = createCampaign({ unlockAll: false, storage: store() });
   assert.equal(c.packs()[1].unlocked, false);
   assert.ok(c.list(2).every(r => !r.unlocked && r.pack === 2));
   assert.equal(c.list().length, 8);
@@ -49,7 +49,7 @@ test('pack 2 opens once Static (M4) is completed, all six at once; ?unlock style
   assert.ok(c.record({ missionId: 'm12', success: true, medal: 'silver', rating: 7000 }));
   assert.equal(c.list(2).find(r => r.id === 'm12').medal, 'silver');
   assert.equal(c.next('m9'), 'm10'); assert.equal(c.next('m14'), null);
-  const d = createCampaign({ storage: store() }); d.unlockAll();
+  const d = createCampaign({ unlockAll: false, storage: store() }); d.unlockAll();
   assert.ok(d.isUnlocked('m14'));
 });
 
@@ -70,7 +70,7 @@ test('skipPhase walks every pack-2 mission to a flagged win that the campaign ig
     for (let i = 0; i < 40 && mission.state !== 'complete' && mission.state !== 'failed'; i++) { mission.skipPhase(); mission.update(0.1); }
     assert.equal(mission.state, 'complete', `${m.id} ${mission.result?.reason}`);
     assert.equal(mission.result.medal, null);
-    assert.equal(createCampaign({ storage: store() }).record(mission.result), null);
+    assert.equal(createCampaign({ unlockAll: false, storage: store() }).record(mission.result), null);
     mission.reset();
   }
 });

@@ -197,7 +197,7 @@ test('c11: a runner across the bridge ends the card; one stopped short counts wi
 
 test('campaign.challenges(): locked until First Light is done, then listed with best results', () => {
   const store = { d: {}, getItem(k) { return this.d[k] ?? null; }, setItem(k, v) { this.d[k] = v; } };
-  const c = createCampaign({ storage: store });
+  const c = createCampaign({ unlockAll: false, storage: store });
   let list = c.challenges();
   assert.equal(list.length, 11);
   const keys = ['id', 'name', 'rule', 'tagline', 'length', 'unlocked', 'lockText', 'medal', 'medals', 'best', 'bestRating', 'bestTime', 'bestStat', 'attempts', 'done'];
