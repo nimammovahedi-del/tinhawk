@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { clamp, wrapAngle } from '../core/math.js';
 import { FLIGHT } from './flight.js';
 
+const AIM_RATE_FAST = 2.0;   // rad/s above 20 m/s
 const LOOK_T = [0.4, 0.8, 1.3, 2.0, 3.0], OB_T = [0.6, 1.2, 2];
 const _lead = new THREE.Vector3(), _d = new THREE.Vector3(), _q = [];
 
@@ -107,6 +108,9 @@ export function createAutopilot(game) {
       ap.mode = 'land'; landing = true; ap.target = null;
     } else {
       ap.target = pick();
+      // a course to fly: keep flying it unless an enemy is close (a scout chase can last a minute)
+      const mg = markerGoal();
+      if (ap.target && mg?.kind === 'gate' && ap.target.pos.distanceTo(p.pos) > 180 && !ap.target.isBoss) ap.target = null;
       if (ap.target) ap.mode = 'attack';
       else {
         ap.goal = markerGoal();
@@ -132,6 +136,13 @@ export function createAutopilot(game) {
       aimDist = m.pos.distanceTo(pos);
       if (m.kind === 'gate') {
         gate = true;
+        // a ring around a tower or spire: aim for the clear part of the ring above it
+        const r = m.radius || 10;
+        for (const t of game.world.targets || []) {
+          if (!t.alive || Math.hypot(t.pos.x - m.pos.x, t.pos.z - m.pos.z) > r + (t.radius || 0)) continue;
+          const top = t.pos.y + (t.height || 0) + 4;
+          if (top > _lead.y - r * 0.8 && top < m.pos.y + r * 0.85) _lead.y = Math.max(_lead.y, (top + m.pos.y + r * 0.85) / 2);
+        }
         // through the middle at a speed that can still turn onto it (radius ~ v^2 / 4 g)
         if (aimDist < 220) cruise = 0.72;
       } else if (m.kind === 'friendly' || m.kind === 'objective') {
@@ -167,6 +178,7 @@ export function createAutopilot(game) {
     const look = Math.max(60, p.speed * 2);
     for (const t of w.targets || []) {
       if (!t.alive || t.kind === 'bridge' || t.site === 'bridge') continue;     // the bridge shape lives in world.obstacles
+      if (gate && Math.hypot(t.pos.x - ap.goal.pos.x, t.pos.z - ap.goal.pos.z) < (ap.goal.radius || 10) + t.radius) continue;   // the ring's own tower: aimed over above
       const rx = t.pos.x - pos.x, rz = t.pos.z - pos.z, along = rx * f.forward.x + rz * f.forward.z;
       if (along < -t.radius || along > look + t.radius) continue;
       const side = Math.abs(rx * f.forward.z - rz * f.forward.x);
@@ -206,23 +218,24 @@ export function createAutopilot(game) {
       }
     }
     // close to a target or gate well above or below: climb / descend to its height as well as aiming
-    if ((attacking || gate) && hd < 220 && Math.abs(dy) > 3 && Math.abs(dy) > hd * 0.25) {
+    if ((attacking || gate) && hd < 260 && Math.abs(dy) > 3 && Math.abs(dy) > hd * 0.1) {
       c.vertical = clamp(dy * 0.15, -1, 1);
       if (dy < 0 && wantPitchMin > -0.2) c.vertical = Math.max(c.vertical, 0);   // never descend into terrain
     }
-    // boost when lined up on a target, or for armour, or to catch a runner
+    // boost when lined up on a target (not in the last few metres unless it is armoured)
     const armour = ap.target?.def?.armorSpeed;
     c.boost = attacking && err < 0.3 && aimDist < 400 && (f.boostCharge > 0.25 || f.boosting) && (aimDist > 25 || !!armour);
     // long legs between markers: boost when lined up and there is time to slow down before the next one
-    if (ap.mode === 'marker' && aimDist > 260 && err < 0.25 && (f.boostCharge > 0.45 || f.boosting)) c.boost = true;
+    if (ap.mode === 'marker' && aimDist > 220 && err < 0.45 && (f.boostCharge > 0.45 || f.boosting)) c.boost = true;
     return c;
   }
 
   function steer(c, dt, wantYaw, wantPitch) {
     const f = game.player.flight;
     const ey = wrapAngle(wantYaw - (f.aimYaw ?? f.yaw)), ep = wantPitch - (f.aimPitch ?? f.pitch);
-    // the aim leads the path no faster than the path can follow it (about 1.2 rad/s at speed)
-    const sp = f.speed ?? 0, rate = (sp > 20 ? 1.2 : sp > 8 ? 1.2 + (20 - sp) / 12 * 2 : 3.2) * ap.skill;
+    // aim rate: brisk when slow, capped at speed so the aim does not run far ahead of what the path can
+    // follow (the flight model also keeps the nose within ~40 deg of the path above 25 m/s)
+    const sp = f.speed ?? 0, rate = (sp > 20 ? AIM_RATE_FAST : sp > 8 ? AIM_RATE_FAST + (20 - sp) / 12 * (3.2 - AIM_RATE_FAST) : 3.2) * ap.skill;
     c.lookYaw = -clamp(ey * 6 * dt, -rate * dt, rate * dt);
     c.lookPitch = clamp(ep * 6 * dt, -rate * dt, rate * dt);
   }

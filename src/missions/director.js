@@ -10,20 +10,30 @@
 //   - win / fail (scripted, sites below their limit, airframes gone) and the result with a medal
 // Interface: docs/CAMPAIGN.md ("Missions and systems"). Script API: the `M` object below.
 import * as THREE from 'three';
-import { missionById, ENDLESS, CONTROL, PILOT, RATING } from './missions.js';
+import { missionById, ENDLESS, CONTROL, PILOT, RATING, MISSIONS } from './missions.js';
 import { mulberry32, clamp, clamp01, damp } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 import { safeSpawn } from './spawn.js';
-import { medalFor } from '../systems/score.js';
-import { getRoute, landmark, makePath, roadY, underBridge, clearRoute, routeHits } from './routes.js';
+import { medalFor, betterMedal as betterOf } from '../systems/score.js';
+import { getRoute, landmark, makePath, roadY, underBridge, clearRoute, routeHits, gateLineHits } from './routes.js';
 
 const SECTOR_BEARING = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
-export const SITE_NAMES = { village: 'Brindle Hollow', plant: 'Kessler Station', relay: 'Relay Hill', bridge: 'Brindle Bridge', convoy: 'Convoy' };
+export const SITE_NAMES = { village: 'Brindle Hollow', plant: 'Kessler Station', relay: 'Relay Hill', farms: 'The farms', bridge: 'Brindle Bridge', convoy: 'Convoy' };
 export const DEFAULT_FAIL = { village: 0.35, plant: 0.35, relay: 0.3, bridge: 0.4 };
 const COMMS_GAP = 2.6;          // s between radio lines
 const COMMS_KEEP = 6;           // lines kept in mission.comms
 const POINTS = { primary: 500, bonus: 800 };
+const PAD_TIMEOUT = 75;         // s on the pad before the mission starts without the pilot
+const ESCALATE_AFTER = 120;     // s in one phase before pressure rises regardless of the pilot
+const ESCALATE_EVERY = 45;      // s between escalation steps
+/** Plain debrief lines for the failure reasons the director knows about (missions may pass their own). */
+const REASON_TEXT = {
+  airframes: 'No airframes left.',
+  time: 'Out of time: the job was not done.',
+  relay: 'The relay mast was destroyed.',
+  objective: 'A primary objective was not completed.',
+};
 
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -159,6 +169,11 @@ export function createMissionDirector(game) {
     driveOf: e => R.driven.find(d => d.e === e) || null,
     get scramble() { return R?.scramble || null; },
     get gates() { return R?.gates || []; },
+    /** Hard obstacles, target buildings and terrain on a gate's fly-through line (empty = clear). */
+    gateHits: (pos, yaw, reach = 60) => gateLineHits(game.world, pos, yaw, reach),
+    /** Run fn(M) after `seconds` of mission time (cancelled when the mission ends). */
+    after(seconds, fn) { R.later.push({ t: mission.time + seconds, fn }); },
+    get escalation() { return R?.escN || 0; },
     signalSource(pos, range, name) { return game.systems?.signal?.addSource?.(pos, range, { name }) || null; },
   };
 
@@ -213,7 +228,7 @@ export function createMissionDirector(game) {
   function countScale() {
     if (finalPhase()) return 1;
     const a = mission.adapt, d = R.def.adaptive || {};
-    return a >= 0 ? 1 + (Math.min(1.25, d.max ?? 1.25) - 1) * a : 1 - (1 - Math.max(0.75, d.min ?? 0.75)) * -a;
+    return a >= 0 ? 1 + (Math.min(1.4, d.max ?? 1.4) - 1) * a : 1 - (1 - Math.max(0.6, d.min ?? 0.6)) * -a;
   }
   function finalPhase() { return R.phaseIndex >= R.phases.length - 1; }
 
@@ -221,6 +236,12 @@ export function createMissionDirector(game) {
     if (!R) return null;
     const fixed = g.fixed || !!g.route || g.count === 1;
     const k = fixed ? 1 : countScale();
+    // adaptation also adds or removes whole groups (never in the final phase, never fixed / scripted ones)
+    if (!fixed && !g.__copy && !finalPhase() && R.def.adaptive?.groups !== false) {
+      const a = mission.adapt, r = R.rng();
+      if (a > 0.3 && r < (a - 0.3) * 0.9) schedule({ ...g, __copy: true, count: Math.max(1, Math.round((g.count ?? 1) * 0.6)), delay: (g.delay || 0) + 10 });
+      else if (a < -0.3 && (g.count ?? 1) <= 3 && !g.keep && r < (-a - 0.3) * 0.9) return { tag: g.tag, count: 0, dropped: true };
+    }
     const count = Math.max(1, Math.round((g.count ?? 1) * k));
     const tScale = fixed ? 1 : 1 / k;
     const bearing = bearingFor(g.sector);
@@ -375,9 +396,19 @@ export function createMissionDirector(game) {
     const pre = {
       id: 'prelaunch', name: 'Pre-flight',
       enter(M) { def.prelaunch?.(M); },
-      done: () => R.takeoffAt != null && mission.time - R.takeoffAt >= (def.grace ?? 6),
+      done: () => (R.takeoffAt != null && mission.time - R.takeoffAt >= (def.grace ?? 6)) || padTimeout(def),
     };
     return [pre, ...(def.phases || [])];
+  }
+  /** A pilot who never lifts off: after PAD_TIMEOUT s the mission starts anyway (sites are attacked, clocks run). */
+  function padTimeout(def) {
+    if (R.takeoffAt != null || def.padTimeout === 0 || mission.time < (def.padTimeout ?? PAD_TIMEOUT)) return false;
+    R.forced = true; R.takeoffAt = mission.time; mission.state = 'active';
+    queueComms(CONTROL, 'They are not waiting for you, Needle. Get airborne!', 'bad');
+    startHot();
+    if (def === ENDLESS) { const w = game.systems?.waves; if (w && w.state === 'idle') w.start(); }
+    dispatch('takeoff', { forced: true });
+    return true;
   }
   function enterPhase(i) {
     const prev = R.phases[R.phaseIndex];
@@ -385,6 +416,7 @@ export function createMissionDirector(game) {
     R.phaseIndex = i;
     R.phaseStart = mission.time;
     R.phaseEvents = {};
+    R.escN = 0; R.lastEsc = -999;
     const ph = R.phases[i];
     mission.phase = { id: ph.id, name: ph.name || ph.id, index: i, count: R.phases.length };
     if (ph.comms) for (const c of ph.comms) R.timed.push({ t: mission.time + (c.at || 0), text: c.text, kind: c.kind || 'info', phase: i });
@@ -394,7 +426,11 @@ export function createMissionDirector(game) {
   }
   function advance() {
     if (!R || R.ended) return;
-    if (R.phaseIndex + 1 >= R.phases.length) { finish(true, 'complete'); return; }
+    if (R.phaseIndex + 1 >= R.phases.length) {
+      try { R.phases[R.phaseIndex]?.exit?.(M); } catch (err) { console.error('[mission] exit', err); }
+      if (!R.ended) finish(true, 'complete');
+      return;
+    }
     enterPhase(R.phaseIndex + 1);
   }
   function trigger(t) {
@@ -557,7 +593,9 @@ export function createMissionDirector(game) {
       if (ev.when && !ev.when(M)) continue;
       d.count++;
       try { ev.run(M, d); } catch (err) { console.error(`[mission] event ${ev.id}`, err); }
-      if (ev.repeat && d.count < (ev.max ?? 99)) d.next = mission.flightTime + ev.repeat[0] + (ev.repeat[1] - ev.repeat[0]) * R.rng();
+      // adaptation changes the cadence of repeating events (+-35 %), not in the final phase
+      const cad = finalPhase() ? 1 : 1 - 0.35 * mission.adapt;
+      if (ev.repeat && d.count < (ev.max ?? 99)) d.next = mission.flightTime + (ev.repeat[0] + (ev.repeat[1] - ev.repeat[0]) * R.rng()) * cad;
       else d.done = true;
     }
     const rf = R.def.reinforce;
@@ -586,6 +624,21 @@ export function createMissionDirector(game) {
     mission.intensity = damp(mission.intensity, want, 0.8, dt);
   }
 
+  function refreshSites() { const d = game.systems?.defense; for (const s of mission.sites) s.integrity = d ? d.integrity(s.id) : 1; }
+  /** Campaign-complete debrief data after the last mission (medals across the campaign, best times). */
+  function campaignSummary(result) {
+    const medals = { gold: 0, silver: 0, bronze: 0 }, best = {};
+    let list = null;
+    try { list = game.campaign?.list?.() || null; } catch { list = null; }
+    for (const m of MISSIONS) {
+      const e = list?.find(x => x.id === m.id);
+      let medal = e?.medal || null, t = e?.bestTime ?? null;
+      if (m.id === result.missionId) { medal = betterOf(medal, result.medal); t = t == null ? result.time : Math.min(t, result.time); }
+      if (medal) medals[medal]++;
+      if (t != null) best[m.id] = Math.round(t);
+    }
+    return { medals, total: MISSIONS.length, bestTimes: best, endlessUnlocked: true, text: 'Campaign complete. Long Watch is open, with every enemy type.' };
+  }
   function stepSites() {
     const d = game.systems?.defense;
     for (const s of mission.sites) {
@@ -594,7 +647,7 @@ export function createMissionDirector(game) {
       const st = d?.sites?.[s.id];
       if (st && st.total > 0 && s.integrity < s.failAt) {
         dispatch('site:lost', s);
-        if (!R.ended) finish(false, `site:${s.id}`, `${s.name} has fallen.`);
+        if (!R.ended) finish(false, `site:${s.id}`, `${s.name} was destroyed.`);
       }
     }
   }
@@ -629,6 +682,7 @@ export function createMissionDirector(game) {
       takeoffAt: null, sawTakeoffEvent: false, sawLanded: false, lastLanded: -99, lastUnder: -99, landHold: 0,
       killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
       objectivePoints: 0, localScore: 0, ended: false, startScore: 0, driven: [], armedAt: null, hot: false, scrambled: false, scramble: null,
+      later: [], escN: 0, lastEsc: -999, forced: false,
     };
     mission.plan = R.plan;
     const w = game.world;
@@ -695,8 +749,43 @@ export function createMissionDirector(game) {
     const ph = R.phases[R.phaseIndex];
     try { ph.update?.(M, dt); R.def.update?.(M, dt); } catch (err) { console.error('[mission] update', err); }
     if (R.ended) return;
+    for (let i = R.later.length - 1; i >= 0; i--) if (R.later[i].t <= mission.time) { const l = R.later[i]; R.later.splice(i, 1); try { l.fn(M); } catch (err) { console.error('[mission] after', err); } }
+    if (R.ended) return;
+    stepEscalation(ph);
+    if (R.ended) return;
     const doneFn = ph.done || (ph.until ? () => trigger(ph.until) : null);
     if (doneFn && doneFn(M)) advance();
+  }
+
+  /**
+   * Escalation clock: after ESCALATE_AFTER s in a phase, pressure rises every ESCALATE_EVERY s whatever the
+   * pilot does (phase.escalate / def.escalate, else a growing dive-drone wave on a defended site). A hard
+   * limit (def.limit, s of mission clock) ends any mission that is still running.
+   */
+  function stepEscalation(ph) {
+    if (mission.state !== 'active') return;
+    const lim = R.def.limit;
+    if (lim && mission.flightTime >= lim) {
+      if (R.def.onLimit) R.def.onLimit(M); else finish(false, 'time', R.def.limitText || REASON_TEXT.time);
+      return;
+    }
+    const after = ph.escalateAfter ?? R.def.escalateAfter ?? ESCALATE_AFTER;
+    if (ph.escalate === false || R.def.escalate === false || R.phaseIndex === 0 || after == null || M.phaseTime < after) return;
+    if (mission.time - R.lastEsc < (ph.escalateEvery ?? R.def.escalateEvery ?? ESCALATE_EVERY)) return;
+    R.lastEsc = mission.time; R.escN++;
+    const fn = ph.escalate || R.def.escalate || defaultEscalate;
+    try { fn(M, R.escN); } catch (err) { console.error('[mission] escalate', err); }
+    M.event('escalation', { phase: ph.id, step: R.escN });
+  }
+  function defaultEscalate(M, n) {
+    const site = mission.sites.find(s => s.failAt != null && s.integrity > 0)?.id;
+    if (site) {
+      schedule({ type: 'kamikaze', count: Math.min(4, 1 + n), sector: null, target: site, tag: 'escalate', interval: 2, fixed: true });
+      if (n === 1) queueComms(CONTROL, 'They are not letting up. More dive drones on the way.', 'warn');
+    } else {
+      schedule({ type: 'hunter', count: 1, sector: null, tag: 'escalate', alt: [60, 100], fixed: true });
+      if (n === 1) queueComms(CONTROL, 'A hunter is out looking for you. Keep moving.', 'warn');
+    }
   }
 
   function updateEndless(dt) {
@@ -717,12 +806,20 @@ export function createMissionDirector(game) {
     if (def === ENDLESS) return;              // endless ends with game:over
     R.ended = true;
     if (game.systems?.battery) game.systems.battery.capacityScale = 1;     // a mission's pack scale never leaks out
+    refreshSites();
     if (success) def.finalize?.(M, true); else def.finalize?.(M, false);
-    for (const o of mission.objectives) {
-      if (o.state === 'done' || o.state === 'failed') continue;
-      if (success && o.kind === 'primary') setObjForce(o, 'done');
-      else if (o.kind === 'bonus' || !success) setObjForce(o, o.state === 'hidden' && !success ? 'hidden' : 'failed');
+    // a win never carries an unfinished counted primary: that is a loss
+    if (success && reason !== 'skipped') {
+      const open = mission.objectives.find(o => o.kind === 'primary' && o.total > 0 && o.state === 'active' && (o.progress ?? 0) < 1);
+      const bad = mission.objectives.find(o => o.kind === 'primary' && o.state === 'failed');
+      if (open || bad) { success = false; reason = 'objective'; text = `${(bad || open).text}: not done.`; }
     }
+    for (const o of mission.objectives) {
+      if (o.state === 'done' || o.state === 'failed' || o.state === 'hidden') continue;     // hidden ones never happened
+      if (success && o.kind === 'primary') setObjForce(o, 'done');
+      else setObjForce(o, 'failed');
+    }
+    if (!success && !text) text = REASON_TEXT[reason] || (reason?.startsWith('site:') ? `${SITE_NAMES[reason.slice(5)] || reason.slice(5)} was destroyed.` : 'Mission failed.');
     const integrity = {};
     for (const s of mission.sites) integrity[s.id] = +(s.integrity ?? 1).toFixed(3);
     const bonuses = [];
@@ -746,7 +843,9 @@ export function createMissionDirector(game) {
       objectivePoints: R.objectivePoints, bonuses, losses: mission.losses, airframes: def.airframes ?? Infinity,
       seed: mission.seed, attempt: mission.attempt, events: mission.events.slice(), plan: R.plan,
       stats: { ...(sc?.stats || {}), kills: sc?.kills ?? R.kills, skill: game.systems?.skill?.stats || {} },
+      campaignComplete: null,
     };
+    if (success && def === MISSIONS[MISSIONS.length - 1]) result.campaignComplete = campaignSummary(result);
     mission.result = result;
     mission.state = success ? 'complete' : 'failed';
     mission.timer = null; R.timer = null; R.pending.length = 0;

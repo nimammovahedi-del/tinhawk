@@ -40,7 +40,7 @@ const SKILLS = 4;         // skill pops visible at once
 const MAX_SITES = 6;
 const MAX_MARKERS = 24;
 const OBJ_CH = 28;        // objective wrap width (characters)
-const COM_CH = 50;        // radio wrap width (characters)
+const COM_CH = 64;        // radio wrap width (characters; two lines)
 const _wind = new Vector3();
 const NEW_BLIP = { jammer: 1, hunter: 1, courier: 1, heavy: 1 };
 
@@ -126,7 +126,7 @@ export function createHud(game) {
   for (let i = 0; i < SKILLS; i++) skillPops.push({ label: '', pts: '', age: 99 });
   let skillHead = 0, lastSkillLabel = '', lastSkillClock = -1;
   const hunters = [null, null, null, null, null, null];
-  const deflect = { age: 99, need: 0, speed: 0 };
+  const deflect = { age: 99, need: 0, speed: 0, weak: 0 }; let weakTold = false;
   let armFailT = -99, armFailReason = '';
   // per-frame placed label rectangles (x, y, w, h), so labels nudge or drop instead of piling up
   const LBL = 64, lblR = new Float32Array(LBL * 4); let nLbl = 0;
@@ -242,7 +242,11 @@ export function createHud(game) {
   on('ram:deflect', e => {
     deflect.age = 0; deflect.speed = e && e.speed != null ? e.speed : 0;
     deflect.need = e && e.need != null ? e.need : (e && e.enemy && e.enemy.def && e.enemy.def.armorSpeed) || 0;
+    const w = e && e.weak;
+    deflect.weak = !weakTold && w != null && w !== false ? (typeof w === 'number' ? w : deflect.need * 0.75) : 0;
+    if (deflect.weak) weakTold = true; // the weak-spot advice once per mission
   });
+  on('game:start', () => { weakTold = false; });
 
   function pushComm(c) {
     if (!c || !c.text) return;
@@ -325,7 +329,7 @@ export function createHud(game) {
     nLbl = 0;
     const s = skillPops[(skillHead - 1 + SKILLS) % SKILLS];
     if (s.age <= 1.2) lblAdd(cx - 120 * u, cy - 64 * u - fs * 0.7, 240 * u, fs * 1.4);
-    if (deflect.age <= 1.5) lblAdd(cx - 150 * u, cy - 132 * u, 300 * u, 48 * u);
+    if (deflect.age <= 1.5) lblAdd(cx - 150 * u, cy - 132 * u, 300 * u, 66 * u);
     if (nWarns) lblAdd(cx - 160 * u, cy + 98 * u, 320 * u, 44 * u); // last frame's warning line
     const t = game.mission && game.mission.timer;
     if (t && t.seconds != null) lblAdd(cx - 140 * u, 28 * u + 58 * u, 280 * u, 26 * u);   // mission timer
@@ -542,6 +546,7 @@ export function createHud(game) {
 
     if (H.osd) { drawOSD(pl, pstate, piloting, sys, ground); ctx.restore(); return; }
 
+    lblAdd(0, 0, 270 * u, objBottom + 6 * u);
     if (live && M) {
       drawEnemies();
       drawMarkers();
@@ -549,7 +554,7 @@ export function createHud(game) {
     }
     if (live) drawReticle();
     if (showGame) drawScoreBlock(sys);
-    if (showObj) drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u);
+    objBottom = showObj ? drawObjectives(22 * u, 112 * u, Math.round(fs * 0.85), 19 * u) : 112 * u;
     drawTopCentre(sys);
     if (live) drawGauges(pl, pstate);
     drawRadar(pl, sys);
@@ -562,7 +567,7 @@ export function createHud(game) {
   }
 
   // ================================================================ shared campaign elements (both styles)
-  let showGame = true, showObj = true;
+  let showGame = true, showObj = true, objBottom = 300;
   function readMission() {
     const m = game.mission;
     misDef = (m && m.def) || null;
@@ -573,6 +578,12 @@ export function createHud(game) {
   function collectSites(sys) {
     nSites = 0;
     const ds = sys.defense && sys.defense.sites; if (!ds) return;
+    const ms = game.mission && game.mission.sites;
+    if (misOn) { // campaign: exactly the mission's sites (defended + watched), possibly none
+      if (ms && ms.length) { for (let i = 0; i < ms.length && nSites < MAX_SITES; i++) if (ds[ms[i].id]) siteList[nSites++] = ms[i].id; }
+      else if (misDef.sites) for (let i = 0; i < misDef.sites.length && nSites < MAX_SITES; i++) if (ds[misDef.sites[i]]) siteList[nSites++] = misDef.sites[i];
+      return;
+    }
     const want = misDef && misDef.sites && misDef.sites.length ? misDef.sites : null;
     if (want) {
       for (let i = 0; i < want.length && nSites < MAX_SITES; i++) if (ds[want[i]]) siteList[nSites++] = want[i];
@@ -584,12 +595,15 @@ export function createHud(game) {
     } else for (const id in ds) { if (nSites < MAX_SITES) siteList[nSites++] = id; }
   }
   /** Can this site lose the run (gets the fail tick)? */
+  function missionSite(id) { const ms = game.mission && game.mission.sites; if (ms) for (let i = 0; i < ms.length; i++) if (ms[i].id === id) return ms[i]; return null; }
   function siteCritical(id) {
+    const m = misOn && missionSite(id); if (m) return m.failAt != null;
     if (misOn && misDef.sites) return misDef.sites.indexOf(id) >= 0;
     return id === 'village' || id === 'plant';
   }
   function siteFail(id) {
-    const f = misDef && (misDef.failAt || misDef.fail);
+    const m = misOn && missionSite(id); if (m && typeof m.failAt === 'number') return m.failAt;
+    const f = misDef && (misDef.siteFail || misDef.failAt || misDef.fail);
     return f && typeof f[id] === 'number' ? f[id] : FAIL_FRACTION;
   }
   const tx = (str, x, y, c, align, px) => (H.osd ? ot(str, x, y, c, align, px) : text(str, x, y, c, align, px));
@@ -624,7 +638,7 @@ export function createHud(game) {
         if (done) { ctx.moveTo(gx - bs * 0.3, gy); ctx.lineTo(gx - bs * 0.05, gy + bs * 0.28); ctx.lineTo(gx + bs * 0.38, gy - bs * 0.3); plain(); ctx.strokeStyle = H.osd ? '#000' : '#101418'; ctx.lineWidth = Math.max(1.4, 1.6 * u); ctx.stroke(); }
         else { ctx.moveTo(gx - bs * 0.32, gy - bs * 0.32); ctx.lineTo(gx + bs * 0.32, gy + bs * 0.32); ctx.moveTo(gx + bs * 0.32, gy - bs * 0.32); ctx.lineTo(gx - bs * 0.32, gy + bs * 0.32); line(H.hot, Math.max(1.2, 1.4 * u)); }
       }
-      const lines = wrapText(bonus ? 'Bonus: ' + (o.text || '') : (o.text || ''), OBJ_CH, 2);
+      const lines = wrapText(bonus ? 'Bonus: ' + (o.text || '') : (o.text || ''), OBJ_CH, 3);
       const tx0 = x + bs * 1.6 + 6 * u;
       for (let k = 0; k < lines.length; k++) {
         const last = k === lines.length - 1;
@@ -690,7 +704,7 @@ export function createHud(game) {
     if (s.age > 1.2) return;
     const px = Math.round(fs * (H.osd ? 0.95 : 1.1));
     ga(s.age < 0.08 ? s.age / 0.08 : 1 - smooth(0.7, 1.2, s.age));
-    tx(s.label + (s.pts ? ' ' + s.pts : ''), cx, cy - 64 * u, H.hi, 'center', px);
+    tx(s.label + (s.pts ? ' ' + s.pts : ''), cx, cy - (deflect.age <= 1.5 ? 160 : 64) * u, H.hi, 'center', px);
     ga(1);
   }
 
@@ -706,6 +720,7 @@ export function createHud(game) {
     const big = Math.round(fs * (H.osd ? 1.3 : 1.5)), sm = Math.round(fs * 0.78), y0 = cy - 118 * u; // above the crosshair, clear of the target's RAM tag
     tx('TOO SLOW', cx, y0, H.hot, 'center', big);
     tx(deflectStr(), cx, y0 + big * 0.6 + sm * 0.6 + 6 * u, H.col, 'center', sm);
+    if (deflect.weak) tx(cs(21, kmh(deflect.weak), H.osd ? 'REAR OR TOP: ' : 'Rear or top: ', H.osd ? ' KM/H' : ' km/h'), cx, y0 + big * 0.6 + sm * 1.8 + 10 * u, H.hi, 'center', sm);
     ga(1);
   }
 
@@ -773,7 +788,14 @@ export function createHud(game) {
       let ax = vx, ay = -vy;
       if (vz > -0.5 && Math.abs(ax) < 1e-3 && Math.abs(ay) < 1e-3) ay = 1;
       const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
-      const px = cx + ax * rx, py = cy + ay * ry, ang = Math.atan2(ay * ry, ax * rx), s = 7 * u;
+      let px = cx + ax * rx, py = cy + ay * ry;
+      const ang = Math.atan2(ay * ry, ax * rx), s = 7 * u;
+      // keep the edge marker out of reserved blocks (objective list, radio, scope): slide it along the edge
+      const px0 = px, py0 = py, side = Math.abs(ax) > Math.abs(ay);
+      for (let k = 0; k < 16 && lblHit(px - 14 * u, py - 14 * u, 28 * u, 28 * u, false); k++) {
+        const o = (k % 2 ? -1 : 1) * 30 * u * Math.ceil((k + 1) / 2);
+        if (side) py = clamp(py0 + o, 40 * u, Hh - 40 * u); else px = clamp(px0 + o, 40 * u, W - 40 * u);
+      }
       ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
       ctx.beginPath(); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, -s * 0.8); ctx.moveTo(s * 1.9, 0); ctx.lineTo(s * 0.9, s * 0.8);
       line(c, Math.max(1.6, 2 * u));
@@ -1559,11 +1581,14 @@ export function createHud(game) {
     const hasPl = !!pl && pstate !== 'selecting';
     const mx = 30 * u, my = 28 * u; // safe-area margins
     if (pstate === 'selecting') { plain(); ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, 0, W, Hh); }
+    lblAdd(0, 0, 280 * u, objBottom + 6 * u);       // top-left block (link, mission, score, objectives) from last frame
+    lblAdd(0, Hh - 150 * u, 380 * u, 150 * u);       // radio + site bars
+    lblAdd(W - 140 * u, Hh - 150 * u, 140 * u, 150 * u); // scope
     if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); layer(1); if (piloting) drawFlightPath(); }
     if (live) osdCross();
     const yObj = osdLinkBlock(pl, sys, mx, my, hasPl);
     layer(0.75);
-    if (pstate !== 'selecting' && showObj) drawObjectives(mx, yObj, Math.round(fs * 0.76), 17 * u);
+    objBottom = pstate !== 'selecting' && showObj ? drawObjectives(mx, yObj, Math.round(fs * 0.76), 17 * u) : yObj;
     layer(1);
     osdTopCentre(pl, sys, my, flying, live);
     if (hasPl) { osdBattery(pl, sys, W - mx, my); osdFlightRow(pl, pstate); }
@@ -1791,7 +1816,7 @@ export function createHud(game) {
       const ph = game.mission && game.mission.phase;
       ot('M' + (misDef.index || '') + ' ' + upper(misDef.name || ''), x, yy, H.col, 'left', px);
       if (ph && ph.name && ph.id !== 'prelaunch') ot(upper(ph.name), x, yy + 19 * u, OSD_DIM, 'left', sm);
-      else if (misDef.tagline && pl && pl.state === 'ready') ot(wrapText(misDef.tagline, 34, 1)[0], x, yy + 19 * u, OSD_DIM, 'left', sm);
+      else if (misDef.tagline && pl && pl.state === 'ready') { const tl = wrapText(misDef.tagline, 40, 2); ot(tl[0], x, yy + 19 * u, OSD_DIM, 'left', sm); if (tl[1]) ot(tl[1], x, yy + 33 * u, OSD_DIM, 'left', sm); }
     } else if (wv && wv.index > 0) {
       if (wv.state === 'countdown' && wv.countdown > 0) {
         ot((nextBoss ? 'BOSS IN ' : 'NEXT WAVE ') + Math.ceil(wv.countdown) + 'S', x, yy, nextBoss ? OSD_HOT : H.col, 'left', px);

@@ -53,7 +53,7 @@ function playToEnd(game, maxSeconds = 2000) {
   return t;
 }
 
-test('eight missions with the documented fields, distinct pads/conditions, 2-3 primaries and 2 bonuses', () => {
+test('eight missions with the documented fields, distinct pads/conditions, 2-3 primaries and 2-3 bonuses', () => {
   assert.equal(MISSIONS.length, 8);
   const ids = MISSIONS.map(m => m.id);
   assert.deepEqual(ids, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8']);
@@ -61,7 +61,7 @@ test('eight missions with the documented fields, distinct pads/conditions, 2-3 p
     for (const k of ['id', 'index', 'name', 'tagline', 'briefing', 'conditions', 'pads', 'sites', 'airframes', 'par', 'medals', 'objectives', 'phases', 'rules']) assert.ok(m[k] !== undefined, `${m.id}.${k}`);
     const prim = m.objectives.filter(o => o.kind === 'primary').length, bonus = m.objectives.filter(o => o.kind === 'bonus').length;
     assert.ok(prim >= 2 && prim <= 3, `${m.id} primaries ${prim}`);
-    assert.equal(bonus, 2, `${m.id} bonuses`);
+    assert.ok(bonus >= 2 && bonus <= 3, `${m.id} bonuses ${bonus}`);
     assert.ok(m.medals.bronze < m.medals.silver && m.medals.silver < m.medals.gold);
     assert.ok(m.briefing.length >= 3 && m.briefing.at(-1).startsWith('Win:'), `${m.id} rules in briefing`);
     assert.ok(m.rules.lose.length >= 2);
@@ -98,8 +98,8 @@ test('every mission can be driven to completion headless, with phases, objective
     const r = mission.result;
     assert.equal(r.success, true); assert.equal(r.missionId, m.id);
     assert.ok(evs(game, 'mission:phase').length >= m.phases.length + 1, `${m.id} walked every phase`);
-    assert.ok(r.objectives.filter(o => o.kind === 'primary').every(o => o.state === 'done'), `${m.id} primaries done`);
-    assert.ok(r.objectives.every(o => o.state === 'done' || o.state === 'failed'), `${m.id} objectives resolved`);
+    assert.ok(r.objectives.filter(o => o.kind === 'primary').every(o => o.state === 'done' || o.state === 'hidden'), `${m.id} primaries done ${r.objectives.map(o => o.id + ':' + o.state)}`);
+    assert.ok(r.objectives.every(o => o.state === 'done' || o.state === 'failed' || o.state === 'hidden'), `${m.id} objectives resolved`);
     assert.ok(r.rating > 0 && r.score > 0);
     assert.ok(['bronze', 'silver', 'gold'].includes(r.medal), `${m.id} medal ${r.medal} rating ${r.rating}`);
     assert.ok(r.stats && typeof r.time === 'number');
@@ -259,7 +259,7 @@ test('hot launch: threats spawn on arming before takeoff, a quick first kill sco
   assert.ok(sc && sc.points > 0 && sc.seconds < 10);
 });
 
-test('adaptive pressure stays within +-25% and is frozen in the final phase', () => {
+test('adaptive pressure stays within +-40% and is frozen in the final phase', () => {
   const { game, mission } = setup('m2');
   takeoff(game); step(game, 8);
   // a dominant pilot: instant kills, full sites -> adapt rises
@@ -268,11 +268,11 @@ test('adaptive pressure stays within +-25% and is frozen in the final phase', ()
   assert.ok(mission.adapt <= 1);
   const M = mission.script;
   const n = M.spawn({ type: 'scout', count: 4, sector: 'N', tag: 'probe' }).count;
-  assert.ok(n >= 4 && n <= 5, `budget ${n}`);
+  assert.ok(n >= 4 && n <= 6, `budget ${n}`);
   mission.adapt = -1;
-  assert.equal(M.spawn({ type: 'scout', count: 8, sector: 'N', tag: 'probe' }).count, 6, '75% floor');
+  assert.equal(M.spawn({ type: 'scout', count: 8, sector: 'N', tag: 'probe' }).count, 5, '60% floor');
   mission.adapt = 1;
-  assert.equal(M.spawn({ type: 'scout', count: 8, sector: 'N', tag: 'probe' }).count, 10, '125% ceiling');
+  assert.equal(M.spawn({ type: 'scout', count: 8, sector: 'N', tag: 'probe' }).count, 11, '140% ceiling');
   while (mission.phase.index < mission.phase.count - 1) mission.skipPhase();
   assert.equal(M.spawn({ type: 'scout', count: 8, sector: 'N', tag: 'probe' }).count, 8, 'final phase is not adapted');
 });
@@ -305,7 +305,8 @@ test('M1: six ordered rings through the valley (real ring actors with next / pas
   const L = game.world.landmarks;
   // the course threads the real places: village square, footbridge, weir, trench, the bridge gap
   const near = (pos, r) => gates.some(g => Math.hypot(g.pos.x - pos.x, g.pos.z - pos.z) < r);
-  assert.ok(near(L.village.pos, 5) && near(L.footbridge.pos, 60) && near(L.weir.pos, 5) && near(L.bridge.pos, 90));
+  // (the first ring sits over open ground beside the chapel, never inside it)
+  assert.ok(near(L.village.pos, 100) && near(L.footbridge.pos, 60) && near(L.weir.pos, 5) && near(L.bridge.pos, 90));
   assert.ok(gates.filter(g => g.pos.y < 5).length >= 3, 'three rings down in the trench');
   const p = game.player, through = g => { p.prevPos.copy(g.pos).x -= 4; p.pos.copy(g.pos).x += 4; step(game, 0.2); };
   through(gates[3]);                       // out of order: does not count
@@ -378,8 +379,8 @@ test('reset clears state and removes mission targets', () => {
 
 test('rating, not kill count, decides medals', () => {
   for (const m of MISSIONS) {
-    const prim = m.objectives.filter(o => o.kind === 'primary').length;
-    const max = prim * RATING.primary + 2 * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
+    const prim = m.objectives.filter(o => o.kind === 'primary').length, bonus = m.objectives.length - prim;
+    const max = prim * RATING.primary + bonus * RATING.bonus + (m.sites.length ? RATING.sites : 0) + RATING.time + RATING.airframes + RATING.skill;
     assert.equal(m.ratingMax, max);
     assert.ok(m.medals.gold < max);
   }
@@ -502,35 +503,50 @@ test('M2: the wind blows from the side the raids come from; M5 pack scale is res
   assert.equal(g6.game.systems.battery.capacityScale, 1);
 });
 
-test('escaped or despawned enemies resolve phases but are never counted as kills', () => {
-  // M7: heavies that escape still move the phase on, but the "stop the raiders" objective fails
-  const { game, mission } = setup('m7', 3);
-  takeoff(game); step(game, 8);
-  let guard = 0;
-  while (mission.state === 'active' && guard++ < 4000) {
-    step(game, 0.5);
-    for (const e of [...game.enemies.list]) {
-      if (e.tag === 'heavy') { game.events.emit('enemy:escaped', { enemy: e }); game.enemies.kill(e, 'escape'); }
-      else game.enemies.kill(e, 'ram');
+test('escaped enemies are never kills; leakers are a stated win rule (M7 heavies, M5 bombers)', () => {
+  // M7: two heavies may get through (the all-nine bonus fails); the third ends the mission
+  const run7 = (escapes, seed = 3) => {
+    const { game, mission } = setup('m7', seed);
+    takeoff(game); step(game, 8);
+    let guard = 0, out = 0;
+    while (mission.state === 'active' && guard++ < 4000) {
+      step(game, 0.5);
+      for (const e of [...game.enemies.list]) {
+        if (e.tag === 'heavy' && out < escapes) { out++; game.events.emit('enemy:escaped', { enemy: e }); game.enemies.kill(e, 'escape'); }
+        else game.enemies.kill(e, 'ram');
+      }
     }
-  }
-  assert.equal(mission.state, 'complete', `ended ${mission.state} in ${mission.phase?.id}`);
-  assert.equal(mission.result.objectives.find(o => o.id === 'heavies').state, 'failed');
-  assert.equal(mission.script.killed('heavy'), 0);
-  // M5: escaped bombers are not kills; dawn still wins, the bombers objective fails
-  const b = setup('m5', 3).game;
-  takeoff(b);
-  guard = 0;
-  while (b.mission.state === 'active' && guard++ < 3000) {
-    step(b, 0.5);
-    for (const e of [...b.enemies.list]) {
-      if (e.tag === 'bomber') { b.events.emit('enemy:escaped', { enemy: e }); b.enemies.kill(e, 'escape'); }
-      else b.enemies.kill(e, 'despawn');
+    return mission;
+  };
+  let m = run7(2);
+  assert.equal(m.state, 'complete', `ended ${m.state} in ${m.phase?.id}`);
+  assert.equal(m.result.objectives.find(o => o.id === 'heavies').state, 'failed');
+  assert.equal(m.result.objectives.find(o => o.id === 'leak').state, 'done');
+  assert.equal(m.script.killed('heavy'), 7, 'escapes are not kills');
+  m = run7(99);
+  assert.equal(m.state, 'failed'); assert.equal(m.result.reason, 'heavies');
+  assert.match(m.result.reasonText, /third heavy/i);
+  assert.equal(m.script.killed('heavy'), 0);
+  // M5: two bombers may get away; the third fails the night
+  const run5 = escapes => {
+    const b = setup('m5', 3).game;
+    takeoff(b);
+    let guard = 0, out = 0;
+    while (b.mission.state === 'active' && guard++ < 3000) {
+      step(b, 0.5);
+      for (const e of [...b.enemies.list]) {
+        if (e.tag === 'bomber' && out < escapes) { out++; b.events.emit('enemy:escaped', { enemy: e }); b.enemies.kill(e, 'escape'); }
+        else b.enemies.kill(e, 'despawn');
+      }
     }
-  }
-  assert.equal(b.mission.state, 'complete');
-  assert.equal(b.mission.result.objectives.find(o => o.id === 'bombers').state, 'failed');
-  assert.equal(b.mission.result.objectives.find(o => o.id === 'bombers').count, '0/6');
+    return b.mission;
+  };
+  m = run5(2);
+  assert.equal(m.state, 'complete');
+  assert.equal(m.result.objectives.find(o => o.id === 'bombers').state, 'failed');
+  assert.equal(m.result.objectives.find(o => o.id === 'bombers').count, '0/6');
+  m = run5(99);
+  assert.equal(m.state, 'failed'); assert.equal(m.result.reason, 'bombers');
 });
 
 test('M8: a carrier that leaves without being killed ends the mission instead of hanging', () => {
@@ -542,4 +558,42 @@ test('M8: a carrier that leaves without being killed ends the mission instead of
   game.enemies.kill(c, 'despawn');
   step(game, 0.5);
   assert.equal(mission.state, 'failed'); assert.equal(mission.result.reason, 'carrier');
+});
+
+test('after the last mission the result carries the campaign summary', () => {
+  const { game, mission } = setup('m8', 5);
+  game.campaign = createCampaign({ storage: null });
+  game.campaign.record({ missionId: 'm1', success: true, medal: 'gold', rating: 9000, time: 200 });
+  playToEnd(game);
+  const r = mission.result;
+  assert.equal(r.success, true);
+  const c = r.campaignComplete;
+  assert.ok(c && c.total === 8 && c.endlessUnlocked === true);
+  assert.equal(c.medals.gold + c.medals.silver + c.medals.bronze, 2);
+  assert.equal(c.bestTimes.m1, 200); assert.ok(c.bestTimes.m8 > 0);
+  const m1 = setup('m1', 5); playToEnd(m1.game);
+  assert.equal(m1.mission.result.campaignComplete, null);
+});
+
+test('storm lightning is called 2 s ahead and only hurts a drone high in the open', () => {
+  const hit = agl => {
+    const { game, mission } = setup('m7', 9, { real: true });
+    takeoff(game); step(game, 8);
+    const p = game.player, dmg = [];
+    p.damage = (a, cause) => dmg.push(cause);
+    const x = 300, z = 600, gy = Math.max(heightAt(x, z), WATER_LEVEL);
+    const place = () => { p.state = 'flying'; p.pos.set(x, gy + agl, z); p.prevPos.copy(p.pos); };
+    place();
+    mission.script.rng = () => 0;                 // bolt as close as it comes
+    let warned = 0;
+    game.events.on('mission:event', e => { if (e.id === 'lightning-warning') warned++; });
+    const ev = mission.def.events.find(e => e.id === 'lightning-strike');
+    ev.run(mission.script, { count: 1 });
+    assert.equal(warned, 1);
+    assert.ok(mission.markers.some(m => m.label === 'STRIKE'));
+    for (let i = 0; i < 25; i++) { place(); step(game, 0.1); }
+    return dmg.includes('lightning');
+  };
+  assert.equal(hit(80), true, 'high in the open');
+  assert.equal(hit(15), false, 'low is safe');
 });

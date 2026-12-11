@@ -282,3 +282,10 @@ kbd {
   .fm-settings .fm-big { font-size: 1.6rem; }
   .fm-settings .fm-sethelp { margin: 6px 0 0; }
 }
+/* settings: the list scrolls inside the panel, the Done row stays pinned */
+.fm-settings { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100vh - 92px); }
+.fm-settings .fm-setlist { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding-right: 4px; }
+.fm-settings .fm-sethelp, .fm-settings .fm-row { flex: none; }
+.fm-campaign { margin: 10px 0 0; padding: 8px 12px; border: 1.5px solid var(--accent); }
+.fm-campaign p { margin: 4px 0; }
+.fm-campaign .fm-medal { margin: 0 2px 0 8px; }

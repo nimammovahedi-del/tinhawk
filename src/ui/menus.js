@@ -34,9 +34,9 @@ const KEYS_ANGLE = [
   ['Aim', '<kbd>Mouse</kbd>', 'Right stick'],
   ['Throttle / brake', '<kbd>W</kbd><kbd>S</kbd>', 'RT / LT'],
   ['Strafe', '<kbd>A</kbd><kbd>D</kbd>', 'Left stick'],
-  ['Climb / descend', '<kbd>Space</kbd><kbd>C</kbd>', 'A or RB / B or LB'],
+  ['Climb / descend', '<kbd>Space</kbd> / <kbd>C</kbd> <small>or Q</small>', 'A or RB / B or LB'],
   ['Land', 'hold <kbd>C</kbd>', 'hold B'],
-  ['Boost', '<kbd>Shift</kbd>', 'X / full RT'],
+  ['Boost', '<kbd>Shift</kbd>', 'X / RB'],
   ['Angle / acro', '<kbd>M</kbd>', 'L3'],
   ['Pick a pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad L / U / R'],
   ['Flip back over', 'hold <kbd>E</kbd>', 'hold Back'],
@@ -44,10 +44,10 @@ const KEYS_ANGLE = [
   ['Pause', '<kbd>Esc</kbd>', 'Start'],
 ];
 const KEYS_ACRO = [
-  ['Arm / disarm', '<kbd>E</kbd> <small>or Enter</small>', 'Back / R3'],
+  ['Arm / disarm', '<kbd>E</kbd> <small>or Enter, own press</small>', 'Back / R3'],
   ['Throttle', '<kbd>W</kbd><kbd>S</kbd> / <kbd>Space</kbd><kbd>C</kbd>', 'RT (or left stick Y)'],
   ['Roll', '<kbd>A</kbd><kbd>D</kbd>', 'Right stick X'],
-  ['Pitch / yaw', '<kbd>Arrows</kbd> / <kbd>Mouse</kbd>', 'Right stick Y / left X'],
+  ['Pitch / yaw', '<kbd>Arrows</kbd> / <kbd>Mouse</kbd> <small>(X: yaw or roll)</small>', 'Right stick Y / left X'],
   ['Boost', '<kbd>Shift</kbd>', 'X / RB'],
   ['Angle / acro', '<kbd>M</kbd>', 'L3'],
   ['Pick a pad', '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>', 'D-pad L / U / R'],
@@ -134,6 +134,18 @@ export function createMenus(game) {
     return h + '</table>';
   }
 
+  function failText(r) {
+    const t = r.reasonText;
+    if (t && !/^Mission (failed|complete)\.?$/i.test(t)) return t;
+    const c = String(r.reason || '');
+    const known = { airframes: 'No airframes left', convoy: 'The convoy was lost', escaped: 'The runners got through', bridge: 'Brindle Bridge went down', carrier: 'The carrier got through', time: 'Out of time', signal: 'The link was lost' };
+    if (known[c]) return known[c];
+    const sid = c.startsWith('site:') ? c.slice(5) : c;
+    const site = LAYOUT.sites[sid];
+    if (site) return site.name + ' was destroyed';
+    return t || 'The mission could not be completed';
+  }
+
   // ------------------------------------------------------------ views
   const views = {
     title() {
@@ -185,7 +197,7 @@ export function createMenus(game) {
         : [d.tagline ? d.tagline + '.' : '', 'Arm on the pad, lift off and follow the objective markers. Ram hostiles at speed: slow bumps damage you. Land on a pad to recharge.'];
       const objs = d.objectives || [];
       let objH = '';
-      for (const o of objs) objH += `<li class="${o.kind === 'bonus' ? 'fm-bonus' : ''}">${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(o.text)}</li>`;
+      for (const o of objs) if (!o.hidden) objH += `<li class="${o.kind === 'bonus' ? 'fm-bonus' : ''}">${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(o.text)}</li>`;
       if (!objH) objH = '<li>Objectives are given over the radio once you are airborne.</li>';
       const sites = (d.sites || []).map(s => (LAYOUT.sites[s] && LAYOUT.sites[s].name) || s).join(', ');
       const rows = [
@@ -249,6 +261,7 @@ export function createMenus(game) {
       const r = (data && data.result) || {};
       const d = missionById(r.missionId) || {};
       const ok = !!r.success, st = r.stats || {};
+      const reason = failText(r), cc = r.campaignComplete || (data && data.campaignComplete);
       const par = d.par && d.par.time;
       let integ = '';
       for (const id in r.integrity || {}) {
@@ -284,7 +297,7 @@ export function createMenus(game) {
           <div>
             <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
             <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? 'Mission complete' : 'Mission failed'}</h1>
-            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - rating ${fmt(d.medals[medalNext])} for ${medalNext}` : '') : esc(r.reason || 'The mission could not be completed')}</p>
+            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - rating ${fmt(d.medals[medalNext])} for ${medalNext}` : '') : esc(reason)}</p>
           </div>
         </div>
         <div class="fm-stats">
@@ -301,10 +314,12 @@ export function createMenus(game) {
             ${skills ? `<h3 class="fm-h3">Skill bonuses</h3><div class="fm-kills">${skills}</div>` : ''}
             ${kills ? `<h3 class="fm-h3">Kills</h3><div class="fm-kills">${kills}</div>` : ''}</div>
         </div>
+        ${cc ? `<div class="fm-campaign"><h3 class="fm-h3">Campaign complete</h3><p>All eight missions flown. Medals: ${MEDALS.slice().reverse().map(k => cc.medals && cc.medals[k] != null ? `${medal(k)} ${cc.medals[k]}` : '').join(' ')}${cc.total != null ? ` <small>${esc(cc.total)} in all</small>` : ''}</p><p>Long Watch now fields every enemy type.</p></div>` : ''}
         <div class="fm-row">
-          ${data && data.next ? btn('Next mission', 'next', 'data-primary') : ''}
-          ${btn('Retry', 'retry', data && data.next ? '' : 'data-primary')}
-          ${btn('Missions', 'abort', 'data-back')}
+          ${cc ? btn('Mission list', 'abort', 'data-primary data-back') : ''}
+          ${data && data.next && !cc ? btn('Next mission', 'next', 'data-primary') : ''}
+          ${btn('Retry', 'retry', (data && data.next) || cc ? '' : 'data-primary')}
+          ${cc ? '' : btn('Missions', 'abort', 'data-back')}
         </div>
       </div>${hints('missions')}`;
     },
@@ -360,6 +375,7 @@ export function createMenus(game) {
     { key: 'uptilt', label: 'Camera uptilt', min: 0, max: 45, step: 1, def: 25, show: v => Math.round(v) + '°', help: 'Camera angle on the airframe: more uptilt suits fast forward flight.' },
     { key: 'rigidCam', label: 'Camera mount', opts: [[false, 'Soft'], [true, 'Rigid']], help: 'Rigid: the view is locked to the airframe, like a real hard-mounted FPV camera.' },
     { key: 'assist', label: 'Aim assist', min: 0, max: 1, step: 0.1, def: 1, show: v => Math.round(v * 100) + '%', help: 'Nudges you toward the target you are lined up on.' },
+    { key: 'acroMouseRoll', label: 'Acro mouse', opts: [[false, 'Yaw'], [true, 'Roll']], help: 'In acro, sideways mouse movement yaws the drone or rolls it.' },
     { key: 'throttleMode', label: 'Gamepad throttle', opts: [['trigger', 'Trigger'], ['stick', 'Stick']], help: 'Acro on a gamepad: throttle on RT, or on the left stick with centre = hover.' },
     { key: 'hudLayout', label: 'HUD layout', opts: [['full', 'Full'], ['objectives', 'Lean'], ['osd', 'OSD only']], help: 'Full: everything. Lean: objectives only while you hold Tab. OSD only: just the goggle readouts and targets (hold Tab for objectives).' },
     { key: 'hudLadder', label: 'HUD pitch ladder', opts: [[false, 'Off'], [true, 'On']], help: 'Off: a plain goggle horizon line and numbers. On: pitch ladder and speed / altitude tapes.' },

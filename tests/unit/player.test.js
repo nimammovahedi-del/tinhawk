@@ -6,6 +6,7 @@ import { createFlight, PHYS } from '../../src/player/flight.js';
 import { createPlayer, PLAYER } from '../../src/player/player.js';
 import { createBattery } from '../../src/systems/battery.js';
 import { surfaceAt } from '../../src/world/terrain.js';
+import { createAutopilot } from '../../src/player/autopilot.js';
 
 const dt = 1 / 90;
 function setup({ mode = 'angle', heightAt = surfaceAt } = {}) {
@@ -253,4 +254,27 @@ test('C with light W near the ground lands within seconds and does not grind alo
   let n = 0; while (s.player.state === 'flying' && n++ < 90 * 15) tick(s, { forward: 0.3, vertical: -1 }, dt);
   assert.equal(s.player.state, 'landed', s.player.state);
   assert.ok(s.events('player:damaged').length <= 1, `${s.events('player:damaged').length} damage events`);
+});
+
+test('autopilot: flies to the marker flagged next, else a gate ahead before one behind; caps its aim rate at speed', () => {
+  const s = setup();
+  const g = fieldSpot();
+  hoverAt(s, g.clone().setY(g.y + 60));
+  s.flight.vel.set(0, 0, -35); s.flight.speed = 35;
+  const ap = createAutopilot(s.game); ap.enabled = true;
+  const ahead = { kind: 'gate', pos: s.flight.pos.clone().add(new THREE.Vector3(0, 0, -150)) };
+  const behind = { kind: 'gate', pos: s.flight.pos.clone().add(new THREE.Vector3(0, 0, 120)) };
+  const flagged = { kind: 'waypoint', next: true, pos: s.flight.pos.clone().add(new THREE.Vector3(300, 0, 0)) };
+  s.game.mission = { markers: [behind, ahead] };
+  const c = {};
+  ap.apply(c, dt);
+  assert.equal(ap.goal, ahead, 'the gate ahead, not the slightly nearer one behind');
+  s.game.mission.markers.push(flagged);
+  ap.apply(c, dt);
+  assert.equal(ap.goal, flagged);
+  assert.ok(Math.abs(c.lookYaw) <= 2.0 * dt + 1e-9, `aim rate capped (${(c.lookYaw / dt).toFixed(2)} rad/s)`);
+  // a landing marker: it heads for that pad and puts it down
+  s.game.mission.markers = [{ kind: 'land', pos: s.flight.pos.clone().add(new THREE.Vector3(0, -60, -80)) }];
+  ap.apply(c, dt);
+  assert.equal(ap.mode, 'land');
 });

@@ -17,8 +17,8 @@
 <!--
   HUD + menu sandbox. Query options:
     theme=A|B|C|D
-    state=flying (default) | ready | armed | landed | selecting | launching | dead
-          | title | missions | briefing | pause | debrief | debrieffail | gameover | settings
+    state=flying (default) | ready | armed | landed | flipped | selecting | launching | dead
+          | title | missions | briefing | pause | debrief | debrieffail | debriefcc | gameover | settings
     mission=0          endless mock (waves) instead of the campaign mock (objectives, markers, timer, radio)
     pads=1|2|3         active pads          id=m1..m8 (briefing)      airframes=N (Infinity hides)
     jam=1  lockon=1  deflect=1  heavy=1 (locked target is armoured)  newtypes=0  skill=0  acro=1
@@ -38,7 +38,7 @@ const q = new URLSearchParams(location.search);
 const flag = (k, d = false) => (q.has(k) ? q.get(k) !== '0' : d);
 const THEME = (q.get('theme') || 'B').toUpperCase();
 const STATE = q.get('state') || 'flying';
-const MENU_STATES = ['title', 'missions', 'briefing', 'pause', 'debrief', 'debrieffail', 'gameover', 'settings'];
+const MENU_STATES = ['title', 'missions', 'briefing', 'pause', 'debrief', 'debrieffail', 'debriefcc', 'gameover', 'settings'];
 const isMenu = MENU_STATES.includes(STATE);
 const CAMPAIGN = flag('mission', true);
 const WARN = flag('warn'), SLOW = flag('slow'), JAM = flag('jam'), LOCKON = flag('lockon'), DEFLECT = flag('deflect');
@@ -47,7 +47,7 @@ const BOSS = flag('boss', !CAMPAIGN);
 const NPADS = Math.max(1, Math.min(3, Number(q.get('pads') || (CAMPAIGN ? 2 : 3))));
 const AIRFRAMES = q.has('airframes') ? Number(q.get('airframes')) : (CAMPAIGN ? 3 : Infinity);
 const ROLL = q.get('roll') == null ? 1 : Number(q.get('roll'));
-const ground = STATE === 'ready' || STATE === 'armed' || STATE === 'landed';
+const ground = STATE === 'ready' || STATE === 'armed' || STATE === 'landed' || STATE === 'flipped';
 
 const THEMES = {
   A: { id: 'A', hud: { col: '#ffffff', enemy: '#ff5040', accent: '#ffd24a', warn: '#ffb020', font: '"Segoe UI", system-ui, sans-serif', weight: 600, lw: 1.5, glow: 0, outline: null, osd: false, panel: 'rgba(20,30,40,.35)' } },
@@ -73,7 +73,7 @@ const pos = ground ? new THREE.Vector3(startPad.pos.x, startPad.pos.y + 0.4, sta
 const flight = { throttle: 0.64, thrust: 0.6, pitch: 0, roll: 0, yaw: 0, mode: flag('acro') ? 'acro' : 'angle', armed: STATE !== 'ready', grounded: ground, gLoad: 1.6, airspeed: 30, forward: new THREE.Vector3(0, 0, -1) };
 const player = {
   pos, vel: ground ? new THREE.Vector3() : new THREE.Vector3(2, 0, -34), flight,
-  state: ground ? (STATE === 'landed' ? 'landed' : 'ready') : ['selecting', 'launching', 'dead'].includes(STATE) ? STATE : 'flying',
+  state: ground ? (STATE === 'landed' ? 'landed' : STATE === 'flipped' ? 'flipped' : 'ready') : ['selecting', 'launching', 'dead'].includes(STATE) ? STATE : 'flying',
   alive: !['selecting', 'dead'].includes(STATE),
   hull: STATE === 'landed' ? 55 : 78, maxHull: 100, battery: WARN ? 0.08 : STATE === 'landed' ? 0.35 : STATE === 'ready' || STATE === 'armed' ? 1 : 0.62,
   signal: WARN ? 0 : JAM ? 0.35 : ground ? 0.98 : 0.7, boost: 0.55, boosting: false, speed: ground ? 0 : 34, selectTimer: 5.3, selectTimeout: 7,
@@ -218,7 +218,7 @@ const script = [ // [time, fn]
   [1.6, () => SKILL && !ground && E.emit('skill:bonus', { kind: 'lowpass', label: 'LOW PASS', points: 150 })],
   [1.5, () => CAMPAIGN && E.emit('mission:objective', { objective: mission.objectives[3] })],
   [1.0, () => LOCKON && hunter && E.emit('enemy:lockon', { enemy: hunter })],
-  [1.7, () => DEFLECT && E.emit('ram:deflect', { enemy: lockE, speed: 31, need: 42 })],
+  [1.7, () => DEFLECT && E.emit('ram:deflect', { enemy: lockE, speed: 31, need: 42, weak: 31.5 })],
   [1.0, () => STATE === 'landed' && E.emit('player:landed', { pad: startPad, speed: 1.2, quality: 0.9 })],
   [1.75, () => !CAMPAIGN && hud.toast('Kessler substation destroyed', 'bad')],
 ];
@@ -232,7 +232,7 @@ if (STATE === 'selecting' || STATE === 'dead') E.emit('player:destroyed', { caus
 for (let i = 0; i < 120; i++) { stepWorld(1 / 60); runScript(); hud.update(1 / 60); }
 
 const result = (success) => ({
-  missionId: 'm3', success, reason: success ? null : 'The convoy was destroyed', score: success ? 14820 : 6210, medal: success ? 'silver' : null, time: success ? 512 : 388,
+  missionId: 'm3', success, reason: success ? null : 'convoy', reasonText: success ? 'Mission complete.' : 'Mission failed.', score: success ? 14820 : 6210, medal: success ? 'silver' : null, time: success ? 512 : 388,
   integrity: { convoy: success ? 0.82 : 0, bridge: 0.64, village: 0.95 },
   objectives: mission.objectives.map(o => ({ ...o, state: success ? (o.state === 'failed' ? 'failed' : 'done') : o.id === 'escort' ? 'failed' : o.state })),
   stats: { byType: { scout: 12, kamikaze: 4, bomber: 3, hunter: 2, heavy: 1, swarmlet: 9 }, rams: 31, boostedRams: 9, lostDrones: success ? 1 : 3, time: 512,
@@ -241,6 +241,7 @@ const result = (success) => ({
 let lastData;
 const MENU = { title: ['title'], missions: ['missions'], briefing: ['briefing', { id: q.get('id') || 'm3' }], pause: ['pause'], settings: ['settings'],
   debrief: ['debrief', { result: result(true), next: 'm4' }], debrieffail: ['debrief', { result: result(false), next: null }],
+  debriefcc: ['debrief', { result: { ...result(true), missionId: 'm8', campaignComplete: { medals: { gold: 3, silver: 4, bronze: 1 }, total: 8 } }, next: null }],
   gameover: ['gameover', { reason: 'plant', stats: { score: 12450, best: 18200, wavesCleared: 7, byType: { scout: 12, kamikaze: 6, bomber: 3, splitter: 2, swarmlet: 21, hunter: 2 }, lostDrones: 3, time: 412 } }] };
 if (MENU[STATE]) { lastData = MENU[STATE][1]; menus.show(MENU[STATE][0], lastData); }
 

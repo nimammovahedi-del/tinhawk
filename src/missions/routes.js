@@ -184,3 +184,38 @@ export function clearRoute(world, pts, spec = {}) {
   }
   return out;
 }
+
+const _g0 = new THREE.Vector3(), _g1 = new THREE.Vector3();
+/**
+ * What a pilot hits flying straight through a gate: the line `reach` m either side of the ring centre along
+ * its axis (yaw: heading of the normal, x = sin, z = cos) tested against hard world obstacles and the
+ * world.targets cylinders (pos at the base, radius, height). Returns a list of { kind, name? } (empty = clear).
+ */
+export function gateLineHits(world, pos, yaw, reach = 60, radius = 1.5) {
+  const out = [], dx = Math.sin(yaw), dz = Math.cos(yaw);
+  _g0.set(pos.x - dx * reach, pos.y, pos.z - dz * reach); _g1.set(pos.x + dx * reach, pos.y, pos.z + dz * reach);
+  const ob = world?.obstacles;
+  if (ob?.hit) {
+    const n = Math.ceil(reach * 2 / 4);
+    for (let k = 0; k < n; k++) {
+      const a = _g0.clone().lerp(_g1, k / n), b = _g0.clone().lerp(_g1, (k + 1) / n);
+      const h = ob.hit(a, b, radius);
+      if (h && !h.soft) { out.push({ kind: h.obstacle.kind, x: h.obstacle.x, z: h.obstacle.z }); break; }
+    }
+  }
+  for (const t of world?.targets || []) {
+    if (!t.pos || !(t.radius > 0)) continue;
+    const base = t.pos.y ?? 0, top = base + (t.height || 10);
+    if (pos.y < base - radius || pos.y > top + radius) continue;
+    // closest approach of the XZ segment to the cylinder axis
+    const ex = _g1.x - _g0.x, ez = _g1.z - _g0.z, L2 = ex * ex + ez * ez;
+    const u = Math.max(0, Math.min(1, ((t.pos.x - _g0.x) * ex + (t.pos.z - _g0.z) * ez) / L2));
+    const d = Math.hypot(_g0.x + ex * u - t.pos.x, _g0.z + ez * u - t.pos.z);
+    if (d < t.radius + radius) out.push({ kind: t.kind || 'target', name: t.name });
+  }
+  for (let k = 0; k <= 12; k++) {
+    const x = _g0.x + (_g1.x - _g0.x) * k / 12, z = _g0.z + (_g1.z - _g0.z) * k / 12;
+    if (heightAt(x, z) > pos.y - radius) { out.push({ kind: 'terrain', x, z }); break; }
+  }
+  return out;
+}

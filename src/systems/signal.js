@@ -74,8 +74,10 @@ export function createSignal(game) {
 
   const signal = {
     quality: 1, range: T.baseRange, lostFor: 0, losBlocked: false, mastTop: _top,
-    jammed: 0, jammers: 0, sources,
+    jammed: 0, jammers: 0, sources, static: 0,
     update, reset, addSource, removeSource, clearSources,
+    /** Static on the feed for `seconds` (a lightning hit): quality falls to 8 % of normal, never to a loss. */
+    interfere(seconds = 1.2) { signal.static = Math.max(signal.static, seconds); game.events.emit('signal:static', { seconds }); },
   };
 
   game.events.on('player:launch', () => { snap = true; signal.lostFor = 0; lost = lostFired = false; });
@@ -188,7 +190,9 @@ export function createSignal(game) {
     const r = Math.hypot(p.pos.x, p.pos.z);
     const qBounds = 1 - clamp01((r - LAYOUT.playRadius) / T.outsideFalloff);
 
-    const target = clamp01(link * qBounds * (1 - signal.jammed));
+    // a lightning hit fills the feed with static for a moment: the link drops near (never to) zero
+    if (signal.static > 0) signal.static = Math.max(0, signal.static - dt);
+    const target = clamp01(link * qBounds * (1 - signal.jammed) * (signal.static > 0 ? 0.08 : 1));
     if (snap) { signal.quality = target; snap = false; }
     else signal.quality = damp(signal.quality, target, target < signal.quality ? T.fallLambda : T.riseLambda, dt);
     if (signal.quality < 0.005 && target === 0) signal.quality = 0;
@@ -211,7 +215,7 @@ export function createSignal(game) {
 
   function reset() {
     signal.quality = 1; signal.range = T.baseRange; signal.lostFor = 0; signal.losBlocked = false;
-    signal.jammed = 0; signal.jammers = 0; jamBucket = 0;
+    signal.jammed = 0; signal.jammers = 0; jamBucket = 0; signal.static = 0;
     losTimer = 0; losTarget = 1; los = 1; weak = lost = lostFired = false; snap = true;
     mast = null; mastList = null;
     clearSources();
