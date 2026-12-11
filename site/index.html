@@ -54,12 +54,12 @@
       <div>
         <p class="label">Browser game &middot; first-person drone</p>
         <h1 id="hero-title">Tinhawk</h1>
-        <p class="lead">Launch from a pad, hunt the drones raiding your valley and ram them out of the sky: there are no guns, only speed.</p>
+        <p class="lead">Launch from a pad, hunt the drones raiding your valley and ram them out of the sky. No guns: only speed.</p>
         <div class="btn-row">
           <a class="btn btn-play" href="./play/">Play</a>
           <a class="btn" href="how-to-play.html">How to play</a>
         </div>
-        <p class="note">Runs in a desktop browser with WebGL. Keyboard and mouse, or a gamepad. Nothing to install.</p>
+        <p class="note">Desktop browser with WebGL. Keyboard and mouse, or a gamepad. Nothing to install.</p>
       </div>
 
       <div class="osd">
@@ -77,8 +77,8 @@
       <ul>
         <li><a class="btn btn-play" href="./play/">Play</a></li>
         <li><a class="btn btn-big" href="how-to-play.html"><span class="qn-k">Learn</span>How to play</a></li>
-        <li><a class="btn btn-big" href="assets.html"><span class="qn-k">Enemies, maps, missions</span>Field guide</a></li>
-        <li><a class="btn btn-big" href="how-to-play.html#hangar"><span class="qn-k">Four airframes</span>Hangar</a></li>
+        <li><a class="btn btn-big" href="assets.html"><span class="qn-k">Enemies, map, missions</span>Field guide</a></li>
+        <li><a class="btn btn-big" href="how-to-play.html#hangar"><span class="qn-k">Eight airframes</span>Hangar</a></li>
         <li><a class="btn btn-big" href="roadmap.html"><span class="qn-k">What comes next</span>Roadmap</a></li>
       </ul>
     </div>
@@ -88,173 +88,109 @@
     <div class="wrap">
       <span class="pagemenu-label" aria-hidden="true">On this page</span>
       <ul>
+        <li><a href="#numbers">In the game</a></li>
         <li><a href="#job">The job</a></li>
         <li><a href="#missions">Missions</a></li>
-        <li><a href="#modes">Challenges and modes</a></li>
+        <li><a href="#modes">Modes</a></li>
         <li><a href="#gallery">Gallery</a></li>
-        <li><a href="#controls">Controls</a></li>
       </ul>
     </div>
   </nav>
 
+  <section id="numbers" aria-labelledby="numbers-title">
+    <div class="wrap">
+      <p class="label">By the numbers</p>
+      <h2 id="numbers-title">In the game today</h2>
+      <dl class="stats">
+        <div><dt>Missions</dt><dd>14</dd></div>
+        <div><dt>Challenge cards</dt><dd>11</dd></div>
+        <div><dt>Enemy types</dt><dd>14</dd></div>
+        <div><dt>Airframes</dt><dd>8</dd></div>
+        <div><dt>Endless mode</dt><dd>1</dd></div>
+        <div><dt>Maps</dt><dd>2</dd><dd class="sub">the valley; the coast in progress</dd></div>
+      </dl>
+    </div>
+  </section>
+
   <section id="job" aria-labelledby="what-title">
     <div class="wrap">
       <p class="label">The job</p>
-      <h2 id="what-title">What you do</h2>
+      <h2 id="what-title">Four steps, every sortie</h2>
       <ol class="steps steps-link">
         <li>
           <h3><a class="card-link" href="how-to-play.html#arming">Launch</a></h3>
-          <p>Every mission starts cold on a launch pad. Arm the motors, bring the throttle up and lift off.</p>
+          <p>Arm on the pad and lift off.</p>
         </li>
         <li>
           <h3><a class="card-link" href="assets.html#enemies">Hunt</a></h3>
-          <p>Find the raiders on the radar and by their running lights. Each type flies differently: scouts weave, kamikazes dive, hunters come for you.</p>
+          <p>Spot raiders by radar and running lights.</p>
         </li>
         <li>
           <h3><a class="card-link" href="how-to-play.html#ram">Ram</a></h3>
-          <p>Hit them fast. A ram at speed takes them down; a slow bump only hurts you. Boost or dive for the armoured ones.</p>
+          <p>Hit them fast. Slow is a bump.</p>
         </li>
         <li>
-          <h3><a class="card-link" href="how-to-play.html#battery">Land and recharge</a></h3>
-          <p>The battery runs down and the hull takes knocks. Set down gently on a friendly pad for a fresh pack and repairs, then go again.</p>
+          <h3><a class="card-link" href="how-to-play.html#battery">Pit stop</a></h3>
+          <p>Land on a pad for a fresh pack and repairs.</p>
         </li>
       </ol>
-      <div class="btn-row section-end">
-        <a class="btn" href="how-to-play.html">How to play: the basics</a>
-        <a class="btn" href="assets.html#enemies">Field guide: all fourteen enemies</a>
-      </div>
     </div>
   </section>
 
   <section id="missions" aria-labelledby="missions-title">
     <div class="wrap">
-      <p class="label">What is in the game</p>
-      <h2 id="missions-title">Fourteen missions, eleven challenge cards, one endless watch</h2>
-      <p class="prose">Each mission is seeded, so attack directions, routes and timings change between tries, and the mission adjusts its pressure to how you are flying. The campaign opens one mission at a time; finishing Static opens the six missions of the second pack at once, and finishing First Light opens the challenge cards. Long Watch, the endless mode, is open from the start.</p>
+      <p class="label">Mission ladder</p>
+      <h2 id="missions-title">Fourteen missions, two packs</h2>
+      <p class="takeaway">The campaign opens one mission at a time. Pack 2 opens after mission 04.</p>
+      <p class="ladder-key">Bars: the mission's base enemy skill, from its mission file (0 to 1).</p>
+
       <h3 class="sub">Campaign</h3>
-      <div class="grid">
-        <article class="card is-link">
-          <p class="num">Mission 01</p>
-          <h3><a class="card-link" href="assets.html#m1">First Light</a></h3>
-          <p>Pre-flight, a six-ring course through the valley, your first scouts, and a landing back on the pad.</p>
-          <p class="meta"><span class="tag warm">Dawn</span><span class="tag">3 to 5 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 02</p>
-          <h3><a class="card-link" href="assets.html#m2">Crosswind</a></h3>
-          <p>Defend a farm and the village from raids in a gale, while the wind keeps turning.</p>
-          <p class="meta"><span class="tag warm">Windy</span><span class="tag">4 to 7 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 03</p>
-          <h3><a class="card-link" href="assets.html#m3">Iron Road</a></h3>
-          <p>Escort a truck convoy along the valley road and over Brindle Bridge to the power station gate.</p>
-          <p class="meta"><span class="tag warm">Day</span><span class="tag">6 to 8 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 04</p>
-          <h3><a class="card-link" href="assets.html#m4">Static</a></h3>
-          <p>Hunt down the jammers that are cutting your video link while swarms press Relay Hill.</p>
-          <p class="meta"><span class="tag warm">Rain</span><span class="tag">4 to 6 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 05</p>
-          <h3><a class="card-link" href="assets.html#m5">Night Shift</a></h3>
-          <p>Keep the power station alive until dawn. Land to swap packs, and restart the plant after the blackout.</p>
-          <p class="meta"><span class="tag warm">Night</span><span class="tag">6 to 7 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 06</p>
-          <h3><a class="card-link" href="assets.html#m6">Kestrel Gap</a></h3>
-          <p>Fast runners break for the gorge, the river, the hills or the lake: hear the call and cut them off.</p>
-          <p class="meta"><span class="tag warm">Dusk</span><span class="tag">4 to 6 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 07</p>
-          <h3><a class="card-link" href="assets.html#m7">Storm Front</a></h3>
-          <p>Armoured raiders come in low over the lake in a thunderstorm. Climb, then dive on them.</p>
-          <p class="meta"><span class="tag warm">Thunderstorm</span><span class="tag">3 to 5 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 08</p>
-          <h3><a class="card-link" href="assets.html#m8">Carrier Down</a></h3>
-          <p>The finale: a three-act fight against a shielded carrier and its escort, over all three sites.</p>
-          <p class="meta"><span class="tag warm">Storm at night</span><span class="tag">7 to 10 min</span></p>
-        </article>
-      </div>
+      <ol class="ladder">
+        <li><article class="card is-link"><p class="num">M01</p><h4><a class="card-link" href="assets.html#m1">First Light</a></h4><p class="lvl"><span class="meter" style="--n:1" aria-hidden="true"></span>Skill 0.1</p><p class="meta"><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M02</p><h4><a class="card-link" href="assets.html#m2">Crosswind</a></h4><p class="lvl"><span class="meter" style="--n:3" aria-hidden="true"></span>Skill 0.3</p><p class="meta"><span class="tag">Windy</span><span class="tag">4&ndash;7 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M03</p><h4><a class="card-link" href="assets.html#m3">Iron Road</a></h4><p class="lvl"><span class="meter" style="--n:4" aria-hidden="true"></span>Skill 0.4</p><p class="meta"><span class="tag">Day</span><span class="tag">6&ndash;8 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M04</p><h4><a class="card-link" href="assets.html#m4">Static</a></h4><p class="lvl"><span class="meter" style="--n:4" aria-hidden="true"></span>Skill 0.4</p><p class="meta"><span class="tag">Rain</span><span class="tag">4&ndash;6 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M05</p><h4><a class="card-link" href="assets.html#m5">Night Shift</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Night</span><span class="tag">6&ndash;7 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M06</p><h4><a class="card-link" href="assets.html#m6">Kestrel Gap</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Dusk</span><span class="tag">4&ndash;6 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M07</p><h4><a class="card-link" href="assets.html#m7">Storm Front</a></h4><p class="lvl"><span class="meter" style="--n:5.5" aria-hidden="true"></span>Skill 0.55</p><p class="meta"><span class="tag">Storm</span><span class="tag">3&ndash;5 min</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M08</p><h4><a class="card-link" href="assets.html#m8">Carrier Down</a></h4><p class="lvl"><span class="meter" style="--n:6" aria-hidden="true"></span>Skill 0.6</p><p class="meta"><span class="tag">Night storm</span><span class="tag">7&ndash;10 min</span></p></article></li>
+      </ol>
 
       <h3 class="sub">Pack 2</h3>
-      <div class="grid">
-        <article class="card is-link">
-          <p class="num">Mission 09</p>
-          <h3><a class="card-link" href="assets.html#m9">Lamplight</a></h3>
-          <p>A night convoy on the west road with no convoy marker: the trucks' headlights are your guide.</p>
-          <p class="meta"><span class="tag warm">Night</span><span class="tag">6 to 9 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 10</p>
-          <h3><a class="card-link" href="assets.html#m10">Span</a></h3>
-          <p>Four bomber runs at Brindle Bridge, each from a new side, and decoys from the third. The gap under the deck is your fast lane.</p>
-          <p class="meta"><span class="tag warm">Day</span><span class="tag">4 to 6 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 11</p>
-          <h3><a class="card-link" href="assets.html#m11">Dark Relay</a></h3>
-          <p>The radar is dead. Find the raids by eye while you land on three forward pads to bring it back.</p>
-          <p class="meta"><span class="tag warm">Haze</span><span class="tag">6 to 9 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 12</p>
-          <h3><a class="card-link" href="assets.html#m12">Two Fronts</a></h3>
-          <p>Two carriers, one for the village and one for the plant. Strip a carrier&rsquo;s pods and it turns for home. You cannot cover both: pick one.</p>
-          <p class="meta"><span class="tag warm">Windy</span><span class="tag">7 to 10 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 13</p>
-          <h3><a class="card-link" href="assets.html#m13">Gauntlet</a></h3>
-          <p>A time trial: down the gorge, along the river trench, under the bridge and round the lake.</p>
-          <p class="meta"><span class="tag warm">Dawn</span><span class="tag">3 to 5 min</span></p>
-        </article>
-        <article class="card is-link">
-          <p class="num">Mission 14</p>
-          <h3><a class="card-link" href="assets.html#m14">Duel</a></h3>
-          <p>Three hunters over Lake Marrow, one at a time, each sharper than the last, and a tether pair between rounds.</p>
-          <p class="meta"><span class="tag warm">Clear</span><span class="tag">3 to 8 min</span></p>
-        </article>
-      </div>
-      <div class="btn-row section-end">
-        <a class="btn" href="assets.html#missions">Field guide: every mission in detail</a>
-        <a class="btn btn-play btn-play-sm" href="./play/">Play the campaign</a>
-      </div>
+      <ol class="ladder">
+        <li><article class="card is-link"><p class="num">M09</p><h4><a class="card-link" href="assets.html#m9">Lamplight</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Night</span><span class="tag">Convoy</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M10</p><h4><a class="card-link" href="assets.html#m10">Span</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Day</span><span class="tag">Bridge</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M11</p><h4><a class="card-link" href="assets.html#m11">Dark Relay</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Haze</span><span class="tag">No radar</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M12</p><h4><a class="card-link" href="assets.html#m12">Two Fronts</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Windy</span><span class="tag">2 carriers</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M13</p><h4><a class="card-link" href="assets.html#m13">Gauntlet</a></h4><p class="lvl"><span class="meter" style="--n:2" aria-hidden="true"></span>Skill 0.2</p><p class="meta"><span class="tag">Dawn</span><span class="tag">Time trial</span></p></article></li>
+        <li><article class="card is-link"><p class="num">M14</p><h4><a class="card-link" href="assets.html#m14">Duel</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Clear</span><span class="tag">3 hunters</span></p></article></li>
+      </ol>
     </div>
   </section>
 
   <section id="modes" aria-labelledby="more-title">
     <div class="wrap">
       <p class="label">Beyond the campaign</p>
-      <h2 id="more-title">Challenges, Long Watch and the hangar</h2>
+      <h2 id="more-title">Three more ways to fly</h2>
       <div class="grid grid-wide">
         <article class="card is-link">
           <p class="num">11 cards</p>
           <h3><a class="card-link" href="how-to-play.html#challenges">Challenge cards</a></h3>
-          <p>Short runs of two or three minutes on a single airframe, each with one rule that ends the card the moment you break it: every ram must kill, no boost, no landing, cut the link before the kill. Each card keeps your best result and its own medals.</p>
+          <p>Two-minute runs with one rule. Break it and the card ends.</p>
           <p class="go" aria-hidden="true">All eleven cards</p>
         </article>
         <article class="card is-link">
           <p class="num">Endless</p>
           <h3><a class="card-link" href="how-to-play.html#longwatch">Long Watch</a></h3>
-          <p>Endless waves over the whole valley. Every ten waves the loop turns harder: night, then a gale with a jammer in every wave, then a storm at night with elite hunters. Your five best runs are kept in a table.</p>
-          <p class="go" aria-hidden="true">How Long Watch works</p>
+          <p>Wave after wave. Every ten waves the loop turns harder.</p>
+          <p class="go" aria-hidden="true">The wave timeline</p>
         </article>
         <article class="card is-link">
-          <p class="num">4 airframes</p>
+          <p class="num">8 airframes</p>
           <h3><a class="card-link" href="how-to-play.html#hangar">The hangar</a></h3>
-          <p>Fly the all-round Warden, the quick and fragile Wisp, the armoured Anvil that cracks armour at lower speed, or the long-range Tern with a big pack and a quick pit stop.</p>
+          <p>Trade speed, hull and battery. Opens after mission 01.</p>
           <p class="go" aria-hidden="true">Compare the airframes</p>
         </article>
-      </div>
-      <div class="btn-row section-end">
-        <a class="btn" href="how-to-play.html#challenges">How to play: challenges, Long Watch, hangar</a>
       </div>
     </div>
   </section>
@@ -270,45 +206,15 @@
         </figure>
         <figure class="slot">
           <img src="img/gallery-2.jpg" width="1280" height="720" alt="Kestrel Gap at dusk: the drone looks out over the hills, with the village lights on the right" loading="lazy">
-          <figcaption>Kestrel Gap: dusk over the hills.</figcaption>
+          <figcaption>Kestrel Gap at dusk.</figcaption>
         </figure>
         <figure class="slot">
           <img src="img/gallery-3.jpg" width="1280" height="720" alt="Carrier Down: Kessler Power Station at night in a storm, rain streaking across the feed and scouts inbound" loading="lazy">
-          <figcaption>Carrier Down: a storm night over Kessler.</figcaption>
+          <figcaption>Carrier Down: storm night over Kessler.</figcaption>
         </figure>
       </div>
       <div class="btn-row section-end">
-        <a class="btn" href="assets.html#valley">Field guide: the valley</a>
-      </div>
-    </div>
-  </section>
-
-  <section id="controls" aria-labelledby="controls-title">
-    <div class="wrap">
-      <p class="label">Quick reference</p>
-      <h2 id="controls-title">Controls</h2>
-      <p class="prose">Default angle mode: the drone holds its height and levels itself, and the mouse points where you want to go. Keys can be rebound in the game's Controls page; acro (rate) mode is one key away.</p>
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="controls-cap">
-        <table class="stack">
-          <caption id="controls-cap">Angle mode</caption>
-          <thead>
-            <tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">Arm</th><td data-h="Keys"><kbd>E</kbd> or <kbd>Space</kbd></td><td data-h="Gamepad">A</td></tr>
-            <tr><th scope="row">Lift off / climb</th><td data-h="Keys">hold <kbd>Space</kbd></td><td data-h="Gamepad">hold A</td></tr>
-            <tr><th scope="row">Forward / brake</th><td data-h="Keys"><kbd>W</kbd> / <kbd>S</kbd></td><td data-h="Gamepad">RT / LT, left stick</td></tr>
-            <tr><th scope="row">Steer</th><td data-h="Keys">mouse</td><td data-h="Gamepad">right stick</td></tr>
-            <tr><th scope="row">Strafe</th><td data-h="Keys"><kbd>A</kbd> / <kbd>D</kbd></td><td data-h="Gamepad">left stick</td></tr>
-            <tr><th scope="row">Boost</th><td data-h="Keys"><kbd>Shift</kbd></td><td data-h="Gamepad">X or RB</td></tr>
-            <tr><th scope="row">Descend / land</th><td data-h="Keys"><kbd>C</kbd> or <kbd>Q</kbd></td><td data-h="Gamepad">B or LB</td></tr>
-            <tr><th scope="row">Angle / acro mode</th><td data-h="Keys"><kbd>M</kbd></td><td data-h="Gamepad">L3</td></tr>
-            <tr><th scope="row">Pause</th><td data-h="Keys"><kbd>Esc</kbd> or <kbd>P</kbd></td><td data-h="Gamepad">Start</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="btn-row section-end">
-        <a class="btn" href="how-to-play.html#controls">How to play: all controls and rebinding</a>
+        <a class="btn" href="assets.html#valley">Field guide: the valley map</a>
       </div>
     </div>
   </section>

@@ -3,24 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>How Tinhawk is built: architecture, flight model, testing</title>
-<meta name="description" content="Inside Tinhawk: plain ES modules and Three.js with no build step, a force-based flight model, enemy steering behaviours, a seeded mission director, a procedural valley, synthesised sound, and how it is tested.">
+<title>How Tinhawk is built: plan, architecture and testing</title>
+<meta name="description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#050605">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/development.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tinhawk">
-<meta property="og:title" content="How Tinhawk is built: architecture, flight model, testing">
-<meta property="og:description" content="Inside Tinhawk: plain ES modules and Three.js with no build step, a force-based flight model, enemy steering behaviours, a seeded mission director, a procedural valley, synthesised sound, and how it is tested.">
+<meta property="og:title" content="How Tinhawk is built: plan, architecture and testing">
+<meta property="og:description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
 <meta property="og:url" content="%SITE_URL%/development.html">
 <meta property="og:image" content="%SITE_URL%/img/hero.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="720">
 <meta property="og:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="How Tinhawk is built: architecture, flight model, testing">
-<meta name="twitter:description" content="Inside Tinhawk: plain ES modules and Three.js with no build step, a force-based flight model, enemy steering behaviours, a seeded mission director, a procedural valley, synthesised sound, and how it is tested.">
+<meta name="twitter:title" content="How Tinhawk is built: plan, architecture and testing">
+<meta name="twitter:description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
 <meta name="twitter:image" content="%SITE_URL%/img/hero.jpg">
 <meta name="twitter:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <link rel="stylesheet" href="style.css">
@@ -53,7 +53,7 @@
     <div class="wrap">
       <p class="label">Under the hood</p>
       <h1>Development</h1>
-      <p class="lead">How the game is put together and how it is checked, for the curious player or the developer who wants to know what is going on behind the goggles.</p>
+      <p class="lead">Plain JavaScript, one library, no build step, and every change checked by automated tests and scripted pilots.</p>
       <div class="btn-row head-actions">
         <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
         <a class="btn" href="roadmap.html">Next: Roadmap</a>
@@ -65,140 +65,129 @@
     <div class="wrap">
       <span class="pagemenu-label" aria-hidden="true">On this page</span>
       <ul>
-        <li><a href="#plan">Planning</a></li>
+        <li><a href="#plan">The plan</a></li>
         <li><a href="#architecture">Architecture</a></li>
-        <li><a href="#flight">Flight model</a></li>
-        <li><a href="#enemies">Enemies</a></li>
-        <li><a href="#director">Mission director</a></li>
-        <li><a href="#world">The valley</a></li>
-        <li><a href="#sound">Sound</a></li>
-        <li><a href="#rendering">Rendering</a></li>
+        <li><a href="#flight">Flight &amp; enemies</a></li>
+        <li><a href="#director">Director</a></li>
+        <li><a href="#world">World &amp; sound</a></li>
         <li><a href="#testing">Testing</a></li>
+        <li><a href="#pipeline">Making a mission</a></li>
       </ul>
     </div>
   </nav>
 
   <section id="plan" aria-labelledby="plan-title">
-    <div class="wrap prose">
-      <h2 id="plan-title">How it was planned</h2>
-      <p>The game started from a short brief: an original first-person drone game in which the pilot rams incoming drones to defend fictional places, in a gritty analog video-feed look, with at least seven missions that each begin with a launch from the ground. Four pillars came out of that brief and shaped every later decision:</p>
-      <ol>
-        <li><strong>Missions</strong> with a clear win, a clear loss and a target length, each starting cold on a pad.</li>
-        <li><strong>Piloting</strong> that rewards skill: real momentum, energy in dives and climbs, wind, battery sag, clean landings.</li>
-        <li><strong>A world worth flying through</strong>: a river trench with a bridge to fly under, a lake, a gorge, forward launch sites, traffic and solid scenery.</li>
-        <li><strong>Dynamic challenges</strong>: attack directions chosen per run, weather and other events, and a director that reacts to the pilot.</li>
+    <div class="wrap">
+      <h2 id="plan-title">Four pillars</h2>
+      <p class="takeaway">A short brief became four pillars. Every later decision is checked against them.</p>
+      <ol class="steps">
+        <li><h3>Clear missions</h3><p>A win, a loss and a target length. Each starts cold on a pad.</p></li>
+        <li><h3>Skilled flying</h3><p>Momentum, wind, battery sag and clean landings.</p></li>
+        <li><h3>A world to fly</h3><p>A bridge to fly under, a gorge, a lake, solid scenery.</p></li>
+        <li><h3>Live challenge</h3><p>Seeded attack routes, weather events and a director that reacts.</p></li>
       </ol>
-      <p>Design documents fix the interfaces between parts before they are written: which module owns which data, which events exist and what they carry. Work then goes in rounds: build a slice, test it, review it against the brief, fix what the review found, and repeat.</p>
+      <p class="muted">Work goes in rounds: build a slice, test it, review it against the brief, fix, repeat.</p>
     </div>
   </section>
 
   <section id="architecture" aria-labelledby="arch-title">
-    <div class="wrap prose">
+    <div class="wrap">
       <h2 id="arch-title">Architecture</h2>
-      <p>The game is plain JavaScript ES modules loaded straight by the browser, with Three.js as the only library, vendored into the project so it runs offline. There is no bundler and no build step: the page you play is the source.</p>
-      <h3>One <code>game</code> object</h3>
-      <p>Everything shared lives on a single <code>game</code> object: the world, the player, the enemy manager, combat, the mission director, the systems (site defence, waves, battery, signal, score, piloting skill), effects, audio, HUD and menus. Modules reach each other through it at update time rather than importing each other's state.</p>
-      <h3><code>createX(game)</code> factories</h3>
-      <p>Each part is a factory function such as <code>createFlight</code>, <code>createEnemyManager</code> or <code>createMissionDirector(game)</code> that returns a small object with an <code>update(dt)</code> and whatever data the others need to read. The modules that hold game rules import nothing from the browser, so the same code runs in the page and in Node for tests.</p>
-      <h3>An event bus</h3>
-      <p>A minimal synchronous bus carries what happened: <code>player:takeoff</code>, <code>enemy:lockon</code>, <code>ram:deflect</code>, <code>mission:phase</code>, <code>skill:bonus</code> and so on. The HUD, sound and effects listen and react; nothing that only decorates needs to be called by the code that simulates. A failing listener is logged and skipped, so one broken effect cannot stop the game.</p>
-      <h3>A tuning registry</h3>
-      <p>Every number that affects feel (flight, camera, combat, enemies, waves, battery, signal, score, effects, post-processing, audio) is registered with <code>registerTuning(section, defaults, ranges)</code>. In a developer mode each one becomes a live slider, changes persist in the browser, and the values can be exported as JSON to become the new defaults.</p>
-      <h3>A fixed simulation step</h3>
-      <p>The main loop runs the simulation in fixed sub-steps (1/120 s by default, several per frame), in a fixed order: player, enemies, combat, mission, then the systems. Down to 15 frames per second the game keeps real time by taking more steps; below that it slows rather than tunnels through things.</p>
+      <p class="takeaway">Every part hangs off one game object and reports what happened on an event bus.</p>
+      <figure class="diagram">
+        <div class="arch" role="group" aria-label="Architecture diagram">
+          <div class="arch-row">
+            <div class="arch-box"><b>World</b><span>terrain, scenery, weather</span></div>
+            <div class="arch-box"><b>Player</b><span>flight model, camera</span></div>
+            <div class="arch-box"><b>Enemies</b><span>types, steering, combat</span></div>
+          </div>
+          <p class="arch-link">read each other through</p>
+          <div class="arch-box arch-core"><b>Game object</b><span>one shared hub, built by createX(game) factories</span></div>
+          <p class="arch-link">emit what happened</p>
+          <div class="arch-box arch-bus"><b>Event bus</b><span>player:takeoff, ram:deflect, mission:phase</span></div>
+          <p class="arch-link down">listeners react</p>
+          <div class="arch-row">
+            <div class="arch-box"><b>Missions</b><span>director, phases, ratings</span></div>
+            <div class="arch-box"><b>Systems</b><span>sites, waves, battery, signal, score</span></div>
+            <div class="arch-box"><b>UI</b><span>display, menus, sound, effects</span></div>
+          </div>
+        </div>
+        <figcaption>Rules modules never touch the browser, so the same code runs in the page and in Node tests.</figcaption>
+      </figure>
+      <ul class="points">
+        <li><strong>No build step:</strong> ES modules load straight in the browser. Three.js is the only library.</li>
+        <li><strong>Fixed step:</strong> the simulation runs at 1/120 s in a fixed order.</li>
+        <li><strong>Tuning registry:</strong> every number that affects feel is a live slider in developer mode.</li>
+      </ul>
     </div>
   </section>
 
   <section id="flight" aria-labelledby="flight-title">
-    <div class="wrap prose">
-      <h2 id="flight-title">The flight model</h2>
-      <p>The drone is a force-based quadcopter. Thrust acts along the airframe's up axis, about five times the drone's weight (more on boost), scaled by what the battery can deliver at its present voltage. Gravity, quadratic drag that depends on how the body meets the air, ground effect near the surface, the moving air mass of wind and gusts, and prop wash in slow vertical descents act on it every step. Dives gain real speed, climbs cost it, and a hard pull loads up g and bleeds speed.</p>
-      <p>Two control modes sit on the same physics:</p>
-      <ul>
-        <li><strong>Angle mode</strong> puts a flight controller between pilot and airframe: you point the camera, it tilts the frame and sets the thrust to follow, and holds altitude when your hands are off. It looks ahead for rising ground while holding height, and on launch it climbs out above anything on the heading before handing control back.</li>
-        <li><strong>Acro mode</strong> is rate control: sticks command rotation rates (up to about 670 degrees per second), throttle is direct collective, and nothing levels itself. The camera is fixed to the frame with an uptilt, like a real FPV camera.</li>
-      </ul>
-      <p>In acro mode, and with the rigid camera, each simulation step is split again into short fixed sub-steps (240 per second by default) with mouse movement shared evenly between them, so the attitude, and so the direction of thrust, does not depend on the frame rate.</p>
-      <p>Touchdown speed and attitude decide whether a landing is soft, a bounce or a tip-over. The battery model tracks pack voltage, current and used capacity, with voltage sag under load that grows as the pack empties.</p>
-    </div>
-  </section>
-
-  <section id="enemies" aria-labelledby="enemies-title">
-    <div class="wrap prose">
-      <h2 id="enemies-title">Enemy behaviours</h2>
-      <p>Enemy types are plain data (speed, turn rate, preferred altitude, hit points, mass, which sites they prefer, how to beat them), read by the steering code, combat, HUD, waves and model builder alike. Each type has a steering brain built from a few shared parts: a terrain look-ahead that keeps clearance until the final attack, separation from neighbours, flanking on two bearings for squads, and formation flying around a leader. A per-enemy skill value scales evasion, aggression and reaction time, and missions raise it as the campaign goes on.</p>
-      <ul>
-        <li><strong>Telegraphs before danger:</strong> a kamikaze climbs and strobes before it dives, a bomber opens its bay before a run, a splitter opens up and strobes before it bursts.</li>
-        <li><strong>Swarmlets</strong> flock with cohesion, alignment and separation, scatter from a charging pilot and regroup above him.</li>
-        <li><strong>Hunters</strong> run a small state machine: stalk, pursue with lead, commit to a ram run (and announce the lock), then break off, extend and come round again. They turn wider than the player, commit blind in the last second, and lose their lock on a pilot low in the river trench or the gorge.</li>
-        <li><strong>Jammers</strong> hold a station far from their target, jam the link in a wide radius and run to a new station when the pilot closes, jamming less while they move.</li>
-        <li><strong>Couriers</strong> follow a route a few metres above the ground at about the player's top speed and jink when he gets close.</li>
-        <li><strong>Armoured raiders</strong> only fall to a ram above a speed threshold, lower from behind or above, and slowly turn their armoured nose toward a closing pilot.</li>
-        <li><strong>Decoys</strong> run a bomber's routine without bombs, with the same run-in telegraph but their own, quicker light rhythm, which is the tell.</li>
-        <li><strong>Tether pairs</strong> share a link that shields both. Whether the pilot has cut it is a segment-to-segment distance test between his path in one step and the link, ignoring the ends where the drones sit.</li>
-        <li><strong>Runners</strong> plan a few steps ahead over a fan of headings to stay on the lowest ground, and brake where the route bends hard or crosses the bridge.</li>
-        <li><strong>The carrier</strong> moves through phases (approach, siege, assault, exposed), launching drones and hunters, and cannot be hurt while its engine pods are on.</li>
-      </ul>
-      <p>Collision tests are swept, so a fast drone cannot pass through a small target between two steps.</p>
+    <div class="wrap">
+      <h2 id="flight-title">Flight and enemies</h2>
+      <p class="takeaway">The drone is simulated with real forces; enemies are plain data driving shared steering parts.</p>
+      <div class="grid">
+        <article class="card"><h3>Forces</h3><p>Thrust about five times weight, drag, wind, ground effect and battery sag, every step.</p></article>
+        <article class="card"><h3>Two modes</h3><p>Angle mode flies for you. Acro is pure rate control, like a real FPV quad.</p></article>
+        <article class="card" id="enemies"><h3>Enemy brains</h3><p>Look-ahead, separation and flanking, plus a tell before every attack.</p></article>
+        <article class="card"><h3>No tunnelling</h3><p>Swept collision tests, so a fast drone cannot skip through a target.</p></article>
+      </div>
       <div class="btn-row section-end">
-        <a class="btn" href="assets.html#enemies">Field guide: the enemy types</a>
+        <a class="btn" href="assets.html#enemies">Field guide: threat cards</a>
       </div>
     </div>
   </section>
 
   <section id="director" aria-labelledby="director-title">
-    <div class="wrap prose">
+    <div class="wrap">
       <h2 id="director-title">The mission director</h2>
-      <p>Each mission is data plus small script hooks: briefing, rules, weather, pads, defended sites, objectives and a list of phases with spawns, radio lines and triggers. The director runs them.</p>
-      <ul>
-        <li><strong>Seeded phases.</strong> Every run draws a seed. Attack directions, routes, emitter positions and event timings come from it, so no two tries play the same, while a fixed seed repeats the same draws for testing. Every mission opens with a prelaunch phase: nothing hostile arrives until the pilot is off the pad.</li>
-        <li><strong>Events.</strong> Gust fronts, jamming, power cuts, reinforcements and telegraphed lightning strikes are raised as mission events that the world, effects, sound and HUD react to.</li>
-        <li><strong>Adaptation.</strong> The director watches pressure (site integrity, kills per minute, airframes lost) and adjusts within fixed bounds: group sizes between 0.6 and 1.4 times, whole small groups added or dropped, event cadence shifted by up to a third. It escalates only while the pilot makes no progress, gives a breather after a second airframe is lost, and never adapts in the final phase. Every adjustment is logged with the result.</li>
-        <li><strong>Rating parts.</strong> A medal is judged on a rating built from main objectives, bonus objectives, site integrity, time (or a mission's own measure in its place), airframes kept and piloting bonuses. Medal lines are fixed per mission from measured runs: silver above the best win of a weak test pilot, gold at the good runs of a strong one. The second pack takes its lines from runs of the scripted pilots over six seeds per mission, and the challenge cards from the same pilots on each card.</li>
+      <p class="takeaway">Missions are data plus small scripts; the director runs them and adjusts within fixed limits.</p>
+      <ul class="points">
+        <li><strong>Seeded:</strong> routes and timings change each run; a fixed seed repeats them for testing.</li>
+        <li><strong>Adaptive:</strong> group sizes move between 0.6x and 1.4x with pressure, never in the final phase.</li>
+        <li><strong>Rated:</strong> medals come from six scored parts, not kills alone.</li>
       </ul>
     </div>
   </section>
 
   <section id="world" aria-labelledby="world-title">
-    <div class="wrap prose">
-      <h2 id="world-title">The procedural valley</h2>
-      <p>The valley ships as code, with no image or model files. A height function shapes the terrain and adds designed features: a river trench below the fields, a lake, a winding rock gorge through a massif, a flat hilltop for a forward post. A planner then lays out roads (crossing water only on bridges), fields, hedgerows, the village, the power station, the relay hill, farms and launch sites, and fills them with trees, fences, vehicles, lamps and ground clutter. The ground texture is painted from the same plan.</p>
-      <p>Everything solid the drone can hit is also described as plain data: upright cylinders and boxes in a spatial hash, with tree canopies soft and trunks hard, so collision works the same in the browser and in tests. Repeated objects are drawn with instancing in spatial chunks that hide beyond the fog or swap to cheaper shapes far away, to hold the frame rate.</p>
-      <p>Weather is a set of numbers (rain, lightning, gusts, wind speed, visibility) that the sky, effects, sound and wind field all read and ease toward, under one of several sky moods.</p>
-    </div>
-  </section>
-
-  <section id="sound" aria-labelledby="sound-title">
-    <div class="wrap prose">
-      <h2 id="sound-title">Sound synthesis</h2>
-      <p>All sound is synthesised at run time with the Web Audio API; there are no audio files. The motors follow thrust, arming state and g load (spin-up, idle on the pad, strain in hard turns, prop wash), wind follows the air speed at the drone, thunder arrives late by its distance, and the radio has a squelch and a short voice-like blip. Each warning has its own register, waveform and rhythm so that no two alerts sound alike, and a background bed follows how hard the mission is pushing. Each sound is a function that can also render offline, which lets automated checks measure its level and catch silent or broken output.</p>
-    </div>
-  </section>
-
-  <section id="rendering" aria-labelledby="render-title">
-    <div class="wrap prose">
-      <h2 id="render-title">Rendering and the analog feed</h2>
-      <p>Three.js draws the scene. After it, an optional bloom pass and a custom shader pass turn the frame into an analog video feed: scanlines, grain and static that react to the flight. Weak signal tears bands and rolls the picture, jamming adds herringbone interference, lightning bursts the feed with static, hard hits glitch it, rain sits on the lens, and a dying battery browns the picture out. All of it decays within a second or two so the picture never stays unreadable, and comfort settings turn it down.</p>
-      <p>The display on top is drawn on a 2D canvas laid out like a goggle on-screen display. Enemy running lights are sprites that never shrink below a few pixels and models grow slightly with distance, so a target stays visible at range. Three alternative looks (a low-poly sunrise, a bright toon style and a dusk neon style) reuse the same scene with different materials and colours.</p>
+    <div class="wrap">
+      <h2 id="world-title">World, sound and picture</h2>
+      <p class="takeaway">No model, texture or audio files: the game generates all of it in code.</p>
+      <div class="grid">
+        <article class="card"><h3>Procedural map</h3><p>A height function plus a planner for roads, fields, villages and pads.</p></article>
+        <article class="card" id="sound"><h3>Synthesised sound</h3><p>Web Audio motors, wind, thunder and radio. Each warning has its own rhythm.</p></article>
+        <article class="card" id="rendering"><h3>Analog feed</h3><p>A shader adds scanlines, static and tearing that react to signal and hits.</p></article>
+      </div>
     </div>
   </section>
 
   <section id="testing" aria-labelledby="testing-title">
-    <div class="wrap prose">
-      <h2 id="testing-title">Testing method</h2>
-      <h3>Unit tests</h3>
-      <p>About 400 unit tests run in Node with its built-in test runner and cover flight, input, collisions, enemy behaviour, combat, the systems, the missions and balance. Because the rules modules do not depend on the browser, the tests run the real game code, not copies of it.</p>
-      <h3>A headless browser harness</h3>
-      <p>A small tool starts a local server and the installed browser without a window, loads any page, waits for it to be ready, runs a script inside it and saves screenshots. A whole-game run lets the built-in autopilot arm, take off, fly and fight, and fails on any page error, a stalled simulation, a failed launch or a low average frame rate, writing a per-second log of frame time, draw calls, triangles and enemy count.</p>
-      <h3>Airframe checks</h3>
-      <p>Each hangar airframe is a small table of multipliers on the shared tuning values, applied when a run starts and undone when the game returns to the menus. Its published top speed, boost speed and turn rate are measured in the flight model, and a unit test re-measures all three through the flight code and fails if any card drifts by 3% or more.</p>
-      <h3>Scripted test pilots</h3>
-      <p>Balance comes from scripted pilots that fly the full game simulation through the same controls a player uses. They are built to fly like people of different skill, with reaction delay, a limited aiming rate, aim noise and boost that runs out. They only see what a pilot could see: contacts out of sight take longer to pick out, sight range shrinks with weather and night, and heavy jamming limits what they can work. There are weak, average and strong pilots, plus deliberately bad ones (one that never takes off, one that lands and sits, one that ignores the enemy, one that crashes every forty seconds) to prove that a mission cannot be won by doing nothing. Each mission is flown over many seeds per pilot, and the win rates and run lengths go into a table that sets difficulty and medal lines.</p>
-      <h3>Structured review rounds</h3>
-      <p>At each step the game is reviewed against the original brief in structured rounds, each through one lens: piloting feel, mission design, world and visuals, sound, the display. A review works only from what it can observe by running the game, scores each criterion against a written rubric, and must back every score with evidence: a screenshot, a measured number, or a file and line. Defects are ranked by severity with a way to reproduce them. Reviews are blind: one does not see another's verdict. Their findings feed the next round of fixes, and the open ones are kept in a list of known weak spots.</p>
-      <div class="callout">
-        <p><strong>Honest limits.</strong> The scripted pilots are not people, so balance numbers are estimates. Current known weak spots include the difficulty of the final mission for weaker pilots and a few pairs of running-light colours that are hard to tell apart at long range by day.</p>
-      </div>
+    <div class="wrap">
+      <h2 id="testing-title">Testing</h2>
+      <p class="takeaway">Three layers of automated checks, from fast rule tests to the whole game in a browser.</p>
+      <ol class="pyramid">
+        <li style="--w:46%"><strong>1 browser harness</strong><span class="muted">The game's autopilot flies it headless. Fails on errors, stalls, failed launches or low frame rate.</span></li>
+        <li style="--w:72%"><strong>7 pilots &times; 6 seeds</strong><span class="muted">Scripted test pilots fly the missions through the real controls, with reaction delay and aim noise.</span></li>
+        <li style="--w:100%"><strong>432 unit tests</strong><span class="muted">25 files in Node: flight, combat, enemies, missions, balance. Airframe stats fail if they drift 3%.</span></li>
+      </ol>
+      <p class="muted">Then a structured review round: each criterion scored against a written rubric, backed by a screenshot, a measurement or a file and line.</p>
+      <div class="callout"><p><strong>Honest limits.</strong> Scripted pilots are not people, so balance numbers are estimates.</p></div>
+    </div>
+  </section>
+
+  <section id="pipeline" aria-labelledby="pipeline-title">
+    <div class="wrap">
+      <h2 id="pipeline-title">How a mission is made</h2>
+      <p class="takeaway">Six steps from idea to medal lines.</p>
+      <ol class="flow">
+        <li><h3>Brief</h3><p>One idea, a win, a loss, a length.</p></li>
+        <li><h3>Data file</h3><p>Phases, spawns, radio lines, triggers.</p></li>
+        <li><h3>Unit tests</h3><p>Rules and scripts checked in Node.</p></li>
+        <li><h3>Test pilots</h3><p>Weak, average and strong, over six seeds.</p></li>
+        <li><h3>Medal lines</h3><p>Silver above a weak pilot's best; gold at a strong pilot's good runs.</p></li>
+        <li><h3>Review</h3><p>Scored against the brief, then fixed.</p></li>
+      </ol>
       <div class="btn-row section-end">
         <a class="btn" href="roadmap.html#groundwork">Roadmap: the groundwork</a>
       </div>

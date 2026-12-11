@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How to play Tinhawk: arming, ramming, battery, medals</title>
-<meta name="description" content="How to fly Tinhawk: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
+<meta name="description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes compared, challenge cards, the Long Watch wave timeline and the controls.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#050605">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tinhawk">
 <meta property="og:title" content="How to play Tinhawk: arming, ramming, battery, medals">
-<meta property="og:description" content="How to fly Tinhawk: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
+<meta property="og:description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes compared, challenge cards, the Long Watch wave timeline and the controls.">
 <meta property="og:url" content="%SITE_URL%/how-to-play.html">
 <meta property="og:image" content="%SITE_URL%/img/hero.jpg">
 <meta property="og:image:width" content="1280">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="How to play Tinhawk: arming, ramming, battery, medals">
-<meta name="twitter:description" content="How to fly Tinhawk: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
+<meta name="twitter:description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes compared, challenge cards, the Long Watch wave timeline and the controls.">
 <meta name="twitter:image" content="%SITE_URL%/img/hero.jpg">
 <meta name="twitter:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <link rel="stylesheet" href="style.css">
@@ -53,7 +53,7 @@
     <div class="wrap">
       <p class="label">Pilot's notes</p>
       <h1>How to play</h1>
-      <p class="lead">You fly an interceptor drone through its own camera. There are no guns: you bring raiders down by flying into them fast. Everything below is what the game teaches in its first missions, in one place.</p>
+      <p class="lead">Fly fast, ram hard, land to refuel. The rest is detail.</p>
       <div class="btn-row head-actions">
         <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
         <a class="btn" href="assets.html">Next: Field guide</a>
@@ -68,11 +68,9 @@
         <li><a href="#arming">Lift-off</a></li>
         <li><a href="#ram">Ram rule</a></li>
         <li><a href="#battery">Battery</a></li>
-        <li><a href="#boost">Boost</a></li>
-        <li><a href="#signal">Signal</a></li>
+        <li><a href="#signal">Boost &amp; signal</a></li>
         <li><a href="#threats">Threats</a></li>
         <li><a href="#medals">Medals</a></li>
-        <li><a href="#reduced">Reduced threat</a></li>
         <li><a href="#hangar">Hangar</a></li>
         <li><a href="#challenges">Challenges</a></li>
         <li><a href="#longwatch">Long Watch</a></li>
@@ -82,230 +80,305 @@
   </nav>
 
   <section id="arming" aria-labelledby="arming-title">
-    <div class="wrap prose">
-      <h2 id="arming-title">Arming and lift-off</h2>
-      <p>Pick a mission, read the briefing and press Launch. Click the game window to capture the mouse. Your drone sits cold on a launch pad, motors off.</p>
-      <ol>
-        <li><strong>Arm.</strong> Press <kbd>E</kbd> (or <kbd>Space</kbd> or <kbd>Enter</kbd>; A on a gamepad). The motors need low throttle and a level drone to arm, then spin up for a moment.</li>
-        <li><strong>Lift off.</strong> Hold <kbd>Space</kbd> to climb away from the pad. In angle mode the drone climbs out to a safe height and then holds it when you let go.</li>
-        <li><strong>Choose a pad.</strong> When a mission gives you more than one launch site, <kbd>1</kbd>, <kbd>2</kbd> and <kbd>3</kbd> pick one before you launch and after you lose an airframe.</li>
+    <div class="wrap">
+      <h2 id="arming-title">Lift-off</h2>
+      <p class="takeaway">Every mission starts cold on a pad: arm, climb, go.</p>
+      <ol class="flow">
+        <li><h3>Arm</h3><p><kbd>E</kbd> with the drone level.</p></li>
+        <li><h3>Climb</h3><p>Hold <kbd>Space</kbd>. It holds height when you let go.</p></li>
+        <li><h3>Hunt</h3><p>Point with the mouse, <kbd>W</kbd> to go.</p></li>
       </ol>
-      <p>Some missions start with raiders already on their way. Getting airborne quickly on those pays a scramble bonus.</p>
-      <div class="callout">
-        <p><strong>Angle or acro.</strong> Angle mode (the default) holds height, levels itself and lets the mouse point where you want to go. Acro mode (<kbd>M</kbd>) is rate control like a real FPV quad: <kbd>W</kbd> / <kbd>S</kbd> is throttle, <kbd>A</kbd> / <kbd>D</kbd> roll, the mouse pitches and yaws, nothing levels itself, and arming is its own press (<kbd>E</kbd> or <kbd>Enter</kbd>).</p>
-      </div>
+      <ul class="points">
+        <li><strong>Pick a pad</strong> with <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> when a mission offers more than one.</li>
+        <li><strong>Angle mode</strong> levels itself. <strong>Acro</strong> (<kbd>M</kbd>) is full rate control.</li>
+      </ul>
     </div>
   </section>
 
   <section id="ram" aria-labelledby="ram-title">
-    <div class="wrap prose">
-      <h2 id="ram-title">The ram rule: speed matters</h2>
-      <p>Every contact with an enemy is one of three things, and your speed decides which.</p>
-      <dl>
-        <dt><strong>Clean ram</strong></dt>
-        <dd>Hit it fast and it is a ram: one point of damage, two if you are boosting. Most light drones fall to one ram; bombers, splitters, jammers and engine pods take two, or one boosted. A clean ram still costs a little hull, more on heavier targets, and you keep most of your speed through a kill.</dd>
-        <dt><strong>Bump</strong></dt>
-        <dd>Touch an enemy slowly and it is a bump: it hurts you, not it, and knocks you apart. If you see your drone bounce off, you were too slow.</dd>
-        <dt><strong>Armour</strong></dt>
-        <dd>Armoured raiders shrug off ordinary rams. Against one, your own speed must be about 42 m/s (around 151 km/h) head-on, or about 28 m/s from behind or above. Below that you deflect and lose hull, and the display tells you so. Climb above it and dive, or boost.</dd>
-      </dl>
-      <p>Angles matter too. Scouts and couriers can be caught from behind with only a small overtake, while fast head-on passes against agile types often make them break away. Diving rams, head-on rams, boosted rams and high-g turns into a ram all earn piloting bonuses.</p>
-    </div>
+    <div class="wrap">
+      <h2 id="ram-title">How a ram works</h2>
+      <p class="takeaway">Speed decides everything: fast is a kill, slow is a bump.</p>
+      <ol class="cases">
+        <li class="is-bad"><span class="when">Under 72 km/h</span><h3>Bump</h3><p>It hurts you, not them.</p></li>
+        <li><span class="when">72 km/h and up</span><h3>Clean ram</h3><p>One damage, two on boost.</p></li>
+        <li><span class="when">151 km/h head-on</span><h3>Armour</h3><p>Armoured raiders need this. 101 km/h from behind or above.</p></li>
+      </ol>
+      <figure class="speedscale">
+        <div class="ss-track" role="img" aria-label="Speed scale from 0 to 216 kilometres per hour. Below 72 a touch is a bump; from 72 it is a clean ram. Armour breaks from behind or above at 101 and head-on at 151. The standard Warden cruises at 136 and boosts to 197.">
+          <div class="ss-zone ss-bump" aria-hidden="true">Bump</div>
+          <div class="ss-zone ss-ram" aria-hidden="true">Ram</div>
+          <span class="ss-mark up" style="--at:28" aria-hidden="true"><span>101</span></span>
+          <span class="ss-mark up edge-r" style="--at:42" aria-hidden="true"><span>151</span></span>
+          <span class="ss-mark ref down" style="--at:37.7" aria-hidden="true"><span>136</span></span>
+          <span class="ss-mark ref down edge-r" style="--at:54.7" aria-hidden="true"><span>197</span></span>
+        </div>
+        <div class="ss-axis" aria-hidden="true"><span>0</span><span>72</span><span>144</span><span>216 km/h</span></div>
+        <figcaption><ul class="ss-key"><li><b>101</b> armour, from behind or above</li><li><b>151</b> armour, head-on</li><li class="ref"><b>136</b> Warden cruise</li><li class="ref"><b>197</b> Warden boost</li></ul></figcaption>
+      </figure>
+          </div>
   </section>
 
   <section id="battery" aria-labelledby="battery-title">
-    <div class="wrap prose">
-      <h2 id="battery-title">Battery, airframes and pit stops</h2>
-      <p>The display shows link quality, cell voltage, used capacity, a flight timer, speed, altitude, a horizon, your heading and an arrow home.</p>
-      <ul>
-        <li><strong>The pack drains</strong> with the power you use: hard climbs and boosting drain it fastest, and the voltage sags under load, so a punch on a tired pack gives less thrust.</li>
-        <li><strong>Pit stops.</strong> Land on any friendly pad and the drone takes a fresh pack and repairs its hull: about seven seconds, quicker after a soft landing. It costs time, but saves an airframe.</li>
-        <li><strong>Landing.</strong> Come down slowly and level (<kbd>C</kbd> or <kbd>Q</kbd> descends). A hard landing damages the drone or tips it over; hold <kbd>E</kbd> to flip it back.</li>
-        <li><strong>Airframes.</strong> A crash, an empty pack, water or a lost link costs an airframe, and most missions give you five or six. Hold <kbd>R</kbd> to self-destruct and take a spare from a pad.</li>
+    <div class="wrap">
+      <h2 id="battery-title">The battery loop</h2>
+      <p class="takeaway">The pack runs down as you fly. Land on a pad to swap it and repair.</p>
+      <ol class="flow is-loop">
+        <li><h3>Launch</h3><p>Full pack: 5.5 min flat out on the Warden.</p></li>
+        <li><h3>Fight</h3><p>Boost and climbs drain fastest. Each kill gives back 5%.</p></li>
+        <li><h3>Warning</h3><p>Low at 25%, critical at 10%. Voltage sags.</p></li>
+        <li><h3>Pit stop</h3><p>Land on a pad: full in 10 s, faster after a soft landing. Then go again.</p></li>
+      </ol>
+      <ul class="points">
+        <li><strong>Airframes:</strong> a crash, empty pack, water or lost link costs one. Most missions give five or six.</li>
+        <li><strong>Land slowly and level</strong> (<kbd>C</kbd>). Hold <kbd>E</kbd> to flip back over.</li>
       </ul>
-      <div class="btn-row section-end">
-        <a class="btn" href="assets.html#pads">Field guide: launch pads</a>
-      </div>
-    </div>
-  </section>
-
-  <section id="boost" aria-labelledby="boost-title">
-    <div class="wrap prose">
-      <h2 id="boost-title">Boost and piloting bonuses</h2>
-      <p>Hold <kbd>Shift</kbd> (X or RB on a gamepad) to boost. The boost meter empties in a few seconds of use and refills on its own after a short pause. Boosting also drains the battery faster.</p>
-      <p>Flying well refills it. Piloting bonuses pay for passes under Brindle Bridge, low runs along the river trench, the full gorge run, threading tight gaps, high-g turns, clean landings and fast scrambles. Repeating the same trick pays less each time, so variety beats farming one spot.</p>
     </div>
   </section>
 
   <section id="signal" aria-labelledby="signal-title">
-    <div class="wrap prose">
-      <h2 id="signal-title">Signal and weather</h2>
-      <p>Your video and control link comes from the relay mast on Relay Hill and from repeaters at the forward pads. Fly far away, or low behind a hill, and the feed fills with static; lose it completely and you lose the airframe. Jammers shrink the link while they are on station. Flying low in the river trench or the gorge also hides you from hunters' radar.</p>
-      <p>Wind pushes the drone and changes direction, rain and mist cut how far you can see, and in a thunderstorm lightning can strike a drone flying high in the open: the radio calls each bolt two seconds ahead, so get low. Night missions are flown by lamp light and running lights.</p>
+    <div class="wrap">
+      <h2 id="signal-title">Boost, signal, weather</h2>
+      <p class="takeaway">Three things to watch besides the raiders.</p>
+      <div class="grid">
+        <article class="card" id="boost">
+          <h3>Boost</h3>
+          <p>Hold <kbd>Shift</kbd>. Refills on its own, faster after stunts like a pass under the bridge.</p>
+        </article>
+        <article class="card">
+          <h3>Signal</h3>
+          <p>Fly too far or behind a hill and the feed breaks up. Lose it, lose the airframe.</p>
+        </article>
+        <article class="card">
+          <h3>Weather</h3>
+          <p>Wind pushes, rain blinds. In storms, lightning is called two seconds ahead: get low.</p>
+        </article>
+      </div>
       <div class="btn-row section-end">
-        <a class="btn" href="assets.html#weather">Field guide: weather</a>
+        <a class="btn" href="assets.html#weather">Field guide: all weather</a>
       </div>
     </div>
   </section>
 
   <section id="threats" aria-labelledby="threats-title">
     <div class="wrap">
-      <h2 id="threats-title">Threats and their running lights</h2>
-      <p class="prose">Every enemy type carries its own coloured running light with a dark ring and its own blink pattern, so you can tell them apart at range and at night. The <a href="assets.html#enemies">field guide</a> has each type in detail.</p>
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="threats-cap">
-        <table class="stack">
-          <caption id="threats-cap">Enemy types</caption>
-          <thead>
-            <tr><th scope="col">Type</th><th scope="col">Light</th><th scope="col">What it does</th><th scope="col">How to beat it</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row"><a class="row-link" href="assets.html#scout">Scout</a></th><td data-h="Light"><span class="beacon" style="--c:#ffe000"></span>yellow, steady</td><td data-h="Does">Light and quick; weaves, and breaks away when you close fast.</td><td data-h="Beat it">Come in from behind.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#kamikaze">Kamikaze</a></th><td data-h="Light"><span class="beacon" style="--c:#ff0000"></span>red, fast strobe</td><td data-h="Does">Cruises high, winds up with a strobe, then dives on a site.</td><td data-h="Beat it">Catch it before it commits to the dive.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#bomber">Bomber</a></th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, slow blink</td><td data-h="Does">Slow bombing runs over a site, then it leaves.</td><td data-h="Beat it">Two rams or one boosted; watch its escorts.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#splitter">Splitter</a></th><td data-h="Light"><span class="beacon" style="--c:#20ff40"></span>green, double blink</td><td data-h="Does">Bursts into four swarmlets near its target.</td><td data-h="Beat it">Kill it early: two rams or one boosted.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#swarmlet">Swarmlet</a></th><td data-h="Light"><span class="beacon" style="--c:#60ff90"></span>mint, steady, small</td><td data-h="Does">Flocks; scatters when you charge, then regroups.</td><td data-h="Beat it">Wait for them to bunch up.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#jammer">Jammer</a></th><td data-h="Light"><span class="beacon" style="--c:#a020ff"></span>violet, pulsing</td><td data-h="Does">Loiters far out and jams your link; runs when you come.</td><td data-h="Beat it">Chase it: it jams less while moving.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#hunter">Hunter</a></th><td data-h="Light"><span class="beacon" style="--c:#ff10d0"></span>magenta, fast double</td><td data-h="Does">Hunts you, not the sites; locks on and makes ram runs.</td><td data-h="Beat it">Break hard when its tone goes solid, then ram it from behind.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#courier">Courier</a></th><td data-h="Light"><span class="beacon" style="--c:#1a6bff"></span>blue, steady</td><td data-h="Does">Runs a route low and fast and tries to get away.</td><td data-h="Beat it">Boost to catch it, or cut the corner and wait.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#heavy">Armoured raider</a></th><td data-h="Light"><span class="beacon" style="--c:#ff4000"></span>red-orange, slow pulse</td><td data-h="Does">Slow, steady, hits sites hard; turns its armoured nose to you.</td><td data-h="Beat it">Dive or boost above armour speed; swing round it.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#decoy">Decoy</a></th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, quick short blink</td><td data-h="Does">Dressed as a bomber and shown as one; flies a bomb run and drops nothing. Rammed, it bursts into harmless chaff.</td><td data-h="Beat it">Read the blink: faster and shorter than a bomber&rsquo;s, and it is slower. Leave it for the real attack.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#tether">Tether pair</a></th><td data-h="Light"><span class="beacon" style="--c:#00e8ff"></span>cyan and white, alternating</td><td data-h="Does">Two drones shielded by the link between them; a ram on a linked drone bounces and costs hull. The survivor of a pair bolts for its target.</td><td data-h="Beat it">Fly through the link, or wait for them to stretch it, then ram one while the light flickers.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#runner">Runner</a></th><td data-h="Light"><span class="beacon" style="--c:#b4ff00"></span>lime triple blink, under the belly</td><td data-h="Does">Skims the valley floor six to ten metres up, as fast as your cruise on straights; ducks a steep dive.</td><td data-h="Beat it">Meet it head-on, or catch it where it brakes: hard bends and the bridge.</td></tr>
-            <tr><th scope="row"><a class="row-link" href="assets.html#carrier">Carrier</a></th><td data-h="Light"><span class="beacon" style="--c:#ffffff"></span>white, slow blink</td><td data-h="Does">Large and shielded; launches drones and escorts.</td><td data-h="Beat it">Ram the four engine pods, then the core.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="prose">Hunters also announce themselves by sound: a lock tone that speeds up as a run comes in. The runner&rsquo;s light sits under its belly, so from above you may only see its shape.</p>
-      <div class="btn-row section-end">
-        <a class="btn" href="assets.html#enemies">Field guide: all fourteen enemies</a>
-      </div>
+      <h2 id="threats-title">Know them by their lights</h2>
+      <p class="takeaway">Each raider type has its own running light.</p>
+      <ul class="chips">
+        <li><a href="assets.html#scout"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span>Scout</a></li>
+        <li><a href="assets.html#kamikaze"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span>Kamikaze</a></li>
+        <li><a href="assets.html#bomber"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Bomber</a></li>
+        <li><a href="assets.html#splitter"><span class="beacon" style="--c:#20ff40" aria-hidden="true"></span>Splitter</a></li>
+        <li><a href="assets.html#swarmlet"><span class="beacon" style="--c:#60ff90" aria-hidden="true"></span>Swarmlet</a></li>
+        <li><a href="assets.html#jammer"><span class="beacon" style="--c:#a020ff" aria-hidden="true"></span>Jammer</a></li>
+        <li><a href="assets.html#hunter"><span class="beacon" style="--c:#ff10d0" aria-hidden="true"></span>Hunter</a></li>
+        <li><a href="assets.html#courier"><span class="beacon" style="--c:#1a6bff" aria-hidden="true"></span>Courier</a></li>
+        <li><a href="assets.html#heavy"><span class="beacon" style="--c:#ff4000" aria-hidden="true"></span>Armoured raider</a></li>
+        <li><a href="assets.html#carrier"><span class="beacon" style="--c:#ffffff" aria-hidden="true"></span>Carrier</a></li>
+        <li><a href="assets.html#decoy"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Decoy</a></li>
+        <li><a href="assets.html#tether"><span class="beacon" style="--c:#00e8ff" aria-hidden="true"></span>Tether pair</a></li>
+        <li><a href="assets.html#runner"><span class="beacon" style="--c:#b4ff00" aria-hidden="true"></span>Runner</a></li>
+      </ul>
     </div>
   </section>
 
   <section id="medals" aria-labelledby="medals-title">
-    <div class="wrap prose">
-      <h2 id="medals-title">Ratings and medals</h2>
-      <p>Every mission ends in a debrief. Medals come from a rating, not from the kill count. The rating adds up:</p>
-      <ul>
-        <li>the main objectives, and the optional bonus objectives;</li>
-        <li>how much of each defended site is still standing;</li>
-        <li>time, or a mission's own measure in its place (in the first mission, how fast you fly the ring course);</li>
-        <li>airframes you still have;</li>
-        <li>piloting bonuses.</li>
-      </ul>
-      <p>Any win earns at least <strong>bronze</strong>. <strong>Silver</strong> and <strong>gold</strong> need a fixed rating that is set for each mission. The debrief shows what was missing for the next medal and a tip on how to get it.</p>
-    </div>
-  </section>
-
-  <section id="reduced" aria-labelledby="reduced-title">
-    <div class="wrap prose">
-      <h2 id="reduced-title">The Reduced threat option</h2>
-      <p>After three failed tries at a mission, the next one unlocks anyway, and a Reduced threat option appears for the next attempt. It sends three quarters of the usual enemies and cuts the damage to sites by the same share. On the later missions it also eases the losing rule: slower runners in Kestrel Gap, more leaks allowed and slower armour in Storm Front, longer gaps between bombardments in Carrier Down. A Reduced threat win can earn up to silver.</p>
+    <div class="wrap">
+      <h2 id="medals-title">Medals come from a rating</h2>
+      <p class="takeaway">Any win is bronze. Silver and gold need points from six parts, not just kills.</p>
+      <figure class="diagram">
+        <div class="stack-bar" aria-hidden="true">
+          <span style="--v:1000">Objectives</span><span style="--v:800">Bonus</span><span style="--v:1500">Sites</span><span style="--v:1000">Time</span><span style="--v:1200">Airframes</span><span style="--v:1200">Piloting</span>
+        </div>
+        <figcaption>
+          <span class="vh">Maximum points per rating part:</span>
+          <ul class="stack-key">
+            <li><b>1000</b> main objectives</li>
+            <li><b>800</b> bonus objectives</li>
+            <li><b>1500</b> sites still standing</li>
+            <li><b>1000</b> time, or the mission's own measure</li>
+            <li><b>1200</b> airframes kept</li>
+            <li><b>1200</b> piloting bonuses</li>
+          </ul>
+        </figcaption>
+      </figure>
+      <div class="callout" id="reduced">
+        <p><strong>Reduced threat.</strong> After three failed tries, the next mission opens and you can fly this one with three quarters of the enemies. A win there earns up to silver.</p>
+      </div>
     </div>
   </section>
 
   <section id="hangar" aria-labelledby="hangar-title">
     <div class="wrap">
-      <h2 id="hangar-title">The hangar: four airframes</h2>
-      <div class="prose">
-        <p>Open the <strong>Hangar</strong> from the title screen, or press Change next to the airframe on a briefing. The airframe you pick flies every mission, challenge card and Long Watch run until you change it. The Warden is the standard that the enemies are balanced against; the others trade one strength for another.</p>
+      <h2 id="hangar-title">The hangar: eight airframes</h2>
+      <p class="takeaway">Each airframe trades one strength for another. Amber: the Warden, the standard.</p>
+      <div class="chart-set">
+        <figure class="bars" style="--max:200">
+          <figcaption>Top speed<span>km/h, level flight</span></figcaption>
+          <ol>
+            <li class="is-ref" style="--v:136"><span class="b-name">Warden</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">136</span></li>
+            <li style="--v:147"><span class="b-name">Wisp</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">147</span></li>
+            <li style="--v:125"><span class="b-name">Anvil</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">125</span></li>
+            <li style="--v:132"><span class="b-name">Tern</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">132</span></li>
+            <li style="--v:197"><span class="b-name">Dart</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">197</span></li>
+            <li style="--v:152"><span class="b-name">Gannet</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">152</span></li>
+            <li style="--v:95"><span class="b-name">Midge</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">95</span></li>
+            <li style="--v:109"><span class="b-name">Drayman</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">109</span></li>
+          </ol>
+        </figure>
+        <figure class="bars" style="--max:200">
+          <figcaption>Hull<span>hit points</span></figcaption>
+          <ol>
+            <li class="is-ref" style="--v:100"><span class="b-name">Warden</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">100</span></li>
+            <li style="--v:70"><span class="b-name">Wisp</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">70</span></li>
+            <li style="--v:150"><span class="b-name">Anvil</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">150</span></li>
+            <li style="--v:100"><span class="b-name">Tern</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">100</span></li>
+            <li style="--v:60"><span class="b-name">Dart</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">60</span></li>
+            <li style="--v:90"><span class="b-name">Gannet</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">90</span></li>
+            <li style="--v:50"><span class="b-name">Midge</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">50</span></li>
+            <li style="--v:200"><span class="b-name">Drayman</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">200</span></li>
+          </ol>
+        </figure>
+        <figure class="bars" style="--max:16">
+          <figcaption>Flight time<span>minutes on one pack, flat out</span></figcaption>
+          <ol>
+            <li class="is-ref" style="--v:5.5"><span class="b-name">Warden</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">5.5</span></li>
+            <li style="--v:3.4"><span class="b-name">Wisp</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">3.4</span></li>
+            <li style="--v:5.1"><span class="b-name">Anvil</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">5.1</span></li>
+            <li style="--v:8.5"><span class="b-name">Tern</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8.5</span></li>
+            <li style="--v:1.5"><span class="b-name">Dart</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">1.5</span></li>
+            <li style="--v:16"><span class="b-name">Gannet</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">16</span></li>
+            <li style="--v:11"><span class="b-name">Midge</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">11</span></li>
+            <li style="--v:4.4"><span class="b-name">Drayman</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4.4</span></li>
+          </ol>
+        </figure>
       </div>
-      <figure class="slot hangar-shot">
-        <img src="img/hangar.jpg" width="1280" height="720" alt="The in-game hangar screen: four airframe cards, Warden, Wisp, Anvil and Tern, each with bars for top speed, boost, turning, hull, ram damage, armour need, flight time and pit stop" loading="lazy">
-        <figcaption>The hangar screen. Bars compare each airframe with the Warden.</figcaption>
-      </figure>
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="hangar-cap">
-        <table class="stack">
-          <caption id="hangar-cap">Airframes compared with the Warden</caption>
-          <thead><tr><th scope="col">Airframe</th><th scope="col">Top speed / boost</th><th scope="col">Turning</th><th scope="col">Hull</th><th scope="col">Flight time</th><th scope="col">Pit stop</th><th scope="col">Also</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Warden <small class="muted">standard</small></th><td data-h="Speed">136 / 197 km/h</td><td data-h="Turning">standard</td><td data-h="Hull">100</td><td data-h="Flight time">standard</td><td data-h="Pit stop">10 s</td><td data-h="Also">The all-rounder.</td></tr>
-            <tr><th scope="row">Wisp <small class="muted">light racer</small></th><td data-h="Speed">147 / 211 km/h</td><td data-h="Turning">+6%</td><td data-h="Hull">70</td><td data-h="Flight time">&minus;20%</td><td data-h="Pit stop">10 s</td><td data-h="Also">Twitchy: quicker to tilt, steer and accelerate.</td></tr>
-            <tr><th scope="row">Anvil <small class="muted">heavy rammer</small></th><td data-h="Speed">125 / 181 km/h</td><td data-h="Turning">&minus;10%</td><td data-h="Hull">150</td><td data-h="Flight time">&minus;17%</td><td data-h="Pit stop">10 s</td><td data-h="Also">A ram costs 40% less hull, and it needs 15% less speed to break armour.</td></tr>
-            <tr><th scope="row">Tern <small class="muted">long range</small></th><td data-h="Speed">132 / 193 km/h</td><td data-h="Turning">&minus;1%</td><td data-h="Hull">100</td><td data-h="Flight time">+40%</td><td data-h="Pit stop">7 s</td><td data-h="Also">Repairs on the pad faster too.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="prose">Pit stop times are from an empty pack to a full one; a pack that is not empty fills sooner. Speeds are the flight model's level top speed and boost speed, measured in the game.</p>
+      <details class="more">
+        <summary>Every airframe in full</summary>
+        <div class="more-body">
+          <div class="table-wrap" role="region" aria-label="Airframes compared" tabindex="0">
+            <table class="stack">
+              <thead><tr><th scope="col">Airframe</th><th scope="col">Speed / boost</th><th scope="col">Turn</th><th scope="col">Hull</th><th scope="col">Flight</th><th scope="col">Pit</th><th scope="col">Special</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Warden <small>standard</small></th><td data-h="Speed / boost">136 / 197 km/h</td><td data-h="Turn">3.6 g</td><td data-h="Hull">100</td><td data-h="Flight">5.5 min</td><td data-h="Pit">10 s</td><td data-h="Special">The reference</td></tr>
+                <tr><th scope="row">Wisp <small>light racer</small></th><td data-h="Speed / boost">147 / 211 km/h</td><td data-h="Turn">3.8 g</td><td data-h="Hull">70</td><td data-h="Flight">3.4 min</td><td data-h="Pit">10 s</td><td data-h="Special">Twitchy and quick off the line</td></tr>
+                <tr><th scope="row">Anvil <small>heavy rammer</small></th><td data-h="Speed / boost">125 / 181 km/h</td><td data-h="Turn">3.2 g</td><td data-h="Hull">150</td><td data-h="Flight">5.1 min</td><td data-h="Pit">10 s</td><td data-h="Special">Breaks armour at 129 km/h</td></tr>
+                <tr><th scope="row">Tern <small>long range</small></th><td data-h="Speed / boost">132 / 193 km/h</td><td data-h="Turn">3.6 g</td><td data-h="Hull">100</td><td data-h="Flight">8.5 min</td><td data-h="Pit">7 s</td><td data-h="Special">Big pack, quick pit stop</td></tr>
+                <tr><th scope="row">Dart <small>sprint</small></th><td data-h="Speed / boost">197 / 295 km/h</td><td data-h="Turn">4.8 g</td><td data-h="Hull">60</td><td data-h="Flight">1.5 min</td><td data-h="Pit">10 s</td><td data-h="Special">Any armour at 252 km/h; clumsy when slow</td></tr>
+                <tr><th scope="row">Gannet <small>tailsitter wing</small></th><td data-h="Speed / boost">152 / 207 km/h</td><td data-h="Turn">1.6 g</td><td data-h="Hull">90</td><td data-h="Flight">16 min</td><td data-h="Pit">10 s</td><td data-h="Special">Glides above 86 km/h; dive rams hit harder</td></tr>
+                <tr><th scope="row">Midge <small>ducted micro</small></th><td data-h="Speed / boost">95 / 142 km/h</td><td data-h="Turn">3.7 g</td><td data-h="Hull">50</td><td data-h="Flight">11 min</td><td data-h="Pit">10 s</td><td data-h="Special">Bounces off walls; small target; no armour</td></tr>
+                <tr><th scope="row">Drayman <small>hexacopter</small></th><td data-h="Speed / boost">109 / 158 km/h</td><td data-h="Turn">3.2 g</td><td data-h="Hull">200</td><td data-h="Flight">4.4 min</td><td data-h="Pit">10 s</td><td data-h="Special">Ram sweep 2.5x wide; limps on lost motors</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+      <p class="muted">The Warden flies from the start; the rest open after mission 01.</p>
     </div>
   </section>
 
   <section id="challenges" aria-labelledby="challenges-title">
     <div class="wrap">
       <h2 id="challenges-title">Challenge cards</h2>
-      <p class="prose">Eleven short runs, open once you have completed First Light. Each is two or three minutes on a single airframe, starts on the ground like a mission, and has one rule: break it and the card ends at once. Each card has its own bronze, silver and gold, and keeps the headline of your best run.</p>
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cards-cap">
-        <table class="stack">
-          <caption id="cards-cap">The eleven cards</caption>
-          <thead><tr><th scope="col">Card</th><th scope="col">The rule</th><th scope="col">The job</th></tr></thead>
-          <tbody>
-            <tr><th scope="row">Clean Sweep</th><td data-h="Rule">Every ram must kill.</td><td data-h="Job">Six reinforced scouts, two hits each, come for the village in pairs. Only a boosted ram downs one in a single pass.</td></tr>
-            <tr><th scope="row">Easy on the Stick</th><td data-h="Rule">No boost at all.</td><td data-h="Job">Down four of six scouts and dive drones going for Kessler, at cruise speed and in dives.</td></tr>
-            <tr><th scope="row">Wheels Up</th><td data-h="Rule">No landing anywhere.</td><td data-h="Job">A short pack in the wind over Relay Hill: stay up for 2:30 and down five. Every kill tops the battery up a little.</td></tr>
-            <tr><th scope="row">Low Road</th><td data-h="Rule">Stay under 30 m: above it, the clock runs double.</td><td data-h="Job">Eight rings down the river trench toward Brindle Bridge.</td></tr>
-            <tr><th scope="row">Runner</th><td data-h="Rule">Catch the courier before it leaves the valley.</td><td data-h="Job">One courier out of Kestrel Gap and along the river. One chance.</td></tr>
-            <tr><th scope="row">Matador</th><td data-h="Rule">Make the hunter miss three times without a scratch.</td><td data-h="Job">A hunter over Lake Marrow that cannot be brought down. Break across its line each time it commits.</td></tr>
-            <tr><th scope="row">Pack Hunter</th><td data-h="Rule">Down ten swarmlets from one pack of sixteen.</td><td data-h="Job">The pack crosses the west fields for Kessler; seven through and the card is lost.</td></tr>
-            <tr><th scope="row">Dead Stick</th><td data-h="Rule">The battery fails high over the fields: land it on a pad.</td><td data-h="Job">Climb to 90 m at the marker, then glide back to FARM STRIP on a few percent of charge.</td></tr>
-            <tr><th scope="row">Cut the Link</th><td data-h="Rule">Fly through each pair&rsquo;s link before you down either drone.</td><td data-h="Job">Two tether pairs come for Brindle Hollow, one after the other. Cut the beam, then ram both before it returns.</td></tr>
-            <tr><th scope="row">Spot the Decoy</th><td data-h="Rule">Down each bomber before you touch any of its decoys.</td><td data-h="Job">Three bombers for Brindle Hollow, one at a time, each with decoys from another side of the sky. Read the blink before you commit.</td></tr>
-            <tr><th scope="row">Roadblock</th><td data-h="Rule">A runner across Brindle Bridge ends the card.</td><td data-h="Job">Two runners race the valley road for the bridge, one after the other. Get ahead and meet them head-on, or catch them where they brake.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="btn-row section-end">
-        <a class="btn btn-play btn-play-sm" href="./play/">Play the cards</a>
-      </div>
+      <p class="takeaway">Eleven short runs, one rule each. Break it and the card ends.</p>
+      <ol class="ladder">
+        <li><article class="card"><p class="num">C01</p><h3>Clean Sweep</h3><p>Every ram must kill.</p></article></li>
+        <li><article class="card"><p class="num">C02</p><h3>Easy on the Stick</h3><p>No boost at all.</p></article></li>
+        <li><article class="card"><p class="num">C03</p><h3>Wheels Up</h3><p>No landing.</p></article></li>
+        <li><article class="card"><p class="num">C04</p><h3>Low Road</h3><p>Stay under 30 m.</p></article></li>
+        <li><article class="card"><p class="num">C05</p><h3>Runner</h3><p>Catch the courier before it leaves.</p></article></li>
+        <li><article class="card"><p class="num">C06</p><h3>Matador</h3><p>Make the hunter miss three times.</p></article></li>
+        <li><article class="card"><p class="num">C07</p><h3>Pack Hunter</h3><p>Down ten swarmlets of sixteen.</p></article></li>
+        <li><article class="card"><p class="num">C08</p><h3>Dead Stick</h3><p>Battery fails: land it on a pad.</p></article></li>
+        <li><article class="card"><p class="num">C09</p><h3>Cut the Link</h3><p>Fly through each link first.</p></article></li>
+        <li><article class="card"><p class="num">C10</p><h3>Spot the Decoy</h3><p>Down each bomber before its decoys.</p></article></li>
+        <li><article class="card"><p class="num">C11</p><h3>Roadblock</h3><p>No runner may cross the bridge.</p></article></li>
+      </ol>
     </div>
   </section>
 
   <section id="longwatch" aria-labelledby="longwatch-title">
-    <div class="wrap prose">
-      <h2 id="longwatch-title">Long Watch</h2>
-      <p>The endless mode, open from the start: hold Brindle Hollow, Kessler and Relay Hill against wave after wave, with unlimited airframes. From wave two the raiders arrive in streams a few seconds apart, so each one is its own interception. Each raid stays over the valley for about a minute, so every raider you down is damage the sites never take; the crews repair more after a wave you fought hard, and downing a carrier repairs every standing building by about a third. The run ends when the village or the power station falls below 35%.</p>
-      <ul>
-        <li><strong>The first ten waves</strong> are set pieces that bring in one enemy type after another, with a carrier at waves five and ten. The newest types join here too: tether pairs from wave four, runners in waves six and nine, and decoys alongside the bombers from wave seven.</li>
-        <li><strong>The loops.</strong> After wave ten the waves come round again with more drones, sharper skill, a pair of hunters and an armoured raider on top, and new conditions: night for waves 11 to 20, a gale with a jammer riding in every wave for 21 to 30, and from wave 31 a storm at night with elite hunters.</li>
-        <li><strong>Your best runs.</strong> The game keeps your five best Long Watch runs in a table, ranked by the wave you reached and then by score, with the time, the kills and the date.</li>
-      </ul>
-      <div class="btn-row section-end">
-        <a class="btn" href="assets.html#longwatch">Field guide: Long Watch</a>
-      </div>
+    <div class="wrap">
+      <h2 id="longwatch-title">Long Watch: the wave timeline</h2>
+      <p class="takeaway">Endless waves. Ten set pieces add one enemy type after another, then the loops turn harder.</p>
+      <ol class="timeline">
+        <li><span class="w">W01</span><b>First Contact</b><span class="new">+ scout</span></li>
+        <li><span class="w">W02</span><b>Dive Test</b><span class="new">+ kamikaze</span></li>
+        <li><span class="w">W03</span><b>Heavy Lift</b><span class="new">+ bomber</span></li>
+        <li><span class="w">W04</span><b>Split Decision</b><span class="new">+ splitter, swarmlet, tether</span></li>
+        <li class="boss"><span class="w">W05</span><b>Carrier Inbound</b><span class="new">+ carrier</span></li>
+        <li><span class="w">W06</span><b>Pincer</b><span class="new">+ hunter, armour, runner</span></li>
+        <li><span class="w">W07</span><b>Bomb Run</b><span class="new">+ decoy</span></li>
+        <li><span class="w">W08</span><b>Dive Bombers</b><span class="new">+ jammer</span></li>
+        <li><span class="w">W09</span><b>Full Spectrum</b>Eight types</li>
+        <li class="boss"><span class="w">W10</span><b>Carrier Prime</b>Carrier again</li>
+        <li class="loop"><span class="w">W11&ndash;20</span><b>Loop 1: Night</b>More drones, sharper skill</li>
+        <li class="loop"><span class="w">W21&ndash;30</span><b>Loop 2: Gale</b>A jammer every wave</li>
+        <li class="loop"><span class="w">W31+</span><b>Loop 3: Black Storm</b>Night storm, elite hunters</li>
+      </ol>
+      <ul class="points">
+        <li><strong>You lose</strong> when Brindle Hollow or Kessler falls below 35%.</li>
+        <li><strong>Down a carrier</strong> and every standing building repairs by 35%.</li>
+              </ul>
     </div>
   </section>
 
   <section id="controls" aria-labelledby="controls-title">
     <div class="wrap">
-      <h2 id="controls-title">Controls and key rebinding</h2>
-      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="ctl-cap">
-        <table class="stack">
-          <caption id="ctl-cap">Default controls, angle mode</caption>
-          <thead>
-            <tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr>
-          </thead>
-          <tbody>
-            <tr><th scope="row">Arm / disarm</th><td data-h="Keys"><kbd>E</kbd> or <kbd>Space</kbd> (<kbd>Enter</kbd> also arms)</td><td data-h="Gamepad">A (or Back / R3)</td></tr>
-            <tr><th scope="row">Lift off / climb</th><td data-h="Keys">hold <kbd>Space</kbd></td><td data-h="Gamepad">hold A</td></tr>
-            <tr><th scope="row">Forward / brake</th><td data-h="Keys"><kbd>W</kbd> / <kbd>S</kbd></td><td data-h="Gamepad">RT / LT, left stick</td></tr>
-            <tr><th scope="row">Steer</th><td data-h="Keys">mouse</td><td data-h="Gamepad">right stick</td></tr>
-            <tr><th scope="row">Strafe</th><td data-h="Keys"><kbd>A</kbd> / <kbd>D</kbd></td><td data-h="Gamepad">left stick X</td></tr>
-            <tr><th scope="row">Boost</th><td data-h="Keys"><kbd>Shift</kbd></td><td data-h="Gamepad">X or RB</td></tr>
-            <tr><th scope="row">Descend / land</th><td data-h="Keys"><kbd>C</kbd> or <kbd>Q</kbd></td><td data-h="Gamepad">B or LB</td></tr>
-            <tr><th scope="row">Angle / acro mode</th><td data-h="Keys"><kbd>M</kbd></td><td data-h="Gamepad">L3</td></tr>
-            <tr><th scope="row">Pick a launch pad</th><td data-h="Keys"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td data-h="Gamepad">d-pad</td></tr>
-            <tr><th scope="row">Flip back over</th><td data-h="Keys">hold <kbd>E</kbd></td><td data-h="Gamepad">hold Back</td></tr>
-            <tr><th scope="row">Self-destruct, take a spare</th><td data-h="Keys">hold <kbd>R</kbd></td><td data-h="Gamepad">hold Y</td></tr>
-            <tr><th scope="row">Mute sound</th><td data-h="Keys"><kbd>N</kbd></td><td data-h="Gamepad">pause menu</td></tr>
-            <tr><th scope="row">Pause</th><td data-h="Keys"><kbd>Esc</kbd> or <kbd>P</kbd></td><td data-h="Gamepad">Start</td></tr>
-          </tbody>
-        </table>
+      <h2 id="controls-title">Controls</h2>
+      <p class="takeaway">Mouse to steer, keys for the rest. Every flight key can be rebound in the Controls menu.</p>
+      <div class="two-col">
+        <figure class="kbd-map" aria-hidden="true">
+          <div class="kb">
+            <div class="kb-row"><span class="k on">Esc<small>pause</small></span><span class="k on">1<small>pad</small></span><span class="k on">2<small>pad</small></span><span class="k on">3<small>pad</small></span></div>
+            <div class="kb-row r2"><span class="k on">Q<small>down</small></span><span class="k on">W<small>fwd</small></span><span class="k on">E<small>arm</small></span><span class="k on">R<small>spare</small></span></div>
+            <div class="kb-row r3"><span class="k on">A<small>left</small></span><span class="k on">S<small>brake</small></span><span class="k on">D<small>right</small></span></div>
+            <div class="kb-row"><span class="k on wide">Shift<small>boost</small></span><span class="k on">C<small>down</small></span><span class="k on">N<small>mute</small></span><span class="k on">M<small>mode</small></span></div>
+            <div class="kb-row"><span class="k on space">Space<small>climb</small></span></div>
+          </div>
+          <p class="kb-mouse"><i></i>Mouse: steer</p>
+        </figure>
+        <div class="table-wrap" role="region" aria-label="Main controls" tabindex="0">
+          <table>
+            <caption>The essentials</caption>
+            <thead><tr><th scope="col">Action</th><th scope="col">Keys</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Arm</th><td><kbd>E</kbd></td></tr>
+              <tr><th scope="row">Climb</th><td><kbd>Space</kbd></td></tr>
+              <tr><th scope="row">Fly / brake</th><td><kbd>W</kbd> <kbd>S</kbd></td></tr>
+              <tr><th scope="row">Steer</th><td>Mouse</td></tr>
+              <tr><th scope="row">Boost</th><td><kbd>Shift</kbd></td></tr>
+              <tr><th scope="row">Land</th><td><kbd>C</kbd></td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
-      <div class="prose">
-        <h3>Rebinding keys</h3>
-        <p>Open <strong>Controls</strong> from the title or pause menu. The page lists the controls for the mode you fly, and every flight key can be rebound there: movement, climb and descend, yaw and pitch keys, boost, arm, self-destruct, the mode toggle and the three pad keys. A few keys stay fixed so the menus always work (<kbd>Esc</kbd>, <kbd>P</kbd>, <kbd>Tab</kbd>, <kbd>N</kbd>, <kbd>Enter</kbd> and the browser's own shortcuts). Gamepad buttons cannot be rebound yet.</p>
-        <h3>Settings worth a look</h3>
-        <p>Mouse sensitivity and invert Y, camera uptilt, acro rates and expo, a rigid camera, mouse roll for acro, and a setup page that maps the sticks of a gamepad or a radio controller plugged in over USB. Comfort options turn down camera shake, feed effects and flashes and change the display size; a Low quality level turns shadows off for slower machines.</p>
-      </div>
+      <details class="more">
+        <summary>Full controls</summary>
+        <div class="more-body">
+          <div class="table-wrap" role="region" aria-label="All controls" tabindex="0">
+            <table class="stack">
+              <thead><tr><th scope="col">Action</th><th scope="col">Keyboard and mouse</th><th scope="col">Gamepad</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Arm / disarm</th><td data-h="Keyboard"><kbd>E</kbd>, <kbd>Space</kbd> or <kbd>Enter</kbd></td><td data-h="Gamepad">A (or Back / R3)</td></tr>
+                <tr><th scope="row">Lift off / climb</th><td data-h="Keyboard">hold <kbd>Space</kbd></td><td data-h="Gamepad">hold A</td></tr>
+                <tr><th scope="row">Forward / brake</th><td data-h="Keyboard"><kbd>W</kbd> / <kbd>S</kbd></td><td data-h="Gamepad">RT / LT, left stick</td></tr>
+                <tr><th scope="row">Steer</th><td data-h="Keyboard">mouse</td><td data-h="Gamepad">right stick</td></tr>
+                <tr><th scope="row">Strafe</th><td data-h="Keyboard"><kbd>A</kbd> / <kbd>D</kbd></td><td data-h="Gamepad">left stick X</td></tr>
+                <tr><th scope="row">Boost</th><td data-h="Keyboard"><kbd>Shift</kbd></td><td data-h="Gamepad">X or RB</td></tr>
+                <tr><th scope="row">Descend / land</th><td data-h="Keyboard"><kbd>C</kbd> or <kbd>Q</kbd></td><td data-h="Gamepad">B or LB</td></tr>
+                <tr><th scope="row">Angle / acro</th><td data-h="Keyboard"><kbd>M</kbd></td><td data-h="Gamepad">L3</td></tr>
+                <tr><th scope="row">Pick a pad</th><td data-h="Keyboard"><kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td><td data-h="Gamepad">d-pad</td></tr>
+                <tr><th scope="row">Flip back over</th><td data-h="Keyboard">hold <kbd>E</kbd></td><td data-h="Gamepad">hold Back</td></tr>
+                <tr><th scope="row">Self-destruct</th><td data-h="Keyboard">hold <kbd>R</kbd></td><td data-h="Gamepad">hold Y</td></tr>
+                <tr><th scope="row">Mute</th><td data-h="Keyboard"><kbd>N</kbd></td><td data-h="Gamepad">pause menu</td></tr>
+                <tr><th scope="row">Pause</th><td data-h="Keyboard"><kbd>Esc</kbd> or <kbd>P</kbd></td><td data-h="Gamepad">Start</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>In acro mode <kbd>W</kbd> / <kbd>S</kbd> is throttle and <kbd>A</kbd> / <kbd>D</kbd> roll. Gamepad buttons cannot be rebound yet.</p>
+        </div>
+      </details>
     </div>
   </section>
 

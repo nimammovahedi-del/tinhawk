@@ -8,11 +8,11 @@ pages also open straight from disk (`file://`), except the game itself, which ne
 
 | File | What it is |
 |---|---|
-| `index.html` | Landing page: hero with the PLAY button, what you do, the fourteen missions, challenges / Long Watch / hangar, gallery, controls |
-| `how-to-play.html` | Arming, the ram rule, battery and pit stops, boost, threats, medals, Reduced threat, hangar, challenge cards, Long Watch, rebinding |
-| `development.html` | How the game is built and tested |
-| `assets.html` | Field guide: the fourteen enemy types, sites and regions, pads, weather, missions of both packs, Long Watch |
-| `roadmap.html` | In the game now, next on the valley, groundwork, new maps, reaching more players (no dates) |
+| `index.html` | Landing page: hero with the PLAY button, stat tiles, the four steps, the mission ladder, the three modes, gallery |
+| `how-to-play.html` | Lift-off, the ram speed scale, the battery loop, boost / signal / weather, running lights, the rating bar, airframe bar charts, challenge cards, the Long Watch timeline, keyboard diagram and controls |
+| `development.html` | Pillars, architecture diagram, flight and enemies, director, world and sound, test pyramid, mission pipeline |
+| `assets.html` | Field guide: threat cards, the pinned valley map, the wind chart, every mission |
+| `roadmap.html` | Now / next / later board and the shipped tiles (no dates) |
 | `404.html` | Not-found page ("signal lost"), served by the host for any unknown path; all its links are root-absolute |
 | `style.css` | The one shared stylesheet: the game's ground-station / goggle OSD look |
 | `img/` | Screenshots from the real game, JPEG (see below) |
@@ -28,7 +28,7 @@ portraits), in a `<figure class="slot">` with `width` and `height` set to the re
 
 - `img/hero.jpg` 1280x720 (landing page hero, also the social preview image), under 260 KB
 - `img/gallery-1.jpg` to `gallery-3.jpg` 1280x720 (landing page gallery)
-- `img/hangar.jpg` 1280x720 (how to play, the hangar screen)
+- `img/hangar.jpg` 1280x720: no longer used (it shows the old four-airframe hangar); the hangar is now drawn as bar charts
 - `img/valley-map.jpg` 720x720 (field guide, the briefing map)
 - `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod decoy tether runner`
 - `img/mission-1.jpg` to `img/mission-14.jpg` 640x360
@@ -40,11 +40,27 @@ Keep each file under about 180 KB. A missing file shows as an empty dark box: th
 `style.css` follows the game's menus and OSD (`src/ui/ui.css`, theme B): near-black panels with off-white
 keylines, mono caps for labels and headings, inverse video with a double-line frame for the primary action,
 an amber double-line focus frame, a "GROUND STATION // PAGE" strip and the drawn wordmark in the header, numbered
-briefing headers, target-card brackets on the enemy pictures and a checklist on the roadmap. Paragraphs stay
+briefing headers, target-card brackets on the enemy pictures and a now / next / later board on the roadmap. Paragraphs stay
 in the system sans at 18 px. Scanlines and grain are drawn over pictures only, never over text; the REC dot,
 title cursor and scanline drift stop under 'prefers-reduced-motion', and 'prefers-contrast: more' turns
 the effects off. The strip and the OSD readouts around the hero are decoration ('aria-hidden'); the
 readouts repeat what the hero screenshot shows (M3 Iron Road, LQ 100, 3.94V, delivery 07:21).
+
+## Charts and numbers
+
+Every chart is HTML and CSS only, with no script: the numbers are written in the markup as text and the
+bars are drawn from custom properties (`--v` value and `--max` scale for bars, `--n` filled out of `--of` for
+meters and pips). To add an airframe, copy one `<li>` in each of the three hangar charts and one row of the
+table in "Every airframe in full". The figures come from the code; check them again when it changes:
+
+- airframes: `airframeStats(id)` in `src/systems/hangar.js` (top speed, hull, flight time, boost, turn, pit stop, special);
+- mission ladder meters: each mission's `skill` (base enemy skill) in `src/missions/missions.js` and `pack2.js`;
+- threat cards: `speed` (m/s x 3.6), `hp` and `threat` in `src/enemies/types.js`;
+- ram scale: `ramMinSpeed` in `src/combat/combat.js`, the armoured raider's 42 / 28 m/s;
+- map pins: site and pad coordinates in `src/world/maps/valley.js`, as (x + 1080) / 21.6 percent of the map;
+- rating bar: `RATING` in `src/missions/missions.js`; test counts: `tests/unit`.
+
+Long reference tables sit in `<details class="more">` disclosures.
 
 ## Brand and social tags
 
