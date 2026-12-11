@@ -56,7 +56,21 @@ export function createAutopilot(game) {
     if (P.pick === 'nearest' || !e.def?.huntsPlayer || dp < 150) return 0;
     return 700;
   }
+  // decoys give themselves away up close (fast blink, no bomb bay): after one pass within 120 m, leave them
+  const passedDecoy = new WeakSet();
+  function notePasses() {
+    const list = game.enemies?.list, p = game.player.pos; if (!list) return;
+    for (const e of list) if (e.alive && e.def?.decoy && !passedDecoy.has(e) && Math.abs(e.pos.x - p.x) < 120 && Math.abs(e.pos.z - p.z) < 120 && e.pos.distanceTo(p) < 120) passedDecoy.add(e);
+  }
+  // a runner outpaces a tail chase: take it only head-on (coming at us, inside 400 m) or while it is slowed
+  function runnerChance(e, p) {
+    const sp = e.vel ? Math.hypot(e.vel.x, e.vel.z) : 0;
+    if (sp < 24) return true;
+    const dx = p.pos.x - e.pos.x, dz = p.pos.z - e.pos.z, d = Math.hypot(dx, dz) || 1;
+    return d < 400 && (e.vel.x * dx + e.vel.z * dz) / (sp * d) > 0.6;
+  }
   function pick() {
+    notePasses();
     const list = game.enemies?.list, p = game.player; let best = null, bestS = Infinity;
     if (!list || !P.attack) return null;
     if (game.mission?.def?.timeTrial) return null;         // a time trial: the rings, not the chicanes
@@ -68,6 +82,9 @@ export function createAutopilot(game) {
     for (const e of list) {
       if (!e.alive || e.invulnerable) continue;
       if (e.isBoss && podsAlive && e.type === 'carrier') continue;      // core is immune until pods die
+      if (e.def?.link && e.linked) continue;                             // tether: wait for the link to drop
+      if (e.def?.decoy && passedDecoy.has(e)) continue;                  // a decoy once seen up close is ignored
+      if (e.def?.brain === 'runner' && (!P.smart || !runnerChance(e, p))) continue;            // runner: only head-on or where it slows
       if (e.def?.immuneWhilePods && e.podsAlive > 0) continue;
       if (P.camp && Math.hypot(e.pos.x - P.camp.x, e.pos.z - P.camp.z) > P.campR) continue;
       const dp = e.pos.distanceTo(p.pos), dt = e.target && e.target.alive ? e.pos.distanceTo(e.target.pos) : 900;
@@ -241,7 +258,8 @@ export function createAutopilot(game) {
       }
       // caution (a person's): a target low among buildings is not followed below the rooftops plus a margin;
       // hold above the roofs and come down on it once it is out over open ground
-      if (P.caution && !e.isBoss) {
+      // (Long Watch: the smart pilot too, since the raiders there all end low among the plant's buildings)
+      if ((P.caution || (P.smart && game.mode === 'endless')) && !e.isBoss) {
         let roof = -Infinity;
         for (const t of w.targets || []) {
           if (!t.alive || !t.height || Math.abs(t.pos.x - e.pos.x) > 45 || Math.abs(t.pos.z - e.pos.z) > 45) continue;

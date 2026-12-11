@@ -7,6 +7,22 @@
 <meta name="description" content="Reference for Tinhawk: every enemy drone type with its behaviour, running light and how to beat it, the sites and launch pads of the valley, the weather conditions and the eight missions.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0b0a">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="%SITE_URL%/assets.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tinhawk">
+<meta property="og:title" content="Tinhawk field guide: enemies, the valley, weather and missions">
+<meta property="og:description" content="Reference for Tinhawk: every enemy drone type with its behaviour, running light and how to beat it, the sites and launch pads of the valley, the weather conditions and the eight missions.">
+<meta property="og:url" content="%SITE_URL%/assets.html">
+<meta property="og:image" content="%SITE_URL%/img/hero.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tinhawk field guide: enemies, the valley, weather and missions">
+<meta name="twitter:description" content="Reference for Tinhawk: every enemy drone type with its behaviour, running light and how to beat it, the sites and launch pads of the valley, the weather conditions and the eight missions.">
+<meta name="twitter:image" content="%SITE_URL%/img/hero.jpg">
+<meta name="twitter:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +30,7 @@
 
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="index.html">Tinhawk</a>
+    <a class="brand" href="index.html"><img class="brand-mark" src="brand/tinhawk-mark.svg" width="28" height="28" alt="">Tinhawk</a>
     <nav class="site-nav" aria-label="Main">
       <ul>
         <li><a href="index.html">Home</a></li>
@@ -51,12 +67,11 @@
   <section id="enemies" aria-labelledby="enemies-title">
     <div class="wrap">
       <h2 id="enemies-title">Enemy types</h2>
-      <p class="prose">Eleven kinds of drone, each a different flying problem. A normal ram does one point of damage and a boosted ram two. Speeds are cruise speeds; the hunter and the courier scale theirs to your own drone.</p>
-      <!-- ENEMY IMAGE SLOTS: site/img/enemy-<id>.jpg, 640x360 each -->
+      <p class="prose">Fourteen kinds of drone, each a different flying problem. A normal ram does one point of damage and a boosted ram two. Speeds are cruise speeds; the hunter, the courier and the runner scale theirs to your own drone. The three newest types, the decoy, the tether pair and the runner, fly in Long Watch from its fourth wave on.</p>
       <div class="grid grid-wide">
 
         <article class="card enemy" id="scout">
-          <figure class="slot"><img src="img/enemy-scout.jpg" width="640" height="360" alt="Scout drone" data-slot="img/enemy-scout.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-scout.jpg" width="640" height="360" alt="Scout drone: a light, quick quad banking over the river trench, its yellow running light above it" loading="lazy"></figure>
           <p class="num">Raider &middot; SCT</p>
           <h3>Scout</h3>
           <p>Light, quick and jumpy. It weaves on its way to a site and breaks away when you close on it fast; a long tail chase tires it.</p>
@@ -68,7 +83,7 @@
         </article>
 
         <article class="card enemy" id="kamikaze">
-          <figure class="slot"><img src="img/enemy-kamikaze.jpg" width="640" height="360" alt="Kamikaze drone" data-slot="img/enemy-kamikaze.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-kamikaze.jpg" width="640" height="360" alt="Kamikaze drone: a dart-shaped dive drone climbing over the hills, its red running light above it" loading="lazy"></figure>
           <p class="num">Raider &middot; KMK</p>
           <h3>Kamikaze</h3>
           <p>Cruises high, then winds up with a nose-up wing-over and a strobe before diving steeply onto a site. Squads stagger their dives.</p>
@@ -80,7 +95,7 @@
         </article>
 
         <article class="card enemy" id="bomber">
-          <figure class="slot"><img src="img/enemy-bomber.jpg" width="640" height="360" alt="Bomber drone" data-slot="img/enemy-bomber.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-bomber.jpg" width="640" height="360" alt="Bomber drone: a heavy six-rotor frame over the hills with its orange wingtip lights" loading="lazy"></figure>
           <p class="num">Bomber &middot; BMB</p>
           <h3>Bomber</h3>
           <p>Slow and heavy. It opens its bay, makes bombing passes over a site and then leaves the valley. Skilled ones hop aside from a fast head-on pass, and escorts try to screen you off.</p>
@@ -92,7 +107,7 @@
         </article>
 
         <article class="card enemy" id="splitter">
-          <figure class="slot"><img src="img/enemy-splitter.jpg" width="640" height="360" alt="Splitter drone" data-slot="img/enemy-splitter.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-splitter.jpg" width="640" height="360" alt="Splitter drone: a domed, saucer-like body with a red band and its green running light" loading="lazy"></figure>
           <p class="num">Swarm &middot; SPL</p>
           <h3>Splitter</h3>
           <p>Bursts into four swarmlets near its target, or after it has been airborne long enough. It opens up and strobes just before it splits.</p>
@@ -104,7 +119,7 @@
         </article>
 
         <article class="card enemy" id="swarmlet">
-          <figure class="slot"><img src="img/enemy-swarmlet.jpg" width="640" height="360" alt="Swarmlet drone" data-slot="img/enemy-swarmlet.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-swarmlet.jpg" width="640" height="360" alt="Swarmlet drone: a small quad flying low over a hillside, its mint running light above it" loading="lazy"></figure>
           <p class="num">Swarm &middot; SWM</p>
           <h3>Swarmlet</h3>
           <p>Small drones that fly as a flock. They scatter when you charge and re-form above you.</p>
@@ -116,7 +131,7 @@
         </article>
 
         <article class="card enemy" id="jammer">
-          <figure class="slot"><img src="img/enemy-jammer.jpg" width="640" height="360" alt="Jammer drone" data-slot="img/enemy-jammer.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-jammer.jpg" width="640" height="360" alt="Jammer drone: a quad with a tall antenna mast over the fields, its violet light on top" loading="lazy"></figure>
           <p class="num">Support &middot; JAM</p>
           <h3>Jammer</h3>
           <p>Holds a station several hundred metres out from a site and jams your control link over a wide radius. When you come for it, it runs to a new station.</p>
@@ -128,7 +143,7 @@
         </article>
 
         <article class="card enemy" id="hunter">
-          <figure class="slot"><img src="img/enemy-hunter.jpg" width="640" height="360" alt="Hunter drone" data-slot="img/enemy-hunter.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-hunter.jpg" width="640" height="360" alt="Hunter drone: a sleek interceptor with four ducted rotors over the river, its magenta light beside it" loading="lazy"></figure>
           <p class="num">Hunter &middot; HNT</p>
           <h3>Hunter</h3>
           <p>Hunts you, not the sites. It stalks, pursues, locks on and makes ram runs, then breaks off and comes round again. It turns wider than you and loses you low in the river trench or the gorge.</p>
@@ -140,7 +155,7 @@
         </article>
 
         <article class="card enemy" id="courier">
-          <figure class="slot"><img src="img/enemy-courier.jpg" width="640" height="360" alt="Courier drone" data-slot="img/enemy-courier.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-courier.jpg" width="640" height="360" alt="Courier drone: a slim, swept-wing runner low against a hillside, its blue running light above it" loading="lazy"></figure>
           <p class="num">Runner &middot; CUR</p>
           <h3>Courier</h3>
           <p>A very fast runner that follows a route a few metres above the ground and jinks when you get close. If it reaches the end of its route, it has escaped.</p>
@@ -152,7 +167,7 @@
         </article>
 
         <article class="card enemy" id="heavy">
-          <figure class="slot"><img src="img/enemy-heavy.jpg" width="640" height="360" alt="Armoured raider drone" data-slot="img/enemy-heavy.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-heavy.jpg" width="640" height="360" alt="Armoured raider: a slab-sided, heavily built drone over the hills with its red-orange light above it" loading="lazy"></figure>
           <p class="num">Armour &middot; ARM</p>
           <h3>Armoured raider</h3>
           <p>Slow, steady and hard-hitting. Rams below its armour speed bounce off and cost you hull. Up close it slowly swings its armoured nose toward you.</p>
@@ -164,7 +179,7 @@
         </article>
 
         <article class="card enemy" id="carrier">
-          <figure class="slot"><img src="img/enemy-carrier.jpg" width="640" height="360" alt="Carrier drone" data-slot="img/enemy-carrier.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-carrier.jpg" width="640" height="360" alt="Carrier: the large mothership with its four engine pods on pylon wings, over the valley" loading="lazy"></figure>
           <p class="num">Boss &middot; BOSS</p>
           <h3>Carrier</h3>
           <p>A large, slow mothership. It approaches, holds off at a distance and launches dive drones, packs and hunters, closes in as it loses pods, and is only exposed once all four are gone.</p>
@@ -176,7 +191,7 @@
         </article>
 
         <article class="card enemy" id="carrierPod">
-          <figure class="slot"><img src="img/enemy-carrierpod.jpg" width="640" height="360" alt="Carrier engine pod" data-slot="img/enemy-carrierpod.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/enemy-carrierpod.jpg" width="640" height="360" alt="Close-up of a carrier engine pod at the tip of a pylon wing, with the carrier hull on the left" loading="lazy"></figure>
           <p class="num">Boss part &middot; POD</p>
           <h3>Engine pod</h3>
           <p>Four pods sit on the carrier's pylon wings. While any remain, the carrier's core cannot be hurt.</p>
@@ -184,6 +199,43 @@
             <dt>Beat it</dt><dd>Two rams, or one boosted ram, each.</dd>
             <dt>Toughness</dt><dd>2 hits &middot; moves with the carrier</dd>
             <dt>Light</dt><dd><span class="beacon" style="--c:#ff9000"></span>orange, steady</dd>
+          </dl>
+        </article>
+
+        <article class="card enemy" id="decoy">
+          <figure class="slot"><img src="img/enemy-decoy.jpg" width="640" height="360" alt="Decoy drone: a bomber's outline on a thin frame, with two orange wingtip lights" loading="lazy"></figure>
+          <p class="num">Decoy &middot; shown as BMB</p>
+          <h3>Decoy</h3>
+          <p>A cheap drone dressed as a bomber. It flies an obvious bomb run at a site, opens up for the run-in like the real thing, and drops nothing. After four dry passes it climbs out of the valley. Rammed, it bursts into harmless chaff: no hull cost, a moment of static on the feed.</p>
+          <dl>
+            <dt>Tell</dt><dd>Its wingtip lights blink faster and shorter than a bomber's, it has no bomb bay and it is slower.</dd>
+            <dt>Beat it</dt><dd>Leave it: the real attack is somewhere else. In Long Watch decoys come in well off the bearing of the wave's real bombers.</dd>
+            <dt>Toughness</dt><dd>1 ram &middot; about 11 m/s</dd>
+            <dt>Light</dt><dd><span class="beacon" style="--c:#ff9000"></span>orange wingtip pair, quick short blink</dd>
+          </dl>
+        </article>
+
+        <article class="card enemy" id="tether">
+          <figure class="slot"><img src="img/enemy-tether.jpg" width="640" height="360" alt="Tether pair: two ring-hulled drones joined by a bright cyan link, flying past the power station" loading="lazy"></figure>
+          <p class="num">Shield &middot; TTH</p>
+          <h3>Tether pair</h3>
+          <p>Two drones joined by an energy link. While the link is up both are shielded: a ram bounces off and costs you hull. The link drops for several seconds when the pair stretches too far apart, which they do now and then as they fan out, or when you fly straight through the beam between them. It flickers back before it re-forms. Down one, and the survivor bolts straight for its target.</p>
+          <dl>
+            <dt>Beat it</dt><dd>Cut through the link (not through a drone), or wait for them to stretch it, then ram one before it comes back. Catch the survivor from behind.</dd>
+            <dt>Toughness</dt><dd>1 ram each, only with the link down &middot; about 22 m/s, 34 m/s for the survivor</dd>
+            <dt>Light</dt><dd><span class="beacon" style="--c:#00e8ff"></span>cyan and white alternating; fast flicker with the link down</dd>
+          </dl>
+        </article>
+
+        <article class="card enemy" id="runner">
+          <figure class="slot"><img src="img/enemy-runner.jpg" width="640" height="360" alt="Runner drone: a flat wedge skimming low along the river trench, a lime light under its belly" loading="lazy"></figure>
+          <p class="num">Runner &middot; RUN</p>
+          <h3>Runner</h3>
+          <p>A flat, fast dart that hugs the valley floor six to ten metres up, picking the low ground (valleys and the river trench) or a road to its target. On the straights it matches your cruise speed; at hard bends and at Brindle Bridge it has to brake. It ducks sideways from a steep dive, and its light sits under the belly, hidden from above.</p>
+          <dl>
+            <dt>Beat it</dt><dd>Too low to dive on: meet it head-on, or catch it where it slows, at the bends and the bridge. Boost closes on it on a straight.</dd>
+            <dt>Toughness</dt><dd>1 ram &middot; your cruise speed on straights, about 20 m/s in bends</dd>
+            <dt>Light</dt><dd><span class="beacon" style="--c:#b4ff00"></span>lime, triple blink, under the belly</dd>
           </dl>
         </article>
 
@@ -195,9 +247,9 @@
     <div class="wrap">
       <h2 id="valley-title">The valley: sites and regions</h2>
       <p class="prose">A fictional mountain valley under three kilometres across inside its mountain rim, generated entirely in code.</p>
-      <!-- MAP SLOT: site/img/valley-map.jpg, 1280x720 -->
       <figure class="slot map">
-        <img src="img/valley-map.jpg" width="1280" height="720" alt="Map of the valley" data-slot="img/valley-map.jpg (1280 x 720)">
+        <img src="img/valley-map.jpg" width="720" height="720" alt="Relief map of the valley from the game's briefing screen: the river runs north to south past Brindle Hollow and Kessler Power Station to Lake Marrow, with Relay Hill in the south, Kestrel Gap in the north-east and launch pads A, B and C" loading="lazy">
+        <figcaption>The briefing map: home sites in red, pads in white, north at the top.</figcaption>
       </figure>
       <h3>Sites you defend</h3>
       <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sites-cap">
@@ -205,10 +257,10 @@
           <caption id="sites-cap">Defended sites</caption>
           <thead><tr><th scope="col">Site</th><th scope="col">What it is</th><th scope="col">Defended in</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Brindle Hollow</th><td data-h="What">The village in the west of the valley: houses, a chapel and a square.</td><td data-h="In">First Light, Crosswind, Carrier Down, Long Watch</td></tr>
-            <tr><th scope="row">Kessler Power Station</th><td data-h="What">The plant to the north-east, with halls, cooling towers and a substation.</td><td data-h="In">Night Shift, Carrier Down, Long Watch</td></tr>
+            <tr><th scope="row">Brindle Hollow</th><td data-h="What">The village in the west of the valley: houses, a chapel and a square.</td><td data-h="In">First Light, Crosswind, Carrier Down, Dark Relay, Two Fronts, Long Watch</td></tr>
+            <tr><th scope="row">Kessler Power Station</th><td data-h="What">The plant to the north-east, with halls, cooling towers and a substation.</td><td data-h="In">Night Shift, Carrier Down, Dark Relay, Two Fronts, Long Watch</td></tr>
             <tr><th scope="row">Relay Hill</th><td data-h="What">A hill in the south carrying the relay mast that your video and control link runs through.</td><td data-h="In">Static, Storm Front, Carrier Down, Long Watch</td></tr>
-            <tr><th scope="row">Brindle Bridge</th><td data-h="What">The road bridge over the river trench between the village and the plant. You can fly under it.</td><td data-h="In">Iron Road</td></tr>
+            <tr><th scope="row">Brindle Bridge</th><td data-h="What">The road bridge over the river trench between the village and the plant. You can fly under it.</td><td data-h="In">Iron Road, Span</td></tr>
             <tr><th scope="row">Hollin Farm</th><td data-h="What">Farms out in the western fields.</td><td data-h="In">Crosswind</td></tr>
           </tbody>
         </table>
@@ -253,16 +305,16 @@
           <caption id="wx-cap">Conditions</caption>
           <thead><tr><th scope="col">Condition</th><th scope="col">Wind</th><th scope="col">Gusts</th><th scope="col">Rain</th><th scope="col">Lightning</th><th scope="col">Used in</th></tr></thead>
           <tbody>
-            <tr><th scope="row">Dawn</th><td data-h="Wind">2 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">First Light</td></tr>
-            <tr><th scope="row">Day</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Iron Road, Long Watch</td></tr>
-            <tr><th scope="row">Clear</th><td data-h="Wind">3 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">no mission yet</td></tr>
-            <tr><th scope="row">Haze</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">no mission yet</td></tr>
-            <tr><th scope="row">Windy</th><td data-h="Wind">8 m/s</td><td data-h="Gusts">strong</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Crosswind</td></tr>
+            <tr><th scope="row">Dawn</th><td data-h="Wind">2 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">First Light, Gauntlet</td></tr>
+            <tr><th scope="row">Day</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Iron Road, Span, Long Watch</td></tr>
+            <tr><th scope="row">Clear</th><td data-h="Wind">3 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Duel</td></tr>
+            <tr><th scope="row">Haze</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Dark Relay</td></tr>
+            <tr><th scope="row">Windy</th><td data-h="Wind">8 m/s</td><td data-h="Gusts">strong</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Crosswind, Two Fronts, Long Watch waves 21 to 30</td></tr>
             <tr><th scope="row">Rain</th><td data-h="Wind">8 m/s</td><td data-h="Gusts">moderate</td><td data-h="Rain">steady</td><td data-h="Lightning">no</td><td data-h="Used in">Static</td></tr>
             <tr><th scope="row">Dusk</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Kestrel Gap</td></tr>
-            <tr><th scope="row">Night</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Night Shift</td></tr>
+            <tr><th scope="row">Night</th><td data-h="Wind">4 m/s</td><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Night Shift, Lamplight, Long Watch waves 11 to 20</td></tr>
             <tr><th scope="row">Storm</th><td data-h="Wind">13 m/s</td><td data-h="Gusts">violent</td><td data-h="Rain">heavy</td><td data-h="Lightning">yes</td><td data-h="Used in">Storm Front</td></tr>
-            <tr><th scope="row">Storm at night</th><td data-h="Wind">12 m/s</td><td data-h="Gusts">strong</td><td data-h="Rain">heavy</td><td data-h="Lightning">yes</td><td data-h="Used in">Carrier Down</td></tr>
+            <tr><th scope="row">Storm at night</th><td data-h="Wind">12 m/s</td><td data-h="Gusts">strong</td><td data-h="Rain">heavy</td><td data-h="Lightning">yes</td><td data-h="Used in">Carrier Down, Long Watch from wave 31</td></tr>
           </tbody>
         </table>
       </div>
@@ -273,70 +325,111 @@
   <section id="missions" aria-labelledby="missions-title">
     <div class="wrap">
       <h2 id="missions-title">Missions</h2>
-      <p class="prose">Eight campaign missions and an endless mode. Launch sites are listed with the starting pad first.</p>
-      <!-- MISSION IMAGE SLOTS: site/img/mission-1.jpg ... mission-8.jpg, 640x360 each -->
+      <p class="prose">Fourteen missions in two packs and an endless mode. The campaign opens one mission at a time; the six missions of Pack 2 all open once Static (mission 04) is completed. Launch sites are listed with the starting pad first. The eight challenge cards are in <a href="how-to-play.html#challenges">How to play</a>.</p>
       <div class="grid grid-wide">
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-1.jpg" width="640" height="360" alt="First Light" data-slot="img/mission-1.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-1.jpg" width="640" height="360" alt="First Light: low over the river trench toward the footbridge ring, the power station ahead" loading="lazy"></figure>
           <p class="num">Mission 01</p><h3>First Light</h3>
           <p>Pre-flight, a six-ring course over the village, the fields and up and down the river trench, the first scouts, and a landing back on the pad.</p>
           <dl><dt>Win</dt><dd>Fly the course, ram the four scouts, land on PAD A.</dd><dt>Defend</dt><dd>Brindle Hollow</dd><dt>Launch</dt><dd>PAD A</dd><dt>Airframes</dt><dd>6</dd></dl>
           <p class="meta"><span class="tag warm">Dawn</span><span class="tag">3 to 5 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-2.jpg" width="640" height="360" alt="Crosswind" data-slot="img/mission-2.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-2.jpg" width="640" height="360" alt="Crosswind: scouts bracketed in the display, crossing the valley in a gale" loading="lazy"></figure>
           <p class="num">Mission 02</p><h3>Crosswind</h3>
           <p>Two spread-out sites, a gale, and gust fronts; when the wind shifts, the raids come from a new direction.</p>
           <dl><dt>Win</dt><dd>Ride out four raids and break at least two of them.</dd><dt>Defend</dt><dd>Hollin Farm, Brindle Hollow</dd><dt>Launch</dt><dd>FARM STRIP, PAD A</dd><dt>Airframes</dt><dd>6</dd></dl>
           <p class="meta"><span class="tag warm">Windy</span><span class="tag">4 to 7 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-3.jpg" width="640" height="360" alt="Iron Road" data-slot="img/mission-3.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-3.jpg" width="640" height="360" alt="Iron Road: a scout locked in the display just before a ram, beside the river" loading="lazy"></figure>
           <p class="num">Mission 03</p><h3>Iron Road</h3>
           <p>A truck convoy runs the valley road and crosses Brindle Bridge to the plant gate. Bombers go for the bridge, hunters go for you, and the convoy waits for its escort.</p>
           <dl><dt>Win</dt><dd>Three of five trucks through the gate inside 8:00.</dd><dt>Defend</dt><dd>The convoy, Brindle Bridge</dd><dt>Launch</dt><dd>FARM STRIP, PAD A</dd><dt>Airframes</dt><dd>5</dd></dl>
           <p class="meta"><span class="tag warm">Day</span><span class="tag">6 to 8 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-4.jpg" width="640" height="360" alt="Static" data-slot="img/mission-4.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-4.jpg" width="640" height="360" alt="Static: chasing a jammer through rain, the link jammed and the picture streaked" loading="lazy"></figure>
           <p class="num">Mission 04</p><h3>Static</h3>
           <p>Jammers roam the valley and shrink your link while swarms press the relay. An optional slow armoured raider is a first lesson in diving.</p>
           <dl><dt>Win</dt><dd>Silence every jammer, hold the hill while the link reboots, clear it.</dd><dt>Defend</dt><dd>Relay Hill</dd><dt>Launch</dt><dd>PAD C, PAD A</dd><dt>Airframes</dt><dd>5</dd></dl>
           <p class="meta"><span class="tag warm">Rain</span><span class="tag">4 to 6 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-5.jpg" width="640" height="360" alt="Night Shift" data-slot="img/mission-5.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-5.jpg" width="640" height="360" alt="Night Shift: night over the hills, a scout and its light in the display after a clean ram" loading="lazy"></figure>
           <p class="num">Mission 05</p><h3>Night Shift</h3>
           <p>Defend the plant in the dark on cold packs. A hit on the substation blacks it out: land on PAD B to restart it.</p>
           <dl><dt>Win</dt><dd>Hold Kessler until first light, letting no more than two bombers away.</dd><dt>Defend</dt><dd>Kessler Power Station</dd><dt>Launch</dt><dd>PAD B, PAD A</dd><dt>Airframes</dt><dd>5</dd></dl>
           <p class="meta"><span class="tag warm">Night</span><span class="tag">6 to 7 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-6.jpg" width="640" height="360" alt="Kestrel Gap" data-slot="img/mission-6.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-6.jpg" width="640" height="360" alt="Kestrel Gap: diving on a courier marked low over the dusk fields" loading="lazy"></figure>
           <p class="num">Mission 06</p><h3>Kestrel Gap</h3>
           <p>Couriers with escorts break for the gorge, the river, the hills or the lake. The route is called before each runner commits: get there first.</p>
           <dl><dt>Win</dt><dd>Stop two of the four runners.</dd><dt>Defend</dt><dd>No site: stop the runners</dd><dt>Launch</dt><dd>KESTREL POST, PAD B</dd><dt>Airframes</dt><dd>5</dd></dl>
           <p class="meta"><span class="tag warm">Dusk</span><span class="tag">4 to 6 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-7.jpg" width="640" height="360" alt="Storm Front" data-slot="img/mission-7.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-7.jpg" width="640" height="360" alt="Storm Front: an armoured raider shrugs off a ram that was too slow, rain across the feed" loading="lazy"></figure>
           <p class="num">Mission 07</p><h3>Storm Front</h3>
           <p>Armoured raiders come in low over Lake Marrow in heavy gusts and lightning. Climb, dive, and stay low when a strike is called.</p>
           <dl><dt>Win</dt><dd>Ride out five waves with no more than three raiders getting through.</dd><dt>Defend</dt><dd>Relay Hill</dd><dt>Launch</dt><dd>LAKESIDE, PAD C</dd><dt>Airframes</dt><dd>5</dd></dl>
           <p class="meta"><span class="tag warm">Thunderstorm</span><span class="tag">3 to 5 min</span></p>
         </article>
         <article class="card enemy">
-          <figure class="slot"><img src="img/mission-8.jpg" width="640" height="360" alt="Carrier Down" data-slot="img/mission-8.jpg (640 x 360)"></figure>
+          <figure class="slot"><img src="img/mission-8.jpg" width="640" height="360" alt="Carrier Down: a hunter locked on in the storm, the carrier health and pods shown at the top" loading="lazy"></figure>
           <p class="num">Mission 08</p><h3>Carrier Down</h3>
           <p>The finale in three acts: the carrier comes through Kestrel Gap, follows the river over the bridge and lays siege to a site in the dark, with escorts, jammers and hunters.</p>
           <dl><dt>Win</dt><dd>Bring down the carrier.</dd><dt>Defend</dt><dd>All three home sites</dd><dt>Launch</dt><dd>PAD A, PAD B, PAD C</dd><dt>Airframes</dt><dd>6</dd></dl>
           <p class="meta"><span class="tag warm">Storm at night</span><span class="tag">7 to 10 min</span></p>
         </article>
+        <article class="card enemy">
+          <figure class="slot"><img src="img/mission-9.jpg" width="640" height="360" alt="Lamplight: night over the west road, a scout locked in the display above the convoy" loading="lazy"></figure>
+          <p class="num">Mission 09 &middot; Pack 2</p><h3>Lamplight</h3>
+          <p>Four trucks with spares for Kessler drive the west road at night with no convoy marker: their headlights are the guide, and the radio calls where the column is. It halts for any drone within 150 m and only pushes through trouble with you overhead.</p>
+          <dl><dt>Win</dt><dd>Three of the four trucks reach the plant gate inside 9:00.</dd><dt>Defend</dt><dd>The convoy</dd><dt>Launch</dt><dd>FARM STRIP, PAD A</dd><dt>Airframes</dt><dd>5</dd></dl>
+          <p class="meta"><span class="tag warm">Night</span><span class="tag">6 to 9 min</span></p>
+        </article>
+        <article class="card enemy">
+          <figure class="slot"><img src="img/mission-10.jpg" width="640" height="360" alt="Span: the river and Brindle Bridge below, between bomber runs" loading="lazy"></figure>
+          <p class="num">Mission 10 &middot; Pack 2</p><h3>Span</h3>
+          <p>Four bomber runs at Brindle Bridge, each from a new side, with dive drones and scouts from the second run. The twelve-metre gap under the deck is a fast lane: a pass under it refills boost, and three passes are a bonus.</p>
+          <dl><dt>Win</dt><dd>Break four bomber runs with the bridge above 45%.</dd><dt>Defend</dt><dd>Brindle Bridge</dd><dt>Launch</dt><dd>PAD A, PAD B</dd><dt>Airframes</dt><dd>5</dd></dl>
+          <p class="meta"><span class="tag warm">Day</span><span class="tag">4 to 6 min</span></p>
+        </article>
+        <article class="card enemy">
+          <figure class="slot"><img src="img/mission-11.jpg" width="640" height="360" alt="Dark Relay: low over the fields in haze, repeater pad markers ahead and the radar marked down" loading="lazy"></figure>
+          <p class="num">Mission 11 &middot; Pack 2</p><h3>Dark Relay</h3>
+          <p>No radar and no threat markers: raids on the village and the plant are found by eye. Land on FARM STRIP, KESTREL POST and LAKESIDE and hold four seconds on each to restore a repeater; with all three up the radar is back for the last raid.</p>
+          <dl><dt>Win</dt><dd>Restore three repeaters, then break the last raid.</dd><dt>Defend</dt><dd>Brindle Hollow, Kessler</dd><dt>Launch</dt><dd>PAD A, FARM STRIP, KESTREL POST, LAKESIDE</dd><dt>Airframes</dt><dd>5</dd></dl>
+          <p class="meta"><span class="tag warm">Haze</span><span class="tag">6 to 9 min</span></p>
+        </article>
+        <article class="card enemy">
+          <figure class="slot"><img src="img/mission-12.jpg" width="640" height="360" alt="Two Fronts: the first carrier marked over the hills on its way to the village" loading="lazy"></figure>
+          <p class="num">Mission 12 &middot; Pack 2</p><h3>Two Fronts</h3>
+          <p>Two carriers, one for Brindle Hollow and one for Kessler, from opposite sides. Once a carrier parks over its site it bombards it; every hit on a parked carrier silences it for fifteen seconds. Strip one before it parks, then race the other.</p>
+          <dl><dt>Win</dt><dd>Bring down both carriers.</dd><dt>Defend</dt><dd>Brindle Hollow, Kessler</dd><dt>Launch</dt><dd>PAD B, PAD A, PAD C</dd><dt>Airframes</dt><dd>6</dd></dl>
+          <p class="meta"><span class="tag warm">Windy</span><span class="tag">7 to 10 min</span></p>
+        </article>
+        <article class="card enemy">
+          <figure class="slot"><img src="img/mission-13.jpg" width="640" height="360" alt="Gauntlet: a lit ring between the rock walls of Kestrel Gap, a scout shuttling across the course" loading="lazy"></figure>
+          <p class="num">Mission 13 &middot; Pack 2</p><h3>Gauntlet</h3>
+          <p>The time trial: thirteen rings from KESTREL POST down the gorge, along the river trench and under Brindle Bridge, round Lake Marrow and home to LAKESIDE. Scouts shuttle across three legs as moving chicanes. A crash adds five seconds.</p>
+          <dl><dt>Win</dt><dd>Fly all the rings in order. The medal is the clock.</dd><dt>Defend</dt><dd>No site: fly the course</dd><dt>Launch</dt><dd>KESTREL POST, LAKESIDE</dd><dt>Airframes</dt><dd>3</dd></dl>
+          <p class="meta"><span class="tag warm">Dawn</span><span class="tag">3 to 5 min</span></p>
+        </article>
+        <article class="card enemy">
+          <figure class="slot"><img src="img/mission-14.jpg" width="640" height="360" alt="Duel: the second hunter over the hills by Lake Marrow, the arena marker on the right" loading="lazy"></figure>
+          <p class="num">Mission 14 &middot; Pack 2</p><h3>Duel</h3>
+          <p>Open air over Lake Marrow and three hunters, one at a time: the novice, the regular and the ace. Nothing else flies. Stay within 900 m of the lake centre.</p>
+          <dl><dt>Win</dt><dd>Down three hunters, one after another.</dd><dt>Defend</dt><dd>No site: win the duel</dd><dt>Launch</dt><dd>LAKESIDE, PAD C</dd><dt>Airframes</dt><dd>4</dd></dl>
+          <p class="meta"><span class="tag warm">Clear</span><span class="tag">3 to 8 min</span></p>
+        </article>
         <article class="card">
           <p class="num">Endless</p><h3>Long Watch</h3>
-          <p>Endless waves over the whole valley with the newer enemy types mixed into later waves, while the time of day moves on. Standing buildings get some repair after each cleared wave.</p>
+          <p>Endless waves over the whole valley. Each raid stays about a minute, and the sites are repaired more after a wave you fought hard. Tether pairs join at wave four; hunters, armoured raiders and runners at wave six; decoys at wave seven and jammers at wave eight. Every ten waves the loop turns harder: night, then a gale with a jammer in every wave, then a storm at night with elite hunters, which repeats.</p>
           <dl><dt>Lose</dt><dd>Brindle Hollow or Kessler below 35%.</dd><dt>Launch</dt><dd>PAD A, PAD B, PAD C</dd><dt>Airframes</dt><dd>unlimited</dd></dl>
-          <p class="meta"><span class="tag warm">Day</span><span class="tag">endless</span></p>
+          <p class="meta"><span class="tag warm">Day, then the loops</span><span class="tag">endless</span></p>
         </article>
       </div>
     </div>

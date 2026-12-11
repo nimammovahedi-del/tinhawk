@@ -163,6 +163,7 @@ const SPAN_WAVES = [
   [['bomber', 3, 5], ['scout', 2, 2]],
   [['bomber', 2, 5], ['kamikaze', 3, 3], ['bomber', 1, 0]],
 ];
+const SECTOR_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 const SPAN_BOMBERS = SPAN_WAVES.reduce((a, w) => a + w.filter(g => g[0] === 'bomber').reduce((b, g) => b + g[1], 0), 0);
 function slowBomber(M, e) { if (M.assist && e.def) e.def = { ...e.def, speed: (e.def.speed ?? 14) * 0.85 }; }
 const m10 = {
@@ -186,13 +187,17 @@ const m10 = {
     { id: 'hold', text: 'Keep the bridge above 45%', kind: 'primary' },
     { id: 'under', text: 'Fly under the bridge 3 times', kind: 'bonus', total: 3 },
     { id: 'bombers', text: `Down all ${SPAN_BOMBERS} bombers`, kind: 'bonus', total: SPAN_BOMBERS },
+    { id: 'nodecoy', text: 'Leave every decoy alone', kind: 'bonus' },
   ],
   outro: 'The span is standing. Traffic can cross in the morning.',
   setup(M) { M.vars.sides = M.shuffle(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']).slice(0, 4); M.plan.sides = M.vars.sides; },
   prelaunch(M) { M.say('Needle, Hearth. Bombers are forming up for Brindle Bridge. Four runs. Get airborne.'); },
   on: {
     underbridge: M => { M.vars.under = (M.vars.under || 0) + 1; M.progress('under', M.vars.under, 3); if (M.vars.under === 1) M.say('Under the deck! That is your fast lane.', 'good'); },
-    'enemy:killed'(M, p) { if (p.enemy?.type === 'bomber' && !notKill(p)) M.progress('bombers', M.killed('bomber'), SPAN_BOMBERS); },
+    'enemy:killed'(M, p) {
+      if (p.enemy?.type === 'bomber' && !notKill(p)) M.progress('bombers', M.killed('bomber'), SPAN_BOMBERS);
+      if (p.enemy?.def?.decoy && !notKill(p) && p.byPlayer !== false && M.isOpen('nodecoy')) { M.failObjective('nodecoy'); M.say('That was a decoy. The real ones carry the bombs.', 'info'); }
+    },
     'target:destroyed': (M, p) => { if (p.target?.site === 'bridge') M.say(`${p.target.name} is down! The next span has to hold.`, 'bad'); },
   },
   phases: SPAN_WAVES.map((w, i) => ({
@@ -201,21 +206,36 @@ const m10 = {
       const side = M.vars.sides[i];
       M.say(`Run ${i + 1} of 4 from ${({ N: 'the north', NE: 'the north-east', E: 'the east', SE: 'the south-east', S: 'the south', SW: 'the south-west', W: 'the west', NW: 'the north-west' })[side]}. Meet them out there.`, 'warn');
       w.forEach(([type, count, interval], k) => M.spawn({ type, count, sector: side, target: 'bridge', tag: `r${i}`, delay: 6 + k * 10, interval, fixed: type === 'bomber', onSpawn: type === 'bomber' ? slowBomber : undefined }));
+      // from run 3: a decoy per bomber, from a bearing 60-120 degrees off, faking a run (never hurts the bridge)
+      if (i >= 2) {
+        const nb = w.filter(g => g[0] === 'bomber').reduce((a, g) => a + g[1], 0), base = SECTOR_DEG[side];
+        for (let k = 0; k < nb; k++) M.spawn({ type: 'decoy', count: 1, sector: (base + M.pick([-1, 1]) * M.range(60, 120) + 360) % 360, target: 'bridge', tag: 'decoy', delay: 2 + k * 5, alt: [108, 122], skill: Math.min(1, 0.2 * i), fixed: true });
+        if (i === 2) M.after(8, M2 => M2.say('Some of those are decoys: they blink fast and carry nothing. Leave them.', 'info'));
+      }
     },
     done: M => M.cleared(`r${i}`) && M.phaseTime > 15,
     exit(M) { M.progress('runs', i + 1, 4); if (i < 3) M.say(i === 2 ? 'Three runs broken. One more.' : `Run ${i + 1} broken. Next one forming.`, 'good'); },
   })),
-  finalize(M, ok) { if (!ok) return; M.done('runs'); M.done('hold'); },
+  finalize(M, ok) { M.despawn('decoy'); if (!ok) return; M.done('runs'); M.done('hold'); if (M.isOpen('nodecoy')) M.done('nodecoy'); },
 };
 
 // ===================================================================== 11. Dark Relay
+/** A raid on whichever site the pilot is furthest from, from beyond it (no radar: he has to come and look). */
+function blindRaid(M, type, count, quiet) {
+  if (!M.active.radarDown) return;
+  const p = M.player?.pos || v(0, 0, 0);
+  const far = ['village', 'plant'].map(id => [id, Math.hypot(LAYOUT.sites[id].x - p.x, LAYOUT.sites[id].z - p.z)]).sort((a, b) => b[1] - a[1])[0][0];
+  const s = LAYOUT.sites[far], b = Math.atan2(s.x - p.x, -(s.z - p.z)) * 180 / Math.PI;
+  M.spawn({ type, count, sector: (b + 360) % 360, target: far, tag: 'blind', interval: type === 'bomber' ? 6 : 3, fixed: type === 'bomber' });
+  if (!quiet) M.say(`Something big over ${SITE_NAME[far]}, from the far side. No radar: go and look.`, 'warn');
+}
 // The relay is down: no radar (mission.active.radarDown, the HUD hides its radar and threat markers) and no
 // threat markers from the director. Raids on the village and the plant are found by eye. Landing on three
 // forward pads for four seconds restores a repeater each; with all three up the radar is back for the last raid.
 const REPEATERS = [['pad-d', 'FARM STRIP'], ['pad-e', 'KESTREL POST'], ['pad-f', 'LAKESIDE']];
 const m11 = {
   id: 'm11', index: 11, pack: 2, name: 'Dark Relay', tagline: 'No radar until the repeaters are back',
-  conditions: 'haze', pads: ['pad-a', 'pad-d', 'pad-e', 'pad-f'], sites: ['village', 'plant'], siteFail: { village: 0.55, plant: 0.55 }, airframes: 5, grace: 4, skill: 0.45,
+  conditions: 'haze', pads: ['pad-a', 'pad-d', 'pad-e', 'pad-f'], sites: ['village', 'plant'], siteFail: { village: 0.5, plant: 0.5 }, airframes: 5, grace: 4, skill: 0.45,
   siteDamage: 0.95, par: { time: 360 }, limit: 600,
   rateTime: M => ({ label: 'Restore time', frac: M.vars.restoredT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.restoredT - 150) / 200)), tip: 'Restore the repeaters faster: fly pad to pad on the shortest loop and land straight in.' }),
   medalPoints: [6600, 6680],          // from the 6-seed honest-pilot matrix (round: content pack)
@@ -226,7 +246,7 @@ const m11 = {
     time: 'Three landings restore the radar: plan the loop FARM STRIP, KESTREL POST, LAKESIDE and do not linger.',
     airframes: 'The haze hides the ground: keep 50 m up between pads and land slow and level.',
   },
-  rules: { win: 'restore three repeaters by landing at them, then break the last raid', lose: ['Brindle Hollow or Kessler below 55%', 'all five airframes lost'], length: '6 to 9 minutes' },
+  rules: { win: 'restore three repeaters by landing at them, then break the last raid', lose: ['Brindle Hollow or Kessler below 50%', 'all five airframes lost'], length: '6 to 9 minutes' },
   briefing: [
     'Relay Hill took a hit in the night and the valley radar is dead. No radar, no threat markers: you find raiders by eye and by their lights in the haze.',
     'Three forward repeaters can carry the picture: FARM STRIP, KESTREL POST and LAKESIDE. Land on each pad and hold four seconds to bring it up. Raids will hit Brindle Hollow and Kessler while you do it. With all three up the radar comes back, just in time for the last raid.',
@@ -270,6 +290,12 @@ const m11 = {
         M.spawn({ type: 'kamikaze', count: 2, sector: 'raidA', target: 'village', tag: 'd2', delay: 190, interval: 4 });
         M.spawn({ type: 'bomber', count: 1, sector: 'raidB', target: 'plant', tag: 'd2', delay: 240, fixed: true });
         M.spawn({ type: 'kamikaze', count: 3, sector: 'raidA', target: 'village', tag: 'd3', delay: 115, interval: 3 });
+        // the heavy blind raids: bombers in pairs, staggered, from the side the pilot is not on
+        M.after(30, M2 => blindRaid(M2, 'bomber', 1));
+        M.after(70, M2 => blindRaid(M2, 'bomber', 2));
+        M.after(110, M2 => blindRaid(M2, 'bomber', 2));
+        M.after(150, M2 => blindRaid(M2, 'bomber', 2));
+        M.after(230, M2 => blindRaid(M2, 'kamikaze', 4));
         M.spawn({ type: 'scout', count: 3, sector: 'raidB', target: 'plant', tag: 'd3', delay: 210, interval: 2 });
         M.spawn({ type: 'kamikaze', count: 2, sector: 'raidB', target: 'plant', tag: 'd3', delay: 280, interval: 3 });
         M.after(45, M2 => { if (M2.active.radarDown) M2.say(`Spotters on the hill saw lights from ${M2.plan.axes.raidA === 'W' ? 'the west' : 'the north'}, going for the village.`); });
@@ -294,7 +320,7 @@ const m11 = {
 // Two carriers, one for Brindle Hollow and one for Kessler, launched 40 s apart from opposite sides. Each one
 // is driven at walking pace to a hold over its site and bombards from there. Nobody can be in both places:
 // strip one before it parks, then race the other. Core hits and stripped pods silence a carrier for 15 s.
-const CAR12 = { hp: 3, pod: 1, speed: 6.5, bomb: 8, dmg: 15 };
+const CAR12 = { hp: 3, pod: 1, speed: 6.5, bomb: 8, dmg: 15, dmgB: 12 };
 function carrierPath(M, site, bearing) {
   const s = LAYOUT.sites[site], R0 = 1350, b = bearing * Math.PI / 180;
   const sx = s.x + Math.sin(b) * R0, sz = s.z - Math.cos(b) * R0;
@@ -309,7 +335,10 @@ function launchCarrier(M, key, site, bearing) {
       e.hp = e.maxHp = CAR12.hp; e.__site = site; e.__key = key;
       for (const pod of e.children || []) pod.hp = pod.maxHp = CAR12.pod;
       const d = e.def || {};
-      e.def = { ...d, launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 3.5, launchPackEvery: (d.launchPackEvery || 14) * 3, packSize: 3, launchHunterEvery: Infinity, maxHunters: 0 };
+      // light on the way in (a pack every 56 s); it starts launching dive drones too once it parks (see arrive)
+      e.__launch = { launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 4, launchPackEvery: (d.launchPackEvery || 14) * 4 };
+      e.def = { ...d, launchKamikazeEvery: 1e6, launchPackEvery: (d.launchPackEvery || 14) * 4, packSize: 3, launchHunterEvery: Infinity, maxHunters: 0 };
+      e.kTimer = 1e6; e.pTimer = 25;
       M2.vars[key] = e; M2.vars[`${key}Hp`] = e.hp;
       M2.drive(e, pts, CAR12.speed * (M2.assist ? 0.8 : 1));
       M2.marker(key, 'objective', e.pos, site === 'village' ? 'CARRIER: VILLAGE' : 'CARRIER: PLANT', { follow: e });
@@ -327,13 +356,14 @@ const m12 = {
     'site:plant': 'Pick the carrier that parks first, strip its pods on the way in, then turn for the other one.',
     airframes: 'Carriers launch dive drones at their site, not at you: hunters are the danger. Pit on PAD C between carriers.',
   },
-  rules: { win: 'bring down both carriers', lose: ['Brindle Hollow or Kessler below 25%', 'all six airframes lost'], length: '7 to 10 minutes' },
+  rules: { win: 'beat both carriers: strip every pod (it turns for home) or kill the core', lose: ['Brindle Hollow or Kessler below 25%', 'all six airframes lost'], length: '7 to 10 minutes' },
   briefing: [
     'Two carriers are coming at once, one for Brindle Hollow, one for Kessler, from opposite sides of the valley. Once a carrier parks over its site it bombards it.',
-    'You cannot cover both. Pick one, ram its pods off (they keep its core shut), then hit the core three times and turn for the other. Every hit on a parked carrier stops its bombs for fifteen seconds. Hearth will tell you which one parks first.',
+    'You cannot cover both. Pick one and ram its pods off: a carrier with no pods turns for home. Hit the open core three times for the kill bonus, then turn for the other. Every hit on a parked carrier stops its bombs for fifteen seconds. Hearth will tell you which one parks first.',
   ],
   objectives: [
-    { id: 'both', text: 'Bring down both carriers', kind: 'primary', total: 2 },
+    { id: 'both', text: 'Beat both carriers', kind: 'primary', total: 2 },
+    { id: 'cores', text: 'Kill a carrier core', kind: 'bonus' },
     { id: 'first', text: 'Down one before it parks', kind: 'bonus' },
     { id: 'sites', text: 'Both sites above 70%', kind: 'bonus' },
     { id: 'noloss', text: 'Lose no airframe', kind: 'bonus' },
@@ -346,25 +376,37 @@ const m12 = {
       if (M.vars.launched) return;
       M.vars.launched = true;
       M.after(15, M2 => { launchCarrier(M2, 'cA', 'village', M2.vars.bA); M2.say('First carrier from the west, for the village. It parks in about three minutes.', 'warn'); });
-      M.after(100, M2 => { launchCarrier(M2, 'cB', 'plant', M2.vars.bB); M2.say('Second carrier from the east, for Kessler. Pick your fight.', 'warn'); });
+      M.after(95, M2 => { launchCarrier(M2, 'cB', 'plant', M2.vars.bB); M2.say('Second carrier from the east, for Kessler. Pick your fight.', 'warn'); });
       M.after(100, M2 => M2.spawn({ type: 'hunter', count: 1, sector: 'N', tag: 'h', alt: [70, 100], skill: 0.5, fixed: true }));
       M.after(160, M2 => M2.spawn({ type: 'scout', count: 3, sector: 'S', target: 'village', tag: 's', interval: 3 }));
     },
     'player:destroyed': M => { if (M.isOpen('noloss')) M.failObjective('noloss'); },
     'enemy:killed'(M, p) {
       const e = p.enemy;
-      if (e?.type === 'carrier' && (e.tag === 'cA' || e.tag === 'cB') && !notKill(p)) {
+      if (e?.type === 'carrier' && (e.tag === 'cA' || e.tag === 'cB') && !notKill(p) && !e.__retreat) {
         M.unmark(e.tag);
         const n = (M.vars.downC = (M.vars.downC || 0) + 1);
         M.progress('both', n, 2);
         if (!e.__parked && M.isOpen('first')) M.done('first');
+        M.done('cores');
         M.say(n === 1 ? `Carrier down over ${SITE_NAME[e.__site]}! Now the other one.` : 'Second carrier is down!', 'good');
       }
-      if (e?.type === 'carrierPod' && (e.parent?.tag === 'cA' || e.parent?.tag === 'cB') && e.parent.__parked) M.vars[`${e.parent.tag}Bomb`] = Math.max(M.vars[`${e.parent.tag}Bomb`] || 0, 15);
+      if (e?.type === 'carrierPod' && (e.parent?.tag === 'cA' || e.parent?.tag === 'cB')) {
+        const c = e.parent;
+        if (c.__parked) M.vars[`${c.tag}Bomb`] = Math.max(M.vars[`${c.tag}Bomb`] || 0, 15);
+        // every pod stripped: it has nothing left to fight with and turns for home (driven off counts as beaten)
+        if (c.alive && !c.__retreat && !(c.children || []).some(k => k !== e && k.alive && k.type === 'carrierPod')) {
+          c.__retreat = true; M.unmark(c.tag);
+          const n = (M.vars.downC = (M.vars.downC || 0) + 1); M.progress('both', n, 2);
+          M.say(`Pods are gone and that carrier is turning for home. ${n === 1 ? 'Now the other one!' : 'Both beaten!'}`, 'good');
+          M.after(20, M2 => { if (c.alive) M2.game.enemies?.kill?.(c, 'despawn'); });
+        }
+      }
     },
     arrive(M, e) {
       if (!e || (e.tag !== 'cA' && e.tag !== 'cB')) return;
       e.__parked = true; M.vars[`${e.tag}Hold`] = e.pos.clone(); M.vars[`${e.tag}Bomb`] = 8;
+      if (e.__launch) { e.def = { ...e.def, ...e.__launch }; e.kTimer = 6; e.pTimer = 12; }
       M.say(`Carrier is parked over ${SITE_NAME[e.__site]} and bombing. Pods first, then the core.`, 'bad');
     },
     'site:critical': (M, p) => M.say(`${SITE_NAME[p.site] || p.site} is in trouble.`, 'bad'),
@@ -372,7 +414,7 @@ const m12 = {
   update(M, dt) {
     for (const key of ['cA', 'cB']) {
       const c = M.vars[key];
-      if (!c || !c.alive || !c.__parked) continue;
+      if (!c || !c.alive || !c.__parked || c.__retreat) continue;
       c.pos.copy(M.vars[`${key}Hold`]); c.vel?.set?.(0, 0, 0);
       if (c.hp < M.vars[`${key}Hp`]) M.vars[`${key}Bomb`] = Math.max(M.vars[`${key}Bomb`] || 0, 15);
       M.vars[`${key}Hp`] = c.hp;
@@ -380,7 +422,7 @@ const m12 = {
       if (M.vars[`${key}Bomb`] <= 0) {
         M.vars[`${key}Bomb`] = CAR12.bomb * (M.assist ? 1.7 : 1);
         const list = M.targets(c.__site).filter(t => t.alive);
-        if (list.length) { const t = M.pick(list); M.game.systems?.defense?.damageArea?.(v(t.pos.x, t.pos.y + 4, t.pos.z), 22, CAR12.dmg, 'carrier'); M.event('carrier-bomb', { site: c.__site }); }
+        if (list.length) { const t = M.pick(list); M.game.systems?.defense?.damageArea?.(v(t.pos.x, t.pos.y + 4, t.pos.z), 22, key === 'cB' ? CAR12.dmgB : CAR12.dmg, 'carrier'); M.event('carrier-bomb', { site: c.__site }); }
       }
     }
   },
@@ -528,6 +570,7 @@ const m14 = {
     { id: 'ladder', text: 'Down three hunters', kind: 'primary', total: 3 },
     { id: 'noloss', text: 'Lose no airframe', kind: 'bonus' },
     { id: 'ace', text: 'Down the ace inside 60 s', kind: 'bonus' },
+    { id: 'tether', text: 'Down the tether pair', kind: 'bonus', total: 2 },
   ],
   outro: 'Three for three. The lake is yours.',
   prelaunch(M) { M.say('Needle, Hearth. The arena is the lake. One at a time. Take off when ready.'); },
@@ -536,11 +579,19 @@ const m14 = {
     takeoff: M => { if (!M.vars.round) { M.marker('arena', 'waypoint', lakeCentre(M), 'ARENA', { radius: 900 }); M.after(6, M2 => duelRound(M2)); M.vars.round = -1; } },
     'player:destroyed': M => { if (M.isOpen('noloss')) M.failObjective('noloss'); },
     'enemy:killed'(M, p) {
+      if (p.enemy?.tag === 'teth' && !notKill(p)) { M.vars.teth = (M.vars.teth || 0) + 1; M.progress('tether', M.vars.teth, 2); }
       if (p.enemy?.tag !== 'duel' || notKill(p)) return;
       const i = M.vars.round - 1, t = M.flightTime - M.vars.roundStart;
       M.vars.roundT.push(t); M.progress('ladder', i + 1, 3);
       if (i === 2) { if (t <= 60) M.done('ace'); else M.failObjective('ace'); return; }
       M.say(`${DUEL[i].name[4].toUpperCase()}${DUEL[i].name.slice(5)} is down in ${Math.round(t)} s. Next one in fifteen.`, 'good');
+      if (i === 1) {
+        // an intermission: a tether pair crosses the lake. Optional: cut the link, then take both.
+        const c = lakeCentre(M);
+        M.spawn({ type: 'tether', count: 1, pos: v(c.x - 450, WATER_LEVEL + 45, c.z), target: 'relay', tag: 'teth', skill: 0.4, fixed: true,
+          onSpawn(M2, e) { if (e.partner) { e.partner.tag = 'teth'; M2.vars.tethWing = e.partner; } } });
+        M.say('Tether pair crossing the lake. Optional: wait for the link to drop, then ram.', 'info');
+      }
       M.after(15, M2 => duelRound(M2));
     },
   },
@@ -555,7 +606,7 @@ const m14 = {
   phases: [
     { id: 'duel', name: 'Duel', straggle: false, done: M => (M.vars.roundT || []).length >= 3 },
   ],
-  finalize(M, ok) { if (!ok) return; M.done('ladder'); if (M.isOpen('noloss') && M.losses === 0) M.done('noloss'); },
+  finalize(M, ok) { M.despawn('teth'); if (M.vars.tethWing?.alive) M.game.enemies?.kill?.(M.vars.tethWing, 'despawn'); if (!ok) return; M.done('ladder'); if (M.isOpen('noloss') && M.losses === 0) M.done('noloss'); },
 };
 function lakeCentre(M) { const l = M.landmark('lake'); return l ? v(l.x, WATER_LEVEL, l.z) : v(420, WATER_LEVEL, 820); }
 function duelRound(M) {

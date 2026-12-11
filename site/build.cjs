@@ -5,6 +5,7 @@
 //
 //   dist/                 the site pages: index.html, how-to-play.html, ... , style.css, img/
 //   dist/play/            the game: index.html, src/, vendor/  (exactly what the game loads at runtime)
+//   dist/brand/           the logo files from brand/ (favicon and header mark), when that folder exists
 //
 // The site folder is copied whole except build.cjs and README.md. The game list below is everything the
 // game's index.html pulls in: ./src/main.js and its static and dynamic imports (all under src/, including
@@ -14,15 +15,23 @@
 const fs = require('fs');
 const path = require('path');
 
+// =====================================================================================================
+// SITE_URL: the public address of the deployed site, with no trailing slash. Every %SITE_URL% in the
+// .html pages is replaced with it at build time (canonical links, og:url, og:image, twitter:image).
+// Change it here when the site moves to its own domain.
+const SITE_URL = 'https://tinhawk.pages.dev';
+// =====================================================================================================
+
 const ROOT = path.resolve(__dirname, '..');
 const SITE = __dirname;
 const OUT = path.resolve(ROOT, process.argv[2] || 'dist');
 
+const BRAND = path.join(ROOT, 'brand');               // logo files -> dist/brand/ (optional)
 const GAME = ['index.html', 'src', 'vendor'];          // relative to the project root -> dist/play/
 const SITE_SKIP = new Set(['build.cjs', 'README.md']);  // tooling and notes, not served
 
 // Refuse to wipe anything that is not a dedicated output folder inside the project.
-if (OUT === ROOT || !OUT.startsWith(ROOT + path.sep) || [SITE, ...GAME.map(g => path.join(ROOT, g))].includes(OUT)) {
+if (OUT === ROOT || !OUT.startsWith(ROOT + path.sep) || [SITE, BRAND, ...GAME.map(g => path.join(ROOT, g))].includes(OUT)) {
   console.error(`build: refusing to use ${OUT} as the output folder`);
   process.exit(1);
 }
@@ -35,7 +44,9 @@ function copy(src, dst) {
     for (const name of fs.readdirSync(src)) copy(path.join(src, name), path.join(dst, name));
   } else {
     fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(src, dst);
+    if (/\.html$/i.test(src) && src.startsWith(SITE + path.sep)) {
+      fs.writeFileSync(dst, fs.readFileSync(src, 'utf8').split('%SITE_URL%').join(SITE_URL.replace(/\/+$/, '')));
+    } else fs.copyFileSync(src, dst);
     files++; bytes += st.size;
   }
 }
@@ -47,6 +58,9 @@ for (const name of fs.readdirSync(SITE)) {
   if (SITE_SKIP.has(name)) continue;
   copy(path.join(SITE, name), path.join(OUT, name));
 }
+if (fs.existsSync(BRAND)) {
+  for (const name of fs.readdirSync(BRAND)) if (!/\.md$/i.test(name)) copy(path.join(BRAND, name), path.join(OUT, 'brand', name));
+} else console.warn('build: no brand/ folder, the pages will have no favicon or header mark');
 for (const g of GAME) {
   const src = path.join(ROOT, g);
   if (!fs.existsSync(src)) { console.error(`build: missing game file ${g}`); process.exit(1); }

@@ -7,6 +7,22 @@
 <meta name="description" content="Tinhawk is a free browser game: launch a first-person interceptor drone from a pad, hunt hostile drones and ram them out of the sky to defend a fictional mountain valley.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0b0a">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="%SITE_URL%/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tinhawk">
+<meta property="og:title" content="Tinhawk: fly a first-person interceptor drone in your browser">
+<meta property="og:description" content="Tinhawk is a free browser game: launch a first-person interceptor drone from a pad, hunt hostile drones and ram them out of the sky to defend a fictional mountain valley.">
+<meta property="og:url" content="%SITE_URL%/">
+<meta property="og:image" content="%SITE_URL%/img/hero.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Tinhawk: fly a first-person interceptor drone in your browser">
+<meta name="twitter:description" content="Tinhawk is a free browser game: launch a first-person interceptor drone from a pad, hunt hostile drones and ram them out of the sky to defend a fictional mountain valley.">
+<meta name="twitter:image" content="%SITE_URL%/img/hero.jpg">
+<meta name="twitter:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +30,7 @@
 
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="index.html">Tinhawk</a>
+    <a class="brand" href="index.html"><img class="brand-mark" src="brand/tinhawk-mark.svg" width="28" height="28" alt="">Tinhawk</a>
     <nav class="site-nav" aria-label="Main">
       <ul>
         <li><a href="index.html" aria-current="page">Home</a></li>
@@ -43,15 +59,10 @@
         <p class="note">Runs in a desktop browser with WebGL. Keyboard and mouse, or a gamepad. Nothing to install.</p>
       </div>
 
-      <!-- HERO SCREENSHOT SLOT: put a 1280x720 image at site/img/hero.jpg -->
       <div class="osd">
         <figure class="slot">
-          <img src="img/hero.jpg" width="1280" height="720" alt="In-flight view through the drone camera, low over the valley" data-slot="img/hero.jpg (1280 x 720)">
+          <img src="img/hero.jpg" width="1280" height="720" alt="In-flight view through the drone camera during Iron Road: a scout drone locked in the display a moment before a ram, over the fields beside the river" fetchpriority="high">
         </figure>
-        <span class="osd-read tl" aria-hidden="true">LQ 99 &nbsp; 4.11V</span>
-        <span class="osd-read tr" aria-hidden="true">ANGLE</span>
-        <span class="osd-read bl" aria-hidden="true">086 KM/H &nbsp; ALT 042</span>
-        <span class="osd-read br" aria-hidden="true">&#9679; REC</span>
       </div>
     </div>
   </section>
@@ -83,9 +94,10 @@
 
   <section aria-labelledby="missions-title">
     <div class="wrap">
-      <p class="label">Campaign</p>
-      <h2 id="missions-title">Eight missions</h2>
-      <p class="prose">Each mission is seeded, so attack directions, routes and timings change between tries, and the mission adjusts its pressure to how you are flying. Finish one to open the next; there is also an endless mode, Long Watch.</p>
+      <p class="label">What is in the game</p>
+      <h2 id="missions-title">Fourteen missions, eight challenge cards, one endless watch</h2>
+      <p class="prose">Each mission is seeded, so attack directions, routes and timings change between tries, and the mission adjusts its pressure to how you are flying. The campaign opens one mission at a time; finishing Static opens the six missions of the second pack at once, and finishing First Light opens the challenge cards. Long Watch, the endless mode, is open from the start.</p>
+      <h3 class="sub">Campaign</h3>
       <div class="grid">
         <article class="card">
           <p class="num">Mission 01</p>
@@ -136,7 +148,74 @@
           <p class="meta"><span class="tag warm">Storm at night</span><span class="tag">7 to 10 min</span></p>
         </article>
       </div>
+
+      <h3 class="sub">Pack 2</h3>
+      <div class="grid">
+        <article class="card">
+          <p class="num">Mission 09</p>
+          <h3>Lamplight</h3>
+          <p>A night convoy on the west road with no convoy marker: the trucks' headlights are your guide.</p>
+          <p class="meta"><span class="tag warm">Night</span><span class="tag">6 to 9 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 10</p>
+          <h3>Span</h3>
+          <p>Four bomber runs at Brindle Bridge, each from a new side. The gap under the deck is your fast lane.</p>
+          <p class="meta"><span class="tag warm">Day</span><span class="tag">4 to 6 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 11</p>
+          <h3>Dark Relay</h3>
+          <p>The radar is dead. Find the raids by eye while you land on three forward pads to bring it back.</p>
+          <p class="meta"><span class="tag warm">Haze</span><span class="tag">6 to 9 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 12</p>
+          <h3>Two Fronts</h3>
+          <p>Two carriers, one for the village and one for the plant. You cannot cover both: pick one.</p>
+          <p class="meta"><span class="tag warm">Windy</span><span class="tag">7 to 10 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 13</p>
+          <h3>Gauntlet</h3>
+          <p>A time trial: down the gorge, along the river trench, under the bridge and round the lake.</p>
+          <p class="meta"><span class="tag warm">Dawn</span><span class="tag">3 to 5 min</span></p>
+        </article>
+        <article class="card">
+          <p class="num">Mission 14</p>
+          <h3>Duel</h3>
+          <p>Three hunters over Lake Marrow, one at a time, each sharper than the last.</p>
+          <p class="meta"><span class="tag warm">Clear</span><span class="tag">3 to 8 min</span></p>
+        </article>
+      </div>
       <p class="after-grid"><a href="assets.html#missions">Mission details in the field guide</a></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="more-title">
+    <div class="wrap">
+      <p class="label">Beyond the campaign</p>
+      <h2 id="more-title">Challenges, Long Watch and the hangar</h2>
+      <div class="grid grid-wide">
+        <article class="card">
+          <p class="num">8 cards</p>
+          <h3>Challenge cards</h3>
+          <p>Short runs of two or three minutes on a single airframe, each with one rule that ends the card the moment you break it: every ram must kill, no boost, no landing, stay under 30 m. Each card keeps your best result and its own medals.</p>
+          <p class="meta"><a href="how-to-play.html#challenges">All eight cards</a></p>
+        </article>
+        <article class="card">
+          <p class="num">Endless</p>
+          <h3>Long Watch</h3>
+          <p>Endless waves over the whole valley. Every ten waves the loop turns harder: night, then a gale with a jammer in every wave, then a storm at night with elite hunters. Your five best runs are kept in a table.</p>
+          <p class="meta"><a href="how-to-play.html#longwatch">How Long Watch works</a></p>
+        </article>
+        <article class="card">
+          <p class="num">4 airframes</p>
+          <h3>The hangar</h3>
+          <p>Fly the all-round Warden, the quick and fragile Wisp, the armoured Anvil that cracks armour at lower speed, or the long-range Tern with a big pack and a quick pit stop.</p>
+          <p class="meta"><a href="how-to-play.html#hangar">Compare the airframes</a></p>
+        </article>
+      </div>
     </div>
   </section>
 
@@ -144,16 +223,18 @@
     <div class="wrap">
       <p class="label">From the feed</p>
       <h2 id="gallery-title">Gallery</h2>
-      <!-- GALLERY SLOTS: put three 1280x720 images at site/img/gallery-1.jpg, gallery-2.jpg, gallery-3.jpg -->
       <div class="gallery">
         <figure class="slot">
-          <img src="img/gallery-1.jpg" width="1280" height="720" alt="Gallery image 1" data-slot="img/gallery-1.jpg (1280 x 720)">
+          <img src="img/gallery-1.jpg" width="1280" height="720" alt="Crosswind: scouts crossing the valley in a gale, bracketed in the drone's display, with the farm fields below" loading="lazy">
+          <figcaption>Crosswind: a scout raid in the gale.</figcaption>
         </figure>
         <figure class="slot">
-          <img src="img/gallery-2.jpg" width="1280" height="720" alt="Gallery image 2" data-slot="img/gallery-2.jpg (1280 x 720)">
+          <img src="img/gallery-2.jpg" width="1280" height="720" alt="Kestrel Gap at dusk: the drone looks out over the hills, with the village lights on the right" loading="lazy">
+          <figcaption>Kestrel Gap: dusk over the hills.</figcaption>
         </figure>
         <figure class="slot">
-          <img src="img/gallery-3.jpg" width="1280" height="720" alt="Gallery image 3" data-slot="img/gallery-3.jpg (1280 x 720)">
+          <img src="img/gallery-3.jpg" width="1280" height="720" alt="Carrier Down: Kessler Power Station at night in a storm, rain streaking across the feed and scouts inbound" loading="lazy">
+          <figcaption>Carrier Down: a storm night over Kessler.</figcaption>
         </figure>
       </div>
     </div>

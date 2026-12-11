@@ -19,10 +19,10 @@ const T = registerTuning('waves', {
   minJitter: 6,           // m, spacing jitter for multi-enemy groups
   clearRepair: 0.5,       // max fraction of max hp each standing building gets back when a wave is cleared,
                           // scaled by the share of that wave's enemies the pilot destroyed
-  kamikazeSite: 0.8,      // dive-drone damage to sites in Long Watch (defense.sourceScale)
+  kamikazeSite: 0.6,      // dive-drone damage to sites in Long Watch (defense.sourceScale)
   milestoneEvery: 3,      // a wave:milestone (and a radio call) every this many waves held
   raidTime: 55,           // s a site raider stays over the valley before it turns for home (heavies and bombers 1.6x)
-  siteScale: 1.7,         // Long Watch damage scale on the sites (defense.damageScale from wave 1): few raiders, each worth stopping
+  siteScale: 2.0,         // Long Watch damage scale on the sites (defense.damageScale from wave 1): few raiders, each worth stopping
   carrierSlow: 4,         // carrier launch intervals x this in the first loop (0.5 less each loop, at least 1)
   streamGap: 7,           // s between members of a raider group with no interval of its own (from wave 2): raiders
                           // arrive one after another, so each kill is a separate interception (swarm packs half this)
@@ -192,16 +192,19 @@ export function createWaves(game) {
   const STAYS = new Set(['hunter', 'jammer', 'carrierPod']);
   // the carrier too: it launches for about two and a half minutes, then pulls out (kill it to stop it sooner)
   function raidTimeOf(e) { return T.raidTime * (e.type === 'carrier' ? 2.7 : e.type === 'heavy' || e.type === 'bomber' ? 1.6 : 1); }
+  let holdOpen = false;    // an exposed carrier on station: the wave's safety timeout waits for it
   function egress() {
     const list = game.enemies && game.enemies.list;
+    holdOpen = false;
     if (!list) return;
     for (let i = list.length - 1; i >= 0; i--) {
       const e = list[i];
       if (!e || !e.alive || e.__born == null || (e.isBoss && e.type !== 'carrier') || STAYS.has(e.type) || (e.def && e.def.attached)) continue;
-      // a carrier stripped of its pods stays on station a while: the open core is the prize for stripping it
+      // a carrier stripped of its pods stays on station exposedStay s from that moment (even past its raid
+      // time): the open core is the prize for stripping it
       if (e.type === 'carrier' && e.children && e.podsAlive === 0) {
         if (e.__exposedAt == null) e.__exposedAt = clock;
-        if (clock - e.__exposedAt < T.exposedStay) continue;
+        if (clock - e.__exposedAt < T.exposedStay) { holdOpen = true; continue; }
       }
       if (clock - e.__born > raidTimeOf(e)) { waves.egressed++; game.enemies.kill(e, 'despawn'); }
     }
@@ -407,7 +410,7 @@ export function createWaves(game) {
     waves.remaining = pending.length + alive;
     if (pending.length === 0) {
       if (alive === 0) { finishWave(); return; }
-      if (waveTime - lastSpawnAt > T.safetyTimeout) {
+      if (waveTime - lastSpawnAt > T.safetyTimeout && !holdOpen) {
         despawnLeftovers();
         finishWave();
       }
@@ -427,7 +430,7 @@ export function createWaves(game) {
     waves.index = 0; waves.state = 'idle'; waves.countdown = 0; waves.remaining = 0;
     waves.current = null; waves.next = null;
     waves.kills = 0; waves.killsThis = 0; waves.spawnedThis = 0; waves.lastShare = 0;
-    waves.egressed = 0; waves.loop = 0; waves.mods = LOOP_MODS[0]; waves.carriersDown = 0; clock = 0; scanIn = 0;
+    waves.egressed = 0; waves.loop = 0; waves.mods = LOOP_MODS[0]; waves.carriersDown = 0; clock = 0; scanIn = 0; holdOpen = false;
     if (game.systems?.defense) game.systems.defense.sourceScale = {};
   }
 

@@ -7,6 +7,22 @@
 <meta name="description" content="How to fly Tinhawk: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0b0a">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="canonical" href="%SITE_URL%/how-to-play.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Tinhawk">
+<meta property="og:title" content="How to play Tinhawk: arming, ramming, battery, medals">
+<meta property="og:description" content="How to fly Tinhawk: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
+<meta property="og:url" content="%SITE_URL%/how-to-play.html">
+<meta property="og:image" content="%SITE_URL%/img/hero.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How to play Tinhawk: arming, ramming, battery, medals">
+<meta name="twitter:description" content="How to fly Tinhawk: arming and lift-off, the ram rule, battery and pit stops, boost, the enemy running lights, medals, the Reduced threat option and key rebinding.">
+<meta name="twitter:image" content="%SITE_URL%/img/hero.jpg">
+<meta name="twitter:image:alt" content="In-flight view through the drone camera: a scout drone locked in the display a moment before a ram">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,7 +30,7 @@
 
 <header class="site-header">
   <div class="wrap">
-    <a class="brand" href="index.html">Tinhawk</a>
+    <a class="brand" href="index.html"><img class="brand-mark" src="brand/tinhawk-mark.svg" width="28" height="28" alt="">Tinhawk</a>
     <nav class="site-nav" aria-label="Main">
       <ul>
         <li><a href="index.html">Home</a></li>
@@ -46,6 +62,9 @@
           <li><a href="#threats">Threats and their running lights</a></li>
           <li><a href="#medals">Ratings and medals</a></li>
           <li><a href="#reduced">The Reduced threat option</a></li>
+          <li><a href="#hangar">The hangar: four airframes</a></li>
+          <li><a href="#challenges">Challenge cards</a></li>
+          <li><a href="#longwatch">Long Watch</a></li>
           <li><a href="#controls">Controls and key rebinding</a></li>
         </ol>
       </nav>
@@ -133,11 +152,14 @@
             <tr><th scope="row">Hunter</th><td data-h="Light"><span class="beacon" style="--c:#ff10d0"></span>magenta, fast double</td><td data-h="Does">Hunts you, not the sites; locks on and makes ram runs.</td><td data-h="Beat it">Break hard when its tone goes solid, then ram it from behind.</td></tr>
             <tr><th scope="row">Courier</th><td data-h="Light"><span class="beacon" style="--c:#1a6bff"></span>blue, steady</td><td data-h="Does">Runs a route low and fast and tries to get away.</td><td data-h="Beat it">Boost to catch it, or cut the corner and wait.</td></tr>
             <tr><th scope="row">Armoured raider</th><td data-h="Light"><span class="beacon" style="--c:#ff4000"></span>red-orange, slow pulse</td><td data-h="Does">Slow, steady, hits sites hard; turns its armoured nose to you.</td><td data-h="Beat it">Dive or boost above armour speed; swing round it.</td></tr>
+            <tr><th scope="row">Decoy</th><td data-h="Light"><span class="beacon" style="--c:#ff9000"></span>orange pair, quick short blink</td><td data-h="Does">Dressed as a bomber and shown as one; flies a bomb run and drops nothing. Rammed, it bursts into harmless chaff.</td><td data-h="Beat it">Read the blink: faster and shorter than a bomber&rsquo;s, and it is slower. Leave it for the real attack.</td></tr>
+            <tr><th scope="row">Tether pair</th><td data-h="Light"><span class="beacon" style="--c:#00e8ff"></span>cyan and white, alternating</td><td data-h="Does">Two drones shielded by the link between them; a ram on a linked drone bounces and costs hull. The survivor of a pair bolts for its target.</td><td data-h="Beat it">Fly through the link, or wait for them to stretch it, then ram one while the light flickers.</td></tr>
+            <tr><th scope="row">Runner</th><td data-h="Light"><span class="beacon" style="--c:#b4ff00"></span>lime triple blink, under the belly</td><td data-h="Does">Skims the valley floor six to ten metres up, as fast as your cruise on straights; ducks a steep dive.</td><td data-h="Beat it">Meet it head-on, or catch it where it brakes: hard bends and the bridge.</td></tr>
             <tr><th scope="row">Carrier</th><td data-h="Light"><span class="beacon" style="--c:#ffffff"></span>white, slow blink</td><td data-h="Does">Large and shielded; launches drones and escorts.</td><td data-h="Beat it">Ram the four engine pods, then the core.</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="prose">Hunters also announce themselves by sound: a lock tone that speeds up as a run comes in.</p>
+      <p class="prose">Hunters also announce themselves by sound: a lock tone that speeds up as a run comes in. The runner&rsquo;s light sits under its belly, so from above you may only see its shape.</p>
     </div>
   </section>
 
@@ -160,6 +182,67 @@
     <div class="wrap prose">
       <h2 id="reduced-title">The Reduced threat option</h2>
       <p>After three failed tries at a mission, the next one unlocks anyway, and a Reduced threat option appears for the next attempt. It sends three quarters of the usual enemies and cuts the damage to sites by the same share. On the later missions it also eases the losing rule: slower runners in Kestrel Gap, more leaks allowed and slower armour in Storm Front, longer gaps between bombardments in Carrier Down. A Reduced threat win can earn up to silver.</p>
+    </div>
+  </section>
+
+  <section id="hangar" aria-labelledby="hangar-title">
+    <div class="wrap">
+      <h2 id="hangar-title">The hangar: four airframes</h2>
+      <div class="prose">
+        <p>Open the <strong>Hangar</strong> from the title screen, or press Change next to the airframe on a briefing. The airframe you pick flies every mission, challenge card and Long Watch run until you change it. The Warden is the standard that the enemies are balanced against; the others trade one strength for another.</p>
+      </div>
+      <figure class="slot hangar-shot">
+        <img src="img/hangar.jpg" width="1280" height="720" alt="The in-game hangar screen: four airframe cards, Warden, Wisp, Anvil and Tern, each with bars for top speed, boost, turning, hull, ram damage, armour need, flight time and pit stop" loading="lazy">
+        <figcaption>The hangar screen. Bars compare each airframe with the Warden.</figcaption>
+      </figure>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="hangar-cap">
+        <table class="stack">
+          <caption id="hangar-cap">Airframes compared with the Warden</caption>
+          <thead><tr><th scope="col">Airframe</th><th scope="col">Top speed / boost</th><th scope="col">Turning</th><th scope="col">Hull</th><th scope="col">Flight time</th><th scope="col">Pit stop</th><th scope="col">Also</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Warden <small class="muted">standard</small></th><td data-h="Speed">136 / 197 km/h</td><td data-h="Turning">standard</td><td data-h="Hull">100</td><td data-h="Flight time">standard</td><td data-h="Pit stop">10 s</td><td data-h="Also">The all-rounder.</td></tr>
+            <tr><th scope="row">Wisp <small class="muted">light racer</small></th><td data-h="Speed">147 / 211 km/h</td><td data-h="Turning">+6%</td><td data-h="Hull">70</td><td data-h="Flight time">&minus;20%</td><td data-h="Pit stop">10 s</td><td data-h="Also">Twitchy: quicker to tilt, steer and accelerate.</td></tr>
+            <tr><th scope="row">Anvil <small class="muted">heavy rammer</small></th><td data-h="Speed">125 / 181 km/h</td><td data-h="Turning">&minus;10%</td><td data-h="Hull">150</td><td data-h="Flight time">&minus;17%</td><td data-h="Pit stop">10 s</td><td data-h="Also">A ram costs 40% less hull, and it needs 15% less speed to break armour.</td></tr>
+            <tr><th scope="row">Tern <small class="muted">long range</small></th><td data-h="Speed">132 / 193 km/h</td><td data-h="Turning">&minus;1%</td><td data-h="Hull">100</td><td data-h="Flight time">+40%</td><td data-h="Pit stop">7 s</td><td data-h="Also">Repairs on the pad faster too.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="prose">Pit stop times are from an empty pack to a full one; a pack that is not empty fills sooner. Speeds are the flight model's level top speed and boost speed, measured in the game.</p>
+    </div>
+  </section>
+
+  <section id="challenges" aria-labelledby="challenges-title">
+    <div class="wrap">
+      <h2 id="challenges-title">Challenge cards</h2>
+      <p class="prose">Eight short runs, open once you have completed First Light. Each is two or three minutes on a single airframe, starts on the ground like a mission, and has one rule: break it and the card ends at once. Each card has its own bronze, silver and gold, and keeps the headline of your best run.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cards-cap">
+        <table class="stack">
+          <caption id="cards-cap">The eight cards</caption>
+          <thead><tr><th scope="col">Card</th><th scope="col">The rule</th><th scope="col">The job</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Clean Sweep</th><td data-h="Rule">Every ram must kill.</td><td data-h="Job">Six reinforced scouts, two hits each, come for the village in pairs. Only a boosted ram downs one in a single pass.</td></tr>
+            <tr><th scope="row">Easy on the Stick</th><td data-h="Rule">No boost at all.</td><td data-h="Job">Down four of six scouts and dive drones going for Kessler, at cruise speed and in dives.</td></tr>
+            <tr><th scope="row">Wheels Up</th><td data-h="Rule">No landing anywhere.</td><td data-h="Job">A short pack in the wind over Relay Hill: stay up for 2:30 and down five. Every kill tops the battery up a little.</td></tr>
+            <tr><th scope="row">Low Road</th><td data-h="Rule">Stay under 30 m: above it, the clock runs double.</td><td data-h="Job">Eight rings down the river trench toward Brindle Bridge.</td></tr>
+            <tr><th scope="row">Runner</th><td data-h="Rule">Catch the courier before it leaves the valley.</td><td data-h="Job">One courier out of Kestrel Gap and along the river. One chance.</td></tr>
+            <tr><th scope="row">Matador</th><td data-h="Rule">Make the hunter miss three times without a scratch.</td><td data-h="Job">A hunter over Lake Marrow that cannot be brought down. Break across its line each time it commits.</td></tr>
+            <tr><th scope="row">Pack Hunter</th><td data-h="Rule">Down ten swarmlets from one pack of sixteen.</td><td data-h="Job">The pack crosses the west fields for Kessler; seven through and the card is lost.</td></tr>
+            <tr><th scope="row">Dead Stick</th><td data-h="Rule">The battery fails high over the fields: land it on a pad.</td><td data-h="Job">Climb to 90 m at the marker, then glide back to FARM STRIP on a few percent of charge.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="longwatch" aria-labelledby="longwatch-title">
+    <div class="wrap prose">
+      <h2 id="longwatch-title">Long Watch</h2>
+      <p>The endless mode, open from the start: hold Brindle Hollow, Kessler and Relay Hill against wave after wave, with unlimited airframes. Each raid stays over the valley for about a minute, so every raider you down is damage the sites never take, and the crews repair more after a wave you fought hard. The run ends when the village or the power station falls below 35%.</p>
+      <ul>
+        <li><strong>The first ten waves</strong> are set pieces that bring in one enemy type after another, with a carrier at waves five and ten.</li>
+        <li><strong>The loops.</strong> After wave ten the waves come round again with more drones, sharper skill, a pair of hunters and an armoured raider on top, and new conditions: night for waves 11 to 20, a gale with a jammer riding in every wave for 21 to 30, and from wave 31 a storm at night with elite hunters.</li>
+        <li><strong>Your best runs.</strong> The game keeps your five best Long Watch runs in a table, ranked by the wave you reached and then by score, with the time, the kills and the date.</li>
+      </ul>
     </div>
   </section>
 

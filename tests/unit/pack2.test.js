@@ -107,3 +107,13 @@ test('Two Fronts and Duel: assist eases what loses them', () => {
   assert.match(m12.rules.win, /both carriers/);
   assert.ok(m14.objectives.find(o => o.id === 'ladder').total === 3);
 });
+
+test('new enemy types: decoys in Span, a tether pair in Duel, none in M1..M8', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../../src/missions/missions.js', import.meta.url), 'utf8');
+  for (const t of ['decoy', 'tether', 'runner']) assert.ok(!new RegExp(`type: '${t}'`).test(src.split('export const ENDLESS')[0]), `${t} stays out of M1..M8`);
+  assert.ok(missionById('m10').objectives.find(o => o.id === 'nodecoy')?.kind === 'bonus');
+  assert.ok(missionById('m14').objectives.find(o => o.id === 'tether')?.kind === 'bonus');
+  const m12 = missionById('m12');
+  assert.match(m12.rules.win, /turns for home/);
+});

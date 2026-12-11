@@ -1,6 +1,6 @@
 # Website
 
-A small static site for the game: plain HTML and one stylesheet, no framework, no build step, no
+A small static site for the game: plain HTML and one stylesheet, no framework, no
 external fonts, scripts or trackers. It is meant for a static host such as Cloudflare Pages, and the
 pages also open straight from disk (`file://`), except the game itself, which needs http.
 
@@ -8,13 +8,13 @@ pages also open straight from disk (`file://`), except the game itself, which ne
 
 | File | What it is |
 |---|---|
-| `index.html` | Landing page: hero with the PLAY button, what you do, the eight missions, gallery, controls |
-| `how-to-play.html` | Arming, the ram rule, battery and pit stops, boost, threats, medals, Reduced threat, rebinding |
+| `index.html` | Landing page: hero with the PLAY button, what you do, the fourteen missions, challenges / Long Watch / hangar, gallery, controls |
+| `how-to-play.html` | Arming, the ram rule, battery and pit stops, boost, threats, medals, Reduced threat, hangar, challenge cards, Long Watch, rebinding |
 | `development.html` | How the game is built and tested |
-| `assets.html` | Field guide: enemy types, sites and regions, pads, weather, missions |
-| `roadmap.html` | Stub: Missions, Enemies, Maps, Modes headings, to be filled |
+| `assets.html` | Field guide: the fourteen enemy types, sites and regions, pads, weather, missions of both packs, Long Watch |
+| `roadmap.html` | In the game now, next on the valley, groundwork, new maps, reaching more players (no dates) |
 | `style.css` | The one shared stylesheet |
-| `img/` | Screenshots (not created yet, see below) |
+| `img/` | Screenshots from the real game, JPEG (see below) |
 | `build.cjs` | Assembles the deploy folder |
 
 Header and footer are repeated in each page (no includes without a build step): change all five when
@@ -22,16 +22,28 @@ the navigation changes.
 
 ## Images
 
-Every image is in a `<figure class="slot">` with `width` and `height` set. While a file is missing, a
-striped placeholder with the expected path and size shows instead (pure CSS). Expected files:
+Every image is a JPEG captured from the game itself (`tools/shot.cjs`, with the free camera for the enemy
+portraits), in a `<figure class="slot">` with `width` and `height` set to the real size:
 
-- `img/hero.jpg` 1280x720 (landing page hero)
-- `img/gallery-1.jpg`, `img/gallery-2.jpg`, `img/gallery-3.jpg` 1280x720 (landing page gallery)
-- `img/valley-map.jpg` 1280x720 (field guide)
-- `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod`
-- `img/mission-1.jpg` to `img/mission-8.jpg` 640x360
+- `img/hero.jpg` 1280x720 (landing page hero, also the social preview image), under 260 KB
+- `img/gallery-1.jpg` to `gallery-3.jpg` 1280x720 (landing page gallery)
+- `img/hangar.jpg` 1280x720 (how to play, the hangar screen)
+- `img/valley-map.jpg` 720x720 (field guide, the briefing map)
+- `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod decoy tether runner`
+- `img/mission-1.jpg` to `img/mission-14.jpg` 640x360
 
-Use other formats by changing the `src`; keep `width` / `height` at the image's real ratio.
+Keep each file under about 180 KB. A missing file shows as an empty dark box: there is no placeholder.
+
+## Brand and social tags
+
+Each page uses `brand/favicon.svg` as its icon and shows `brand/tinhawk-mark.svg` beside the name in the
+header. Both live in the project's `brand/` folder, which the build copies to `dist/brand/` (Markdown notes
+left out). Opened straight from `site/` the mark is missing: its `<img>` has an empty alt and the CSS hides
+any alt text, so only a small blank space shows, never a broken-image icon or text.
+
+Each page carries Open Graph and Twitter card tags. Their absolute URLs are written as `%SITE_URL%`, which
+`build.cjs` replaces with the `SITE_URL` constant at the top of that file (default
+`https://tinhawk.pages.dev`). Change the constant when the site gets its own domain.
 
 ## The name
 
@@ -50,7 +62,7 @@ Layout of `dist/`:
 
 ```
 dist/
-  index.html  how-to-play.html  development.html  assets.html  roadmap.html  style.css  img/
+  index.html  how-to-play.html  development.html  assets.html  roadmap.html  style.css  img/  brand/
   play/
     index.html        the game's entry page (import map points at ./vendor/three/...)
     src/              all game modules, plus src/ui/ui.css (loaded by src/ui/menus.js by URL)

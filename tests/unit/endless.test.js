@@ -210,3 +210,17 @@ test('the first loop\'s carrier transits slower (carrierApproach); later loops a
   assert.ok(Math.abs(speedAt(5) - 10 * TUNING.waves.carrierApproach) < 1e-9);
   assert.equal(speedAt(15), 10);
 });
+
+test('a carrier stripped of every pod stays on station past its raid time (exposedStay), then leaves', () => {
+  const game = setup(), w = game.systems.waves;
+  for (let i = 0; i < 5; i++) w.skip();
+  const c = game.enemies.list.find(e => e.type === 'carrier');
+  c.children = [{}, {}]; c.podsAlive = 2;
+  run(game, 140, [w], 0.5);
+  c.podsAlive = 0;                                         // stripped late in its raid
+  run(game, TUNING.waves.exposedStay - 10, [w], 0.5);      // past its raid time and the wave's safety timeout
+  assert.ok(c.alive, 'the open core waits for the kill');
+  assert.equal(w.index, 5);
+  run(game, 15, [w], 0.5);
+  assert.ok(!c.alive, 'and leaves in the end');
+});

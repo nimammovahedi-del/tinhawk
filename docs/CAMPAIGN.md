@@ -347,6 +347,54 @@ Campaign API:
 HUD contract:
 - While `game.mission.active.radarDown > 0`, hide the radar and the threat markers. `land` markers stay; they are the repeater beacons.
 
+### Long Watch rebuild
+
+Why every pilot killed only 1.5 to 3 drones a wave (probed with honest pilots, `runOne('endless', ...)`):
+- Scouts, dive drones and swarm packs are one-shot raiders: they die on impact with a site. They spawned as one bunch about 1,200 m out and hit within 30 to 40 s, so any pilot got one or two per bunch and the rest hit. Skill barely mattered.
+- The average and strong pilots spent 25 to 35 % of a run chasing hunters across the valley, with almost no kills.
+- The strong pilot lost 3 to 5 airframes a run to the plant's buildings, chasing raiders down among the roofs.
+- Perception and the radio logic were fine with no mission markers. The pilots were not landing or pitting too much.
+
+Pilot fixes (`tests/pilot-ai.mjs`, Long Watch only):
+- `endlessBias`: a hunter more than 150 m away is not chased. The weak pilot, who picks the nearest target, still chases it.
+- The smart pilot uses the rooftop caution the average pilot already has.
+
+Mode changes (`src/systems/waves.js`, tuning `waves.*`):
+- Streams: from wave 2, a scout, dive-drone or splitter group with no interval of its own comes in `streamGap` (7 s) apart. Swarm packs come half that apart. Each kill is a separate interception.
+- Carrier:
+  - Downing one repairs `carrierRepair` (35 %) of max hp on every standing building, emits `wave:carrierdown` and gets a radio line.
+  - A stripped pod silences its launches for `podSilence` (22 s).
+  - In the first loop it transits at `carrierApproach` (0.6x speed).
+  - Once every pod is gone it stays on station for `exposedStay` (90 s), even past its raid time and the wave's safety timeout.
+- Damage: `kamikazeSite` 0.6 and `siteScale` 2.0. Dive drones are the damage no pilot can stop much, so skill-dependent damage carries more weight.
+- New types in the tables:
+  - Decoy:
+    - It comes with bomber waves 7 to 10, 1 to 2 per real bomber.
+    - It comes in 60 to 120 degrees off the bombers' bearing (`sector: 'bomber'`), skill 0.3 to 1.
+    - It is not counted as met, downed or alive. It is not in the wave's start count or the repair share, and leftovers despawn at the clear.
+  - Tether pair: 1 pair in waves 4 and 8, 2 in wave 10, skill 0.3 to 0.8 (`maxSkill`, `max` group caps).
+  - Runner:
+    - One each in waves 6 and 9, never more than one a wave.
+    - It comes down `world.routes.convoy`, 9 m over the surface.
+    - With no road published, it is skipped.
+
+### Follow-up round: pack 2 tuning and the new enemy types
+
+- **m11 Dark Relay:** blind raids while the radar is down, each sent at the site the pilot is furthest from, from beyond it (`blindRaid`): one bomber at 30 s, then pairs at 70, 110 and 150 s, and four dive drones at 230 s. A raid is only sent while the radar is still down, so restoring it early is the skill. Sites fail below 50 %.
+- **m12 Two Fronts:**
+  - A carrier with every pod stripped turns for home and counts as beaten. Killing a core is now the `cores` bonus.
+  - On the way in a carrier launches only a swarm pack every 56 s; dive drones start once it parks.
+  - The second carrier launches at 95 s and its bombs do 12 instead of 15.
+- **New enemy types (never in M1 to M8; a unit test checks):**
+  - m10: one decoy per bomber from run 3, 60 to 120 degrees off the run. Bonus `nodecoy`. Decoys are tagged apart, so they never hold a run open.
+  - m9: no runner. A trial put one on the convoy road at 200 s; the trucks halted for it and Lamplight timed out (weak 0/6, average 3/6, strong 2/6), so it was taken out until a human has played runners.
+  - m14: a tether pair over the lake between rounds 2 and 3. Bonus `tether`.
+  - Challenge cards c9 (cut the link), c10 (spot the decoy) and c11 (roadblock): see `challenges.js`.
+- **Pilot (`tests/pilot-ai.mjs`):**
+  - Ignores a decoy once it has passed within 120 m.
+  - Skips a tether drone while `linked`.
+  - Only the strong (smart) pilot takes a runner, and only head-on (inside 400 m, closing) or while it is slowed below 24 m/s. The others cannot see obstacles at that height and leave it.
+
 ## Enemies and combat (enemy agent)
 
 Owns `src/enemies/types.js`, `ai.js`, `manager.js`, `src/combat/*`, `dev/enemies.html`, their unit tests.
