@@ -640,3 +640,27 @@ small, .fm-hint, .fm-tag, .fm-sub, .fm-sethelp, .fm-legend, .fm-controls td:firs
 /* a map page keeps one height while its tabs switch, so the tab row does not jump */
 .fm-mapview { min-height: min(640px, calc(100vh - 92px)); display: flex; flex-direction: column; }
 .fm-mapview > .fm-row:last-child { margin-top: auto; }
+/* hangar table: one grid for all rows (subgrid), so every stat column is as wide as its widest value ("151/113") */
+.fm-ftable { display: grid; grid-template-columns: minmax(180px, 1fr) repeat(9, minmax(max-content, auto)); column-gap: 14px; row-gap: 3px; }
+.fm-fhdr, .fm-frow { grid-column: 1 / -1; grid-template-columns: subgrid; column-gap: 14px; }
+.fm-ftable .fm-fc { padding-right: 4px; }
+.fm-fc em { overflow: visible; }
+.fm-fhdr > span { white-space: nowrap; }
+/* map page at 720p-class heights: two rows of four cards fit above the pinned footer (number and name share a line) */
+@media (max-height: 860px) {
+  .fm-mapview .fm-cards { gap: 8px; }
+  .fm-mapview .fm-card:not(.fm-chal) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 3px; align-content: start; min-height: 0; padding: 8px 12px 9px; }
+  .fm-mapview .fm-card:not(.fm-chal) > * { grid-column: 1 / -1; }
+  .fm-mapview .fm-card:not(.fm-chal) > .fm-num { grid-column: 1; font-size: 1.25rem; align-self: center; }
+  .fm-mapview .fm-card:not(.fm-chal) > .fm-cname { grid-column: 2; align-self: center; padding-right: 14px; }
+  .fm-mapview .fm-card .fm-tag { flex: none; line-height: 1.25; }
+  .fm-mapview .fm-card .fm-ccond { font-size: .8rem; }
+  .fm-mapview .fm-card:not(.fm-locked)::after { top: 10px; }
+  .fm-mapview .fm-tabs { margin-bottom: 8px; }
+  .fm-mapview .fm-card.fm-chal { padding: 8px 12px; gap: 3px; }
+}
+.fm-starthere { position: absolute; left: 8px; bottom: 8px; padding: 3px 10px; font-size: .8rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; background: var(--accent); color: #101418; text-shadow: none; }
+.fm-osd .fm-starthere { background: var(--col); color: #000; }
+/* a briefing column with more below fades out at its foot (the pinned row's hint turns into the "more below" cue) */
+.fm-bcol.fm-more, .fm-cbrief.fm-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), rgba(0, 0, 0, .15)); mask-image: linear-gradient(#000 calc(100% - 44px), rgba(0, 0, 0, .15)); }
+.fm-scrollhint.fm-morecue { opacity: 1; }

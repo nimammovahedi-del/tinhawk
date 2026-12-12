@@ -362,7 +362,7 @@ export function createMenus(game) {
         <table class="fm-facts">
           ${rl.lose ? `<tr><td>Ends if</td><td>${esc(nb((rl.lose || []).map(cap).join('; ')))}</td></tr>` : ''}
           <tr><td>Conditions</td><td>${esc(cond[0])}${cond[1] ? ` <small>${esc(cond[1])}</small>` : ''}</td></tr>
-          <tr><td>Airframes</td><td>${esc(d.airframes != null ? d.airframes : 1)}</td></tr>
+          <tr><td>Spare drones</td><td>${esc(d.airframes != null ? d.airframes : 1)}</td></tr>
           ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
         </table>
         ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
@@ -403,7 +403,7 @@ export function createMenus(game) {
     const t = r.reasonText;
     if (t && !/^Mission (failed|complete)\.?$/i.test(t)) return t;
     const c = String(r.reason || '');
-    const known = { airframes: 'No airframes left', convoy: 'The convoy was lost', escaped: 'The runners got through', bridge: ((LAYOUT.sites.bridge && LAYOUT.sites.bridge.name) || 'The bridge') + ' went down', carrier: 'The carrier got through', time: 'Out of time', signal: 'The link was lost' };
+    const known = { airframes: 'No drones left', convoy: 'The convoy was lost', escaped: 'The runners got through', bridge: ((LAYOUT.sites.bridge && LAYOUT.sites.bridge.name) || 'The bridge') + ' went down', carrier: 'The carrier got through', time: 'Out of time', signal: 'The link was lost' };
     if (known[c]) return known[c];
     const sid = c.startsWith('site:') ? c.slice(5) : c;
     const site = LAYOUT.sites[sid];
@@ -445,14 +445,17 @@ export function createMenus(game) {
       </div>${hints()}`;
     },
 
-    maps() {
+    maps(data) {
       const act0 = activeMap();
+      // a first-time player: the first mission's map carries a "Start here" tag and takes the focus
+      const fid = data && data.first, fm = fid ? missionById(fid) : null, fMap = fm ? (missionMapOf(fid) || 'valley') : null;
       let cards = '';
       for (const m of mapsList()) {
         let d = 0, t = 0; for (const p of packsFor(m.id)) { d += p.done || 0; t += p.total || 0; }
         const lw = lwBestsFor(m.id), wave = lw.reduce((a, r) => Math.max(a, r.wave || 0), 0);
-        cards += `<button class="fm-card fm-mapcard fm-nav" data-act="map" data-id="${esc(m.id)}">
-          <span class="fm-mapimg"><img src="${imgOf(m.id)}" alt="" onerror="this.remove()"><span class="fm-maptag">${m.id === act0 ? 'LOADED' : 'LOADS ON LAUNCH'}</span></span>
+        const first = fMap === m.id;
+        cards += `<button class="fm-card fm-mapcard fm-nav" data-act="map" data-id="${esc(m.id)}"${first ? ' data-first' : ''}>
+          <span class="fm-mapimg"><img src="${imgOf(m.id)}" alt="" onerror="this.remove()"><span class="fm-maptag">${m.id === act0 ? 'LOADED' : 'LOADS ON LAUNCH'}</span>${first ? `<span class="fm-starthere">Start here: ${esc(fm.name)}</span>` : ''}</span>
           <span class="fm-cname">${esc(m.name)}</span>
           <span class="fm-tag">${esc(m.description || '')}</span>
           <span class="fm-msites">${(m.sites || []).map(x => `<i>${esc(x.name)}</i>`).join('')}</span>
@@ -544,7 +547,7 @@ export function createMenus(game) {
         ['Launch', launch ? esc(launch.name) + ` <small>${esc(launch.label || '')}</small>` : '-'],
         (d.pads || []).length > 1 ? ['Pads', (d.pads || []).map(p => esc((padById(p) || {}).name || p)).join(' / ')] : null,
         sites ? ['Defend', esc(sites)] : null,
-        d.airframes != null && d.airframes !== Infinity ? ['Airframes', String(d.airframes)] : null,
+        d.airframes != null && d.airframes !== Infinity ? ['Spare drones', String(d.airframes)] : null,
         d.par && d.par.time ? ['Par time', clock(d.par.time)] : null,
       ].filter(Boolean);
       const brief = paras.filter(p => p && !(d.rules && /^Win: /.test(p))).map(p => `<p>${esc(nb(p))}</p>`).join('');
@@ -660,7 +663,7 @@ export function createMenus(game) {
           <div class="fm-stat"><b>${timeStr}</b><span>Time${par && ok ? (under ? ' - under par' : ' - over par') : ''}</span></div>
           <div class="fm-stat"><b>${fmt(total)}</b><span>Drones downed</span></div>
           <div class="fm-stat"><b>${fmt(st.rams)}</b><span>Rams${st.boostedRams ? ' (' + fmt(st.boostedRams) + ' boosted)' : ''}</span></div>
-          ${chal && r.stat ? '' : `<div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Airframes lost</span></div>`}
+          ${chal && r.stat ? '' : `<div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Drones lost</span></div>`}
         </div>
         <div class="fm-dcols">
           <div>${objs ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objs}</ul>` : ''}</div>
@@ -1078,23 +1081,33 @@ export function createMenus(game) {
     }
     ctx.font = mono; ctx.textBaseline = 'middle';
     const placed = [];
-    const label = (str, x, y, c, al = 'left') => {
+    // labels avoid everything placed before them (with a small margin, so they never touch); one pushed well away
+    // from its symbol gets a thin leader line back to it. ax/ay = the symbol it names (default: the anchor point).
+    const label = (str, x, y, c, al = 'left', ax, ay, optional) => {
       ctx.textAlign = al;
-      const w = ctx.measureText(str).width, h = fpx + 2;
+      const w = ctx.measureText(str).width, h = fpx + 2, m = 4, y00 = y;
       let x0 = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
-      const hitAt = (xa, ya) => placed.some(r => xa < r[0] + r[2] && xa + w > r[0] && ya - h / 2 < r[1] + r[3] && ya + h / 2 > r[1]);
-      // a left-anchored label may flip to the other side of its symbol first; then nudge down / up
+      const ox = x0;
+      const hitAt = (xa, ya) => placed.some(r => xa - m < r[0] + r[2] && xa + w + m > r[0] && ya - h / 2 - m < r[1] + r[3] && ya + h / 2 + m > r[1]);
+      // a left-anchored label may flip to the other side of its symbol first; then nudge down / up, then sideways
       if (al === 'left' && hitAt(x0, y) && !hitAt(x - 44 - w, y)) x0 = x - 44 - w;
-      for (let k = 0; k < 8; k++) {
-        if (!hitAt(x0, y)) break;
-        y += (k % 2 ? -1 : 1) * h * (k + 1);
-      }
+      let ok = !hitAt(x0, y);
+      for (let k = 0; k < 10 && !ok; k++) { const yy = y00 + (k % 2 ? -1 : 1) * (h * 0.6) * (Math.floor(k / 2) + 1); if (!hitAt(x0, yy)) { y = yy; ok = true; } }
+      if (!ok && optional) return;   // a scenery name that cannot sit near its place is left out rather than misplaced
+      for (let k = 0; k < 8 && !ok; k++) { const xx = ox + (k % 2 ? -1 : 1) * (w * 0.35 + 8) * (Math.floor(k / 2) + 1), yy = y00 + h * 0.8 * (k % 4 < 2 ? 1 : -1); if (!hitAt(xx, yy)) { x0 = xx; y = yy; ok = true; } }
       x0 = Math.max(2, Math.min(S - w - 2, x0));
       placed.push([x0, y - h / 2, w, h]);
+      const sx = ax != null ? ax : (al === 'left' ? x - 14 : x), sy = ay != null ? ay : y00;
+      const lx = Math.max(x0, Math.min(x0 + w, sx)), ly = sy < y ? y - h / 2 : y + h / 2;
+      if (Math.abs(y - y00) > h * 1.2 && Math.hypot(lx - sx, ly - sy) > h * 1.6) {   // leader line (only for a label pushed up or down)
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(lx, ly); ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = c; ctx.lineWidth = 1.2; ctx.stroke();
+      }
       ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText(str, x0, y); ctx.fillStyle = c; ctx.fillText(str, x0, y);
     };
     const defend = d.sites || [];
-    placed.push([S - 36, 8, 30, 50], [8, S - 32, 500 / (EXT * 2) * S + 16, 24]); // north arrow, scale bar
+    placed.push([S - 36, 8, 30, 50], [8, S - 32, 500 / (EXT * 2) * S + 8, 24]); // north arrow, scale bar
+    // reserve every pad and site symbol before any label is placed
+    for (const p of allPads()) { const i = (d.pads || []).indexOf(p.id); if (i < 0) continue; const [x, y] = P(p.x, p.z), r = i === 0 ? 18 : 10; placed.push([x - r, y - r, r * 2, r * 2]); }
     // reserve the geometry first, then labels avoid it
     for (const pt of geo.points) {
       const [x, y] = P(pt.x, pt.z);
@@ -1131,14 +1144,14 @@ export function createMenus(game) {
       const r = Math.max(9, s.radius / (EXT * 2) * S);
       ctx.lineWidth = def ? 3 : 1.5; ctx.strokeStyle = def ? hot : 'rgba(255,255,255,.7)';
       ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.stroke();
-      label((osd ? s.name.toUpperCase() : s.name), x, y - r - 10, def ? hot : 'rgba(255,255,255,.8)', 'center');
+      label((osd ? s.name.toUpperCase() : s.name), x, y - r - 10, def ? hot : 'rgba(255,255,255,.8)', 'center', x, y - r);
     }
     // other landmarks: per map (the valley's two as before; other maps from their feature data)
     const lmc = 'rgba(255,255,255,.85)', up = t => (osd ? t.toUpperCase() : t);
     if (activeMap() === 'valley') {
       label(up('Kestrel Gap'), P(700, -720)[0] + 22, P(700, -720)[1], lmc);
       label(up('Lake Marrow'), P(LAKE.x, LAKE.z)[0], P(LAKE.x, LAKE.z)[1] + 46, lmc, 'center');
-    } else for (const [t, x, z, al] of mapLandmarks()) { const [px, py] = P(x, z); label(up(t), px, py, lmc, al || 'center'); }
+    } else for (const [t, x, z, al] of mapLandmarks()) { const [px, py] = P(x, z); label(up(t), px, py, lmc, al || 'center', undefined, undefined, true); }
     // north + scale
     ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText('N', S - 22, 22); ctx.fillStyle = ink; ctx.fillText('N', S - 22, 22);
     ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(S - 22, 52); ctx.lineTo(S - 22, 34); ctx.moveTo(S - 28, 40); ctx.lineTo(S - 22, 33); ctx.lineTo(S - 16, 40); ctx.stroke();
@@ -1182,7 +1195,18 @@ export function createMenus(game) {
   }
   /** A panel whose content runs under its pinned action row shows "more below" until it is scrolled to the end. */
   function scrollCue() {
-    const pn = root.querySelector('.fm-panel'); if (!pn || pn.classList.contains('fm-brief')) return;
+    const pn = root.querySelector('.fm-panel'); if (!pn) return;
+    if (pn.classList.contains('fm-brief') || root.querySelector('.fm-cbrief')) {   // briefings: each column scrolls on its own
+      const cols = [...root.querySelectorAll('.fm-bcol, .fm-cbrief')], hint = root.querySelector('.fm-scrollhint');
+      const upd = () => {
+        let any = false;
+        for (const c of cols) { const more = c.scrollHeight - c.clientHeight - c.scrollTop > 6; c.classList.toggle('fm-more', more); any = any || more; }
+        if (hint) { hint.classList.toggle('fm-morecue', any); hint.textContent = any ? 'More below: \u2191\u2193 / right stick' : '\u2191\u2193 / right stick: scroll'; }
+      };
+      for (const c of cols) c.addEventListener('scroll', upd, { passive: true });
+      requestAnimationFrame(upd); upd();
+      if (pn.classList.contains('fm-brief')) return;
+    }
     const row = pn.querySelector(':scope > .fm-row:last-child'); if (!row) return;
     let cue = row.querySelector('.fm-morecue');
     const upd = () => {
@@ -1206,7 +1230,9 @@ export function createMenus(game) {
   function focusEl(el) {
     if (!el) return;
     el.focus({ preventScroll: true });
-    el.scrollIntoView?.({ block: 'nearest' });
+    // the pinned action row is always on screen: scrolling to it would only push the tabs off the top
+    const pinned = el.parentElement && el.parentElement.matches('.fm-panel > .fm-row:last-child');
+    if (!pinned) el.scrollIntoView?.({ block: 'nearest' });
     const help = root.querySelector('[data-help]:not(.fm-set)');
     if (help) help.textContent = el.dataset.help || '';
   }
@@ -1252,8 +1278,13 @@ export function createMenus(game) {
     switch (a) {
       case 'campaign': show('missions', { map: activeMap() }); break;
       case 'play': show('maps'); break;
-      case 'map': mapSel = el.dataset.id; packSel = null; show('missions', { map: el.dataset.id }); break;
-      case 'firstrun': { const id = el.dataset.id || 'm1', mm = missionMapOf(id) || 'valley'; if (mm !== activeMap()) goMap(mm, null, 'briefing:' + id); else show('briefing', { id }); break; }
+      case 'map': {
+        const first = el.hasAttribute('data-first') && api.data && api.data.first;
+        mapSel = el.dataset.id; packSel = null; show('missions', { map: el.dataset.id });
+        if (first) focusEl(root.querySelector(`.fm-card[data-id="${first}"]`));
+        break;
+      }
+      case 'firstrun': show('maps', { first: el.dataset.id || 'm1' }); focusEl(root.querySelector('.fm-mapcard[data-first]') || root.querySelector('.fm-mapcard')); break;
       case 'lwstart': { const mm = el.dataset.map || activeMap(); if (mm !== activeMap()) goMap(mm, 'endless'); else emit('ui:start'); break; }
       case 'endless': emit('ui:start'); break;
       case 'longwatch': show('missions', { map: activeMap(), tab: 'lw' }); break;

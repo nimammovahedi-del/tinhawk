@@ -251,6 +251,28 @@ export function createHud(game) {
   // ---- campaign events ----
   on('player:takeoff', () => { lastCause = ''; flyTime = 0; mah = 0; lastBat = -1; });
   on('player:armed', () => { armedT = clock; });
+  // airframe traits: a motor lost (hexacopter limp) flashes a warning; the frame's name is cached for the OSD
+  // mission header: pack letter (C challenge, K coast pack, M otherwise) + index + name, built once per mission def
+  let mhDef = null, mhStr = '', mhStr2 = '';
+  function misHead(d) {
+    if (d !== mhDef) {
+      mhDef = d;
+      const L = d.kind === 'challenge' ? 'C' : d.pack === 'coast' || d.map === 'coast' ? 'K' : 'M';
+      mhStr = L + (d.index || '') + ' ' + upper(d.name || ''); mhStr2 = L + (d.index || '') + '  ' + upper(d.name || '');
+    }
+    return mhStr;
+  }
+  /** A phase line worth showing: not the prelaunch phase and not just the mission's own name again. */
+  const phaseShown = (ph, d) => !!(ph && ph.name && ph.id !== 'prelaunch' && upper(ph.name) !== upper((d && d.name) || ''));
+  let limpT = -99;
+  on('player:limp', e => { if (e && e.factor < (e.from == null ? 1 : e.from)) limpT = clock; });
+  let frameId = null, frameStr = '';
+  function frameLabel() {
+    let f = null; try { f = game.hangar && game.hangar.current ? game.hangar.current() : null; } catch (e) { f = null; }
+    if (!f) return '';
+    if (f.id !== frameId) { frameId = f.id; frameStr = String(f.name || f.id || '').toUpperCase(); }
+    return frameStr;
+  }
   on('player:armfail', e => { armFailT = clock; armFailReason = (e && e.reason) || 'throttle'; });
   on('player:recharge', () => { rechargeT = clock; });
   on('player:landed', e => { landT = clock; landQ = e && e.quality != null ? e.quality : 1; });
@@ -259,6 +281,7 @@ export function createHud(game) {
   on('mission:phase', e => {
     const p = e && e.phase; if (!p || p.id === 'prelaunch' || !p.name) return;
     const d = game.mission && game.mission.def;
+    if (d && d.name && upper(p.name) === upper(d.name)) return;   // a phase named like the mission adds nothing
     setBanner(String(p.name).toUpperCase(), d && d.name ? String(d.name).toUpperCase() : '', 2.8, false);
   });
   on('mission:objective', e => {
@@ -1148,8 +1171,8 @@ export function createHud(game) {
       const mode = (fl.mode || (game.settings && game.settings.flightMode) || 'angle') === 'acro' ? 'ACRO' : 'ANGL';
       const ok = (v, lim) => (v >= lim ? 'OK' : 'LOW');
       // the airframe flown this mission, on the first pad of the run only
-      const af = pl.deployed <= 1 && game.hangar && game.hangar.current ? game.hangar.current() : null;
-      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode + (af ? '   FRAME ' + String(af.name).toUpperCase() : ''), cx, cy + 184 * u, H.dim, 'center', sm);
+      const af = frameLabel();
+      tx('BATT ' + Math.round(bat * 100) + '% ' + ok(bat, 0.3) + '   LINK ' + Math.round(q * 100) + ' ' + ok(q, 0.3) + '   MODE ' + mode + (af ? '   FRAME ' + af : ''), cx, cy + 184 * u, H.dim, 'center', sm);
     } else {
       const charging = clock - rechargeT < 0.7;
       const bat = pl.battery == null ? 1 : clamp01(pl.battery), hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;
@@ -1541,7 +1564,7 @@ export function createHud(game) {
     }
     if (!line && misOn) {
       const ph = game.mission && game.mission.phase;
-      line = (misDef.kind === 'challenge' ? 'C' : 'M') + (misDef.index || '') + '  ' + upper(misDef.name || '') + (ph && ph.name && ph.id !== 'prelaunch' ? '  /  ' + upper(ph.name) : '');
+      misHead(misDef); line = phaseShown(ph, misDef) ? mhStr2 + '  /  ' + upper(ph.name) : mhStr2;
     }
     if (line) text(line, cx, 22 * u, H.col, 'center', Math.round(fs * 1.1));
     let by = 50 * u;
@@ -1602,7 +1625,7 @@ export function createHud(game) {
       if (fl.gLoad != null) { const g = fl.gLoad; text(g.toFixed(1) + ' G', xx, y, g > 5 ? H.warn : H.col, 'left', sm); xx += 58 * u; }
       xx = drawWind(pl, xx, y, sm);
       const af = pl.airframes;
-      if (af != null && af !== Infinity) text('DRONES ' + af, xx + 14 * u, y, af <= 1 ? H.warn : H.col, 'left', sm);
+      if (af != null && af !== Infinity) text(af <= 1 ? 'LAST DRONE' : 'SPARES ' + af, xx + 14 * u, y, af <= 1 ? H.warn : H.col, 'left', sm);
       y += lh;
     }
     const blink = Math.floor(clock * 4) % 2 === 0;
@@ -2304,8 +2327,8 @@ export function createHud(game) {
     const wv = sys.waves;
     if (misOn) {
       const ph = game.mission && game.mission.phase;
-      ot((misDef.kind === 'challenge' ? 'C' : 'M') + (misDef.index || '') + ' ' + upper(misDef.name || ''), x, yy, H.col, 'left', px);
-      if (ph && ph.name && ph.id !== 'prelaunch') { ot(upper(ph.name), x, yy + lhP, OSD_DIM, 'left', sm); yEnd = yy + lhP + lhS; }
+      ot(misHead(misDef), x, yy, H.col, 'left', px);
+      if (phaseShown(ph, misDef)) { ot(upper(ph.name), x, yy + lhP, OSD_DIM, 'left', sm); yEnd = yy + lhP + lhS; }
       else if (misDef.tagline && pl && pl.state === 'ready') {
         const tl = wrapText(misDef.tagline, clamp(Math.floor((cx - 150 * u - x) / (Math.max(12, sm) * 0.56)), 16, 40), 3); // clear of the centre timer
         for (let k = 0; k < tl.length; k++) ot(tl[k], x, yy + lhP + k * lhS, OSD_DIM, 'left', sm);
@@ -2457,12 +2480,17 @@ export function createHud(game) {
     if (strN[18] !== ka) { strN[18] = ka; strS[18] = Math.round(used) + 'MAH  ' + amps.toFixed(1) + 'A'; }
     ot(strS[18], xr, y + 21 * u, H.col, 'right', sm);
     // crash damage: a small line, only once the frame has taken hits
+    // the airframe flown, then crash damage and motors out (only once they happen), then the spare drones
+    let ly = y + 40 * u;
+    const fn = frameLabel();
+    if (fn) { ga(0.75); ot(fn, xr, ly, H.col, 'right', sm); ga(1); ly += 19 * u; }
     const hull = pl.maxHull ? clamp01(pl.hull / pl.maxHull) : 1;
-    if (hull < 0.995) { ga(hull < 0.3 && !on ? 0.35 : 1); ot('HULL ' + Math.round(hull * 100) + '%', xr, y + 40 * u, hull < 0.3 ? OSD_HOT : H.col, 'right', sm); ga(1); }
+    if (hull < 0.995) { ga(hull < 0.3 && !on ? 0.35 : 1); ot('HULL ' + Math.round(hull * 100) + '%', xr, ly, hull < 0.3 ? OSD_HOT : H.col, 'right', sm); ga(1); ly += 19 * u; }
+    if (pl.limp != null && pl.limp < 1) { ot(pl.limp < 0.7 ? '2 MOTORS OUT' : '1 MOTOR OUT', xr, ly, OSD_HOT, 'right', sm); ly += 19 * u; }
     const af = pl.airframes;
     if (af != null && af !== Infinity) {
       ga(af <= 1 && !on ? 0.4 : 1);
-      ot((af <= 1 ? 'LAST AIRFRAME' : 'AIRFRAMES ' + af), xr, y + 59 * u, af <= 1 ? OSD_HOT : H.col, 'right', sm);
+      ot(af <= 1 ? 'LAST DRONE' : 'SPARES ' + af, xr, ly, af <= 1 ? OSD_HOT : H.col, 'right', sm);
       ga(1);
     }
   }
@@ -2644,6 +2672,9 @@ export function createHud(game) {
     if (piloting && bat < 0.1) addWarn('LAND NOW', 'LAND ON A PAD TO RECHARGE', OSD_HOT, true);
     else if (piloting && bat < 0.25) addWarn('BATT LOW', 'LAND ON A PAD TO RECHARGE', OSD_HOT, false);
     if (piloting && pullUp) addWarn('PULL UP', '', OSD_HOT, true);
+    // airframe traits (src/player/traits.js), as in the legacy HUD: a flying wing too slow, a hexacopter losing motors
+    if (piloting && pl.flight && pl.flight.wallow > 0.6) addWarn('STALL', 'GAIN SPEED - NOSE DOWN', OSD_HOT, true);
+    if (piloting && pl.limp != null && pl.limp < 1 && clock - limpT < 4) addWarn(pl.limp < 0.7 ? 'TWO MOTORS LOST' : 'MOTOR LOST', 'SLOWER NOW - LAND ON A PAD TO REPAIR', OSD_HOT, true);
     if (pl && pl.alive !== false && anyHunter()) addWarn('HUNTER LOCK', 'BREAK - DRAG IT INTO TERRAIN', OSD_HOT, true);
     if (piloting && jamLevel() > 0.4) addWarn('JAMMED', 'RAM THE JAMMER', OSD_HOT, true);
     if (clock - armFailT < 2) addWarn(armFailReason === 'angle' ? 'ANGLE' : 'THROTTLE', armFailReason === 'angle' ? 'NOT LEVEL - CANNOT ARM' : 'LOWER THROTTLE TO ARM', OSD_HOT, false);
