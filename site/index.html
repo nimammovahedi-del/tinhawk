@@ -6,7 +6,7 @@
 <title>Tinhawk: fly a first-person interceptor drone in your browser</title>
 <meta name="description" content="Tinhawk is a free browser game: launch a first-person interceptor drone from a pad, hunt hostile drones and ram them out of the sky to defend a fictional mountain valley.">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#f05a28">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/">
 <meta property="og:type" content="website">
@@ -29,7 +29,7 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="sheet">
-<div class="ruler" id="top" aria-hidden="true"><span>Sheet 01 / 06</span><span>Home</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 01 / 06</span><span>Home</span></div>
 <header class="top">
   <a class="brand" href="index.html" aria-current="page"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
   <nav class="site-nav" aria-label="Main">
@@ -43,6 +43,7 @@
   </nav>
   <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
+<p class="phone-note">Needs a keyboard and mouse or a gamepad: open Tinhawk on a computer.</p>
 
 <main id="main">
 
@@ -54,9 +55,9 @@
         <p class="lead">Launch from a pad, hunt the drones raiding the valley and ram them down. No guns: only speed.</p>
         <div class="btn-row">
           <a class="btn btn-play" href="./play/">Play</a>
-          <a class="btn" href="how-to-play.html">How to play</a>
+          <a class="btn" href="how-to-play.html">Next: How to play</a>
         </div>
-        <p class="note">Desktop browser with WebGL &middot; nothing to install</p>
+        <p class="hero-note">Plays in a desktop browser with WebGL; nothing to install. <span class="on-phone">Needs a keyboard and mouse or a gamepad, so open it on a computer.</span></p>
       </div>
       <figure class="photo mono reticle">
         <span class="ftab" aria-hidden="true">Fig. 01 &middot; the valley</span>
@@ -73,27 +74,16 @@
     </dl>
   </section>
 
-  <nav class="quicknav" aria-label="Where to go">
-    <div class="wrap">
-      <ul>
-        <li><a class="btn btn-play" href="./play/">Play</a></li>
-        <li><a class="btn btn-big" href="how-to-play.html"><span class="qn-k">Learn</span>How to play</a></li>
-        <li><a class="btn btn-big" href="assets.html"><span class="qn-k">Enemies, maps, missions</span>Field guide</a></li>
-        <li><a class="btn btn-big" href="hangar.html"><span class="qn-k">Eight airframes</span>Hangar</a></li>
-        <li><a class="btn btn-big" href="roadmap.html"><span class="qn-k">What comes next</span>Roadmap</a></li>
-      </ul>
-    </div>
-  </nav>
-
   <nav class="pagemenu" aria-label="On this page">
     <div class="wrap">
       <span class="pagemenu-label" aria-hidden="true">On this page</span>
       <ul>
         <li><a href="#numbers">In the game</a></li>
-        <li><a href="#job">The job</a></li>
+        <li><a href="#job">Sortie</a></li>
         <li><a href="#missions">Missions</a></li>
-        <li><a href="#modes">Modes</a></li>
+        <li><a href="#modes">More ways</a></li>
         <li><a href="#gallery">Gallery</a></li>
+        <li class="pm-top"><a href="#top">Top</a></li>
       </ul>
     </div>
   </nav>
@@ -133,26 +123,30 @@
 
   <section id="job" class="dark" aria-labelledby="what-title">
     <header class="sec-h">
-      <div class="h"><p class="idx">02 &middot; The job</p><h2 id="what-title">Four steps, every sortie</h2></div>
+      <div class="h"><p class="idx">02 &middot; Sortie</p><h2 id="what-title">How a sortie works</h2></div>
       <div class="t"></div>
     </header>
     <div class="wrap">
       <ol class="steps steps-link">
         <li>
-          <h3><a class="card-link" href="how-to-play.html#arming">Launch</a></h3>
+          <h3>Launch</h3>
           <p>Arm on the pad and lift off.</p>
+          <p class="go"><a class="card-link" href="how-to-play.html#arming">Arming and lift-off</a></p>
         </li>
         <li>
-          <h3><a class="card-link" href="assets.html#enemies">Hunt</a></h3>
+          <h3>Hunt</h3>
           <p>Spot raiders by radar and running lights.</p>
+          <p class="go"><a class="card-link" href="assets.html#enemies">The threat cards</a></p>
         </li>
         <li>
-          <h3><a class="card-link" href="how-to-play.html#ram">Ram</a></h3>
+          <h3>Ram</h3>
           <p>Hit them fast. Slow is a bump.</p>
+          <p class="go"><a class="card-link" href="how-to-play.html#ram">The ram rule</a></p>
         </li>
         <li>
-          <h3><a class="card-link" href="how-to-play.html#battery">Pit stop</a></h3>
+          <h3>Pit stop</h3>
           <p>Land on a pad for a fresh pack and repairs.</p>
+          <p class="go"><a class="card-link" href="how-to-play.html#battery">The battery loop</a></p>
         </li>
       </ol>
     </div>
@@ -160,70 +154,72 @@
 
   <section id="missions" aria-labelledby="missions-title">
     <header class="sec-h">
-      <div class="h"><p class="idx">03 &middot; Mission ladder</p><h2 id="missions-title">Twenty missions, two maps</h2></div>
-      <div class="t"><p class="takeaway">The campaign opens one mission at a time. Pack 2 opens after mission 04. The six coast missions start from their own address for now.</p></div>
+      <div class="h"><p class="idx">03 &middot; Missions</p><h2 id="missions-title">Four of twenty missions</h2></div>
+      <div class="t"><p class="takeaway">Fourteen on the valley, six on the coast. The campaign opens one mission at a time; pick a map from Play.</p></div>
     </header>
     <div class="wrap">
-      <p class="ladder-key">Bars: the mission's base enemy skill, from its mission file (0 to 1).</p>
-
-      <h3 class="sub">Campaign</h3>
-      <ol class="ladder">
-        <li><article class="card is-link"><p class="num">M01</p><h4><a class="card-link" href="assets.html#m1">First Light</a></h4><p class="lvl"><span class="meter" style="--n:1" aria-hidden="true"></span>Skill 0.1</p><p class="meta"><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M02</p><h4><a class="card-link" href="assets.html#m2">Crosswind</a></h4><p class="lvl"><span class="meter" style="--n:3" aria-hidden="true"></span>Skill 0.3</p><p class="meta"><span class="tag">Windy</span><span class="tag">4&ndash;7 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M03</p><h4><a class="card-link" href="assets.html#m3">Iron Road</a></h4><p class="lvl"><span class="meter" style="--n:4" aria-hidden="true"></span>Skill 0.4</p><p class="meta"><span class="tag">Day</span><span class="tag">6&ndash;8 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M04</p><h4><a class="card-link" href="assets.html#m4">Static</a></h4><p class="lvl"><span class="meter" style="--n:4" aria-hidden="true"></span>Skill 0.4</p><p class="meta"><span class="tag">Rain</span><span class="tag">4&ndash;6 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M05</p><h4><a class="card-link" href="assets.html#m5">Night Shift</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Night</span><span class="tag">6&ndash;7 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M06</p><h4><a class="card-link" href="assets.html#m6">Kestrel Gap</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Dusk</span><span class="tag">4&ndash;6 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M07</p><h4><a class="card-link" href="assets.html#m7">Storm Front</a></h4><p class="lvl"><span class="meter" style="--n:5.5" aria-hidden="true"></span>Skill 0.55</p><p class="meta"><span class="tag">Storm</span><span class="tag">3&ndash;5 min</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M08</p><h4><a class="card-link" href="assets.html#m8">Carrier Down</a></h4><p class="lvl"><span class="meter" style="--n:6" aria-hidden="true"></span>Skill 0.6</p><p class="meta"><span class="tag">Night storm</span><span class="tag">7&ndash;10 min</span></p></article></li>
-      </ol>
-
-      <h3 class="sub">Pack 2</h3>
-      <ol class="ladder">
-        <li><article class="card is-link"><p class="num">M09</p><h4><a class="card-link" href="assets.html#m9">Lamplight</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Night</span><span class="tag">Convoy</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M10</p><h4><a class="card-link" href="assets.html#m10">Span</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Day</span><span class="tag">Bridge</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M11</p><h4><a class="card-link" href="assets.html#m11">Dark Relay</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Haze</span><span class="tag">No radar</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M12</p><h4><a class="card-link" href="assets.html#m12">Two Fronts</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Windy</span><span class="tag">2 carriers</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M13</p><h4><a class="card-link" href="assets.html#m13">Gauntlet</a></h4><p class="lvl"><span class="meter" style="--n:2" aria-hidden="true"></span>Skill 0.2</p><p class="meta"><span class="tag">Dawn</span><span class="tag">Time trial</span></p></article></li>
-        <li><article class="card is-link"><p class="num">M14</p><h4><a class="card-link" href="assets.html#m14">Duel</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Clear</span><span class="tag">3 hunters</span></p></article></li>
-      </ol>
-
-      <h3 class="sub">The coast</h3>
-      <ol class="ladder">
-        <li><article class="card is-link"><p class="num">K01</p><h4><a class="card-link" href="assets.html#k1">Harbour Lines</a></h4><p class="lvl"><span class="meter" style="--n:1.5" aria-hidden="true"></span>Skill 0.15</p><p class="meta"><span class="tag">Day</span><span class="tag">Breakwater</span></p></article></li>
-        <li><article class="card is-link"><p class="num">K02</p><h4><a class="card-link" href="assets.html#k2">Fog Watch</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Sea fog</span><span class="tag">Low water</span></p></article></li>
-        <li><article class="card is-link"><p class="num">K03</p><h4><a class="card-link" href="assets.html#k3">Unloading</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Day</span><span class="tag">Bombers</span></p></article></li>
-        <li><article class="card is-link"><p class="num">K04</p><h4><a class="card-link" href="assets.html#k4">Coast Road</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Overcast</span><span class="tag">Convoy</span></p></article></li>
-        <li><article class="card is-link"><p class="num">K05</p><h4><a class="card-link" href="assets.html#k5">Lights Out</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Night</span><span class="tag">Jammers</span></p></article></li>
-        <li><article class="card is-link"><p class="num">K06</p><h4><a class="card-link" href="assets.html#k6">Sea Carrier</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Overcast</span><span class="tag">Carrier</span></p></article></li>
-      </ol>
+      <ul class="featured">
+        <li class="card is-link mission">
+          <figure class="slot"><img src="img/mission-1.jpg" width="640" height="360" alt="First Light: dawn over the river by the bridge, the two cooling towers of Kessler Power Station ahead" loading="lazy"></figure>
+          <p class="num">M01 &middot; Campaign</p>
+          <h3>First Light</h3>
+          <p class="win">Fly the rings, ram four scouts, land.</p>
+          <p class="meta"><span class="tag diff diff-easy">Easy</span></p>
+          <p class="go"><a class="card-link" href="assets.html#m1">First Light in the field guide</a></p>
+        </li>
+        <li class="card is-link mission">
+          <figure class="slot"><img src="img/mission-5.jpg" width="640" height="360" alt="Night Shift: Kessler Power Station lit up at night, the pad and the fields in front of it" loading="lazy"></figure>
+          <p class="num">M05 &middot; Campaign</p>
+          <h3>Night Shift</h3>
+          <p class="win">Hold the plant until first light.</p>
+          <p class="meta"><span class="tag diff diff-medium">Medium</span></p>
+          <p class="go"><a class="card-link" href="assets.html#m5">Night Shift in the field guide</a></p>
+        </li>
+        <li class="card is-link mission">
+          <figure class="slot"><img src="img/mission-8.jpg" width="640" height="360" alt="Carrier Down: Kessler Power Station in a night storm, rain streaking across the view" loading="lazy"></figure>
+          <p class="num">M08 &middot; Campaign finale</p>
+          <h3>Carrier Down</h3>
+          <p class="win">Bring down the carrier.</p>
+          <p class="meta"><span class="tag diff diff-hard">Hard</span></p>
+          <p class="go"><a class="card-link" href="assets.html#m8">Carrier Down in the field guide</a></p>
+        </li>
+        <li class="card is-link mission">
+          <figure class="slot"><img src="img/mission-k3.jpg" width="640" height="360" alt="Unloading: the freighter alongside the terminal quay under the gantry cranes" loading="lazy"></figure>
+          <p class="num">K03 &middot; Coast</p>
+          <h3>Unloading</h3>
+          <p class="win">Bombers for the freighter and the terminal.</p>
+          <p class="meta"><span class="tag diff diff-hard">Hard</span></p>
+          <p class="go"><a class="card-link" href="assets.html#k3">Unloading in the field guide</a></p>
+        </li>
+      </ul>
+      <div class="btn-row section-end"><a class="btn" href="assets.html#missions">All 20 missions in the field guide</a></div>
     </div>
   </section>
 
   <section id="modes" aria-labelledby="more-title">
     <header class="sec-h">
-      <div class="h"><p class="idx">04 &middot; Beyond the campaign</p><h2 id="more-title">Three more ways to fly</h2></div>
+      <div class="h"><p class="idx">04 &middot; Beyond the campaign</p><h2 id="more-title">More ways to fly</h2></div>
       <div class="t"></div>
     </header>
     <div class="wrap">
       <div class="grid grid-wide">
         <article class="card is-link">
           <p class="num">11 cards</p>
-          <h3><a class="card-link" href="how-to-play.html#challenges">Challenge cards</a></h3>
+          <h3>Challenge cards</h3>
           <p>Two-minute runs with one rule. Break it and the card ends.</p>
-          <p class="go" aria-hidden="true">All eleven cards</p>
+          <p class="go"><a class="card-link" href="how-to-play.html#challenges">All eleven cards</a></p>
         </article>
         <article class="card is-link">
           <p class="num">Endless</p>
-          <h3><a class="card-link" href="how-to-play.html#longwatch">Long Watch</a></h3>
+          <h3>Long Watch</h3>
           <p>Wave after wave, on the valley or the coast. Every ten waves the loop turns harder.</p>
-          <p class="go" aria-hidden="true">The wave timeline</p>
+          <p class="go"><a class="card-link" href="how-to-play.html#longwatch">The wave timeline</a></p>
         </article>
         <article class="card is-link">
           <p class="num">8 airframes</p>
-          <h3><a class="card-link" href="hangar.html#airframes">The hangar</a></h3>
+          <h3>The hangar</h3>
           <p>Trade speed, hull and battery. Opens after mission 01.</p>
-          <p class="go" aria-hidden="true">Compare the airframes</p>
+          <p class="go"><a class="card-link" href="hangar.html#airframes">Compare the airframes</a></p>
         </article>
       </div>
     </div>
@@ -231,26 +227,26 @@
 
   <section id="gallery" aria-labelledby="gallery-title">
     <header class="sec-h">
-      <div class="h"><p class="idx">05 &middot; From the feed</p><h2 id="gallery-title">Gallery</h2></div>
-      <div class="t"></div>
+      <div class="h"><p class="idx">05 &middot; Gallery</p><h2 id="gallery-title">The two maps</h2></div>
+      <div class="t"><p class="takeaway">Captured in the game with the display switched off.</p></div>
     </header>
     <div class="wrap">
       <div class="gallery">
-        <figure class="slot">
-          <img src="img/gallery-1.jpg" width="1280" height="720" alt="Crosswind: scouts crossing the valley in a gale, bracketed in the drone's display, with the farm fields below" loading="lazy">
-          <figcaption>Crosswind: a scout raid in the gale.</figcaption>
+        <figure class="slot g-big">
+          <img src="img/gallery-terminal.jpg" width="1280" height="720" alt="The coast: a freighter alongside the terminal quay under yellow gantry cranes, stacked containers behind and the moor beyond" loading="lazy">
+          <figcaption>The coast terminal: note how the freighter and cranes sit low, so bombers come in over open water.</figcaption>
         </figure>
         <figure class="slot">
-          <img src="img/gallery-2.jpg" width="1280" height="720" alt="Kestrel Gap at dusk: the drone looks out over the hills, with the village lights on the right" loading="lazy">
-          <figcaption>Kestrel Gap at dusk.</figcaption>
+          <img src="img/gallery-bridge.jpg" width="960" height="540" alt="The valley: the river under the road bridge, wind turbines on the hills and farmhouses to the left" loading="lazy">
+          <figcaption>The valley river: the trench under the bridge is the fast, low way across.</figcaption>
         </figure>
         <figure class="slot">
-          <img src="img/gallery-3.jpg" width="1280" height="720" alt="Carrier Down: Kessler Power Station at night in a storm, rain streaking across the feed and scouts inbound" loading="lazy">
-          <figcaption>Carrier Down: storm night over Kessler.</figcaption>
+          <img src="img/gallery-lighthouse.jpg" width="960" height="540" alt="Corran Head in sea fog: a red and white lighthouse and a relay mast above a rock sea arch" loading="lazy">
+          <figcaption>Corran Head in sea fog: the lighthouse is the landmark when the radar is all you have.</figcaption>
         </figure>
       </div>
       <div class="btn-row section-end">
-        <a class="btn" href="assets.html#valley">Field guide: the valley map</a>
+        <a class="btn" href="assets.html#valley">Field guide: both maps, numbered</a>
       </div>
     </div>
   </section>
@@ -258,7 +254,6 @@
   <nav class="pager" aria-label="Pages">
     <div class="wrap">
       <span class="pager-gap" aria-hidden="true"></span>
-      <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
       <a class="btn pager-next" href="how-to-play.html" rel="next"><span class="pager-dir">Next</span>How to play</a>
     </div>
   </nav>
@@ -266,9 +261,8 @@
 </main>
 
 <footer class="foot">
-  <div class="fg">
-    <div class="giant">
-      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+  <div class="fband">
+    <div class="fmark"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
         <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
           <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
           <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
@@ -276,38 +270,22 @@
           <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
         </g>
         <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
-      </svg>
-    </div>
-    <div class="cta">
-      <div>
-        <p class="label">Ready on the pad</p>
-        <h2>Launch.<br>Hunt.<br>Ram.</h2>
-        <a class="btn btn-play" href="./play/">Play in browser</a>
-      </div>
-      <nav aria-label="Footer">
-        <ul>
-          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
-          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
-          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
-          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
-          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
-          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
-        </ul>
-      </nav>
-    </div>
+      </svg></div>
+    <div class="fcta"><p class="label">Ready on the pad</p><h2>Launch. Hunt. Ram.</h2></div>
+    <a class="btn btn-play btn-big" href="./play/">Play</a>
   </div>
-  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
+  <nav class="frow" aria-label="Footer">
+    <ul>
+      <li><a href="index.html" aria-current="page">Home</a></li>
+      <li><a href="how-to-play.html">How to play</a></li>
+      <li><a href="assets.html">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by <a href="https://threejs.org/">Three.js</a> (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
 </div>
-<a class="to-top" href="#top">Top</a>
-<script>
-/* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */
-(function () {
-  var b = document.querySelector('.to-top'); if (!b) return;
-  document.documentElement.classList.add('js-top');
-  function u() { b.classList.toggle('show', window.scrollY > 700); }
-  window.addEventListener('scroll', u, { passive: true }); u();
-})();
-</script>
 </body>
 </html>

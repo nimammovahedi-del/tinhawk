@@ -6,7 +6,7 @@
 <title>Tinhawk field guide: enemies, the valley, weather and missions</title>
 <meta name="description" content="Reference for Tinhawk: threat cards for all fourteen enemy types, a pinned map of the valley, the weather by wind speed, and every mission at a glance.">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#f05a28">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/assets.html">
 <meta property="og:type" content="website">
@@ -29,7 +29,7 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="sheet">
-<div class="ruler" id="top" aria-hidden="true"><span>Sheet 03 / 06</span><span>Field guide</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 03 / 06</span><span>Field guide</span></div>
 <header class="top">
   <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
   <nav class="site-nav" aria-label="Main">
@@ -43,6 +43,7 @@
   </nav>
   <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
+<p class="phone-note">Needs a keyboard and mouse or a gamepad: open Tinhawk on a computer.</p>
 
 <main id="main">
 
@@ -52,8 +53,8 @@
       <h1>Field guide</h1>
       <p class="lead">Who you fight, where you fly, and every mission at a glance.</p>
       <div class="btn-row">
-        <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
-        <a class="btn" href="how-to-play.html">Back: How to play</a>
+        <a class="btn btn-play btn-play-sm" href="./play/">Play</a>
+        <a class="btn" href="hangar.html">Next: Hangar</a>
       </div>
     </div>
     <div class="panel dark">
@@ -76,6 +77,7 @@
         <li><a href="#coast">Coast map</a></li>
         <li><a href="#weather">Weather</a></li>
         <li><a href="#missions">Missions</a></li>
+        <li class="pm-top"><a href="#top">Top</a></li>
       </ul>
     </div>
   </nav>
@@ -86,177 +88,180 @@
       <div class="t"><p class="takeaway">Fourteen enemy types. Each has its own light, a tell before it strikes, and a way to beat it.</p></div>
     </header>
     <div class="wrap">
-      <p class="muted">Cruise speed from the game data. Hits: rams needed; a boosted ram counts as two. Danger: the game's own threat rating.</p>
-      <div class="grid">
+      <p class="muted">Under each name: how to beat it. Cruise: speed from the game data. Rams: clean rams needed; a boosted ram counts as two. Danger: the game's own threat rating, out of three.</p>
+      <nav class="jump" aria-label="Jump to a threat card">
+        <ul>
+          <li><a href="#scout"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span>Scout</a></li>
+          <li><a href="#kamikaze"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span>Kamikaze</a></li>
+          <li><a href="#bomber"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Bomber</a></li>
+          <li><a href="#splitter"><span class="beacon" style="--c:#20ff40" aria-hidden="true"></span>Splitter</a></li>
+          <li><a href="#swarmlet"><span class="beacon" style="--c:#60ff90" aria-hidden="true"></span>Swarmlet</a></li>
+          <li><a href="#jammer"><span class="beacon" style="--c:#a020ff" aria-hidden="true"></span>Jammer</a></li>
+          <li><a href="#hunter"><span class="beacon" style="--c:#ff10d0" aria-hidden="true"></span>Hunter</a></li>
+          <li><a href="#courier"><span class="beacon" style="--c:#1a6bff" aria-hidden="true"></span>Courier</a></li>
+          <li><a href="#heavy"><span class="beacon" style="--c:#ff4000" aria-hidden="true"></span>Armoured raider</a></li>
+          <li><a href="#carrier"><span class="beacon" style="--c:#ffffff" aria-hidden="true"></span>Carrier</a></li>
+          <li><a href="#carrierPod"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Engine pod</a></li>
+          <li><a href="#decoy"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Decoy</a></li>
+          <li><a href="#tether"><span class="beacon" style="--c:#00e8ff" aria-hidden="true"></span>Tether pair</a></li>
+          <li><a href="#runner"><span class="beacon" style="--c:#b4ff00" aria-hidden="true"></span>Runner</a></li>
+        </ul>
+      </nav>
+      <div class="enemies">
 
         <article class="card enemy" id="scout">
           <figure class="slot"><img src="img/enemy-scout.jpg" width="640" height="360" alt="Scout drone: a light, quick quad banking over the river trench, its yellow running light above it" loading="lazy"></figure>
-          <h3>Scout</h3>
-          <p class="light"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span>Yellow, steady</p>
+          <div class="en-h"><h3>Scout</h3><p class="beat"><span class="vh">Beat it: </span>Come in from behind.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span><span>Yellow, <b>steady</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:3;--of:5" aria-hidden="true"></span><span class="v">108 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:1;--of:3" aria-hidden="true"></span><span class="v">Low</span></dd>
+            <div><dt>Cruise</dt><dd>108 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:1;--of:3" aria-hidden="true"></span>Low</dd></div>
           </dl>
-          <p class="beat">Come in from behind.</p>
         </article>
 
         <article class="card enemy" id="kamikaze">
           <figure class="slot"><img src="img/enemy-kamikaze.jpg" width="640" height="360" alt="Kamikaze drone: a dart-shaped dive drone climbing over the hills, its red running light above it" loading="lazy"></figure>
-          <h3>Kamikaze</h3>
-          <p class="light"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span>Deep red, fast strobe</p>
+          <div class="en-h"><h3>Kamikaze</h3><p class="beat"><span class="vh">Beat it: </span>Catch it before it dives.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span><span>Deep red, <b>fast strobe</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:3;--of:5" aria-hidden="true"></span><span class="v">94 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span><span class="v">High</span></dd>
+            <div><dt>Cruise</dt><dd>94 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span>High</dd></div>
           </dl>
-          <p class="beat">Catch it before it dives.</p>
         </article>
 
         <article class="card enemy" id="bomber">
           <figure class="slot"><img src="img/enemy-bomber.jpg" width="640" height="360" alt="Bomber drone: a heavy six-rotor frame over the hills with its orange wingtip lights" loading="lazy"></figure>
-          <h3>Bomber</h3>
-          <p class="light"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Orange wingtip pair, slow blink</p>
+          <div class="en-h"><h3>Bomber</h3><p class="beat"><span class="vh">Beat it: </span>One boosted ram, past the escorts.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span><span>Orange wingtip pair, <b>slow blink</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:2;--of:5" aria-hidden="true"></span><span class="v">50 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:2;--of:4" aria-hidden="true"></span><span class="v">2</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span><span class="v">High</span></dd>
+            <div><dt>Cruise</dt><dd>50 km/h</dd></div>
+            <div><dt>Rams</dt><dd>2</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span>High</dd></div>
           </dl>
-          <p class="beat">One boosted ram, past the escorts.</p>
         </article>
 
         <article class="card enemy" id="splitter">
           <figure class="slot"><img src="img/enemy-splitter.jpg" width="640" height="360" alt="Splitter drone: a domed, saucer-like body with a red band and its green running light" loading="lazy"></figure>
-          <h3>Splitter</h3>
-          <p class="light"><span class="beacon" style="--c:#20ff40" aria-hidden="true"></span>Green, double blink</p>
+          <div class="en-h"><h3>Splitter</h3><p class="beat"><span class="vh">Beat it: </span>Kill it before it bursts.</p></div>
+          <p class="light"><span class="beacon" style="--c:#20ff40" aria-hidden="true"></span><span>Green, <b>double blink</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:2;--of:5" aria-hidden="true"></span><span class="v">72 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:2;--of:4" aria-hidden="true"></span><span class="v">2</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span><span class="v">Medium</span></dd>
+            <div><dt>Cruise</dt><dd>72 km/h</dd></div>
+            <div><dt>Rams</dt><dd>2</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span>Medium</dd></div>
           </dl>
-          <p class="beat">Kill it before it bursts.</p>
         </article>
 
         <article class="card enemy" id="swarmlet">
           <figure class="slot"><img src="img/enemy-swarmlet.jpg" width="640" height="360" alt="Swarmlet drone: a small quad flying low over a hillside, its mint running light above it" loading="lazy"></figure>
-          <h3>Swarmlet</h3>
-          <p class="light"><span class="beacon" style="--c:#60ff90" aria-hidden="true"></span>Mint, steady, small</p>
+          <div class="en-h"><h3>Swarmlet</h3><p class="beat"><span class="vh">Beat it: </span>Wait until they bunch up.</p></div>
+          <p class="light"><span class="beacon" style="--c:#60ff90" aria-hidden="true"></span><span>Mint, <b>steady</b>, small</span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:3;--of:5" aria-hidden="true"></span><span class="v">86 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:1;--of:3" aria-hidden="true"></span><span class="v">Low</span></dd>
+            <div><dt>Cruise</dt><dd>86 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:1;--of:3" aria-hidden="true"></span>Low</dd></div>
           </dl>
-          <p class="beat">Wait until they bunch up.</p>
         </article>
 
         <article class="card enemy" id="jammer">
           <figure class="slot"><img src="img/enemy-jammer.jpg" width="640" height="360" alt="Jammer drone: a quad with a tall antenna mast over the fields, its violet light on top" loading="lazy"></figure>
-          <h3>Jammer</h3>
-          <p class="light"><span class="beacon" style="--c:#a020ff" aria-hidden="true"></span>Violet, pulsing</p>
+          <div class="en-h"><h3>Jammer</h3><p class="beat"><span class="vh">Beat it: </span>Chase it: moving, it jams less.</p></div>
+          <p class="light"><span class="beacon" style="--c:#a020ff" aria-hidden="true"></span><span>Violet, <b>pulsing</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:2;--of:5" aria-hidden="true"></span><span class="v">65 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:2;--of:4" aria-hidden="true"></span><span class="v">2</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span><span class="v">Medium</span></dd>
+            <div><dt>Cruise</dt><dd>65 km/h</dd></div>
+            <div><dt>Rams</dt><dd>2</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span>Medium</dd></div>
           </dl>
-          <p class="beat">Chase it: moving, it jams less.</p>
         </article>
 
         <article class="card enemy" id="hunter">
           <figure class="slot"><img src="img/enemy-hunter.jpg" width="640" height="360" alt="Hunter drone: a sleek interceptor with four ducted rotors over the river, its magenta light beside it" loading="lazy"></figure>
-          <h3>Hunter</h3>
-          <p class="light"><span class="beacon" style="--c:#ff10d0" aria-hidden="true"></span>Magenta, fast double strobe</p>
+          <div class="en-h"><h3>Hunter</h3><p class="beat"><span class="vh">Beat it: </span>Break late, ram from behind.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ff10d0" aria-hidden="true"></span><span>Magenta, <b>fast double strobe</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:5;--of:5" aria-hidden="true"></span><span class="v">166 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span><span class="v">High</span></dd>
+            <div><dt>Cruise</dt><dd>166 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span>High</dd></div>
           </dl>
-          <p class="beat">Break late, ram from behind.</p>
         </article>
 
         <article class="card enemy" id="courier">
           <figure class="slot"><img src="img/enemy-courier.jpg" width="640" height="360" alt="Courier drone: a slim, swept-wing runner low against a hillside, its blue running light above it" loading="lazy"></figure>
-          <h3>Courier</h3>
-          <p class="light"><span class="beacon" style="--c:#1a6bff" aria-hidden="true"></span>Blue, steady</p>
+          <div class="en-h"><h3>Courier</h3><p class="beat"><span class="vh">Beat it: </span>Boost, or cut the corner.</p></div>
+          <p class="light"><span class="beacon" style="--c:#1a6bff" aria-hidden="true"></span><span>Blue, <b>steady</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:4;--of:5" aria-hidden="true"></span><span class="v">137 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span><span class="v">High</span></dd>
+            <div><dt>Cruise</dt><dd>137 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span>High</dd></div>
           </dl>
-          <p class="beat">Boost, or cut the corner.</p>
         </article>
 
         <article class="card enemy" id="heavy">
           <figure class="slot"><img src="img/enemy-heavy.jpg" width="640" height="360" alt="Armoured raider: a slab-sided, heavily built drone over the hills with its red-orange light above it" loading="lazy"></figure>
-          <h3>Armoured raider</h3>
-          <p class="light"><span class="beacon" style="--c:#ff4000" aria-hidden="true"></span>Red-orange, slow pulse</p>
+          <div class="en-h"><h3>Armoured raider</h3><p class="beat"><span class="vh">Beat it: </span>Dive or boost past 151 km/h.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ff4000" aria-hidden="true"></span><span>Red-orange, <b>slow pulse</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:2;--of:5" aria-hidden="true"></span><span class="v">58 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:3;--of:4" aria-hidden="true"></span><span class="v">3</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span><span class="v">High</span></dd>
+            <div><dt>Cruise</dt><dd>58 km/h</dd></div>
+            <div><dt>Rams</dt><dd>3</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span>High</dd></div>
           </dl>
-          <p class="beat">Dive or boost past 151 km/h.</p>
         </article>
 
         <article class="card enemy" id="carrier">
           <figure class="slot"><img src="img/enemy-carrier.jpg" width="640" height="360" alt="Carrier: the large mothership with its four engine pods on pylon wings, over the valley" loading="lazy"></figure>
-          <h3>Carrier</h3>
-          <p class="light"><span class="beacon" style="--c:#ffffff" aria-hidden="true"></span>White, slow blink</p>
+          <div class="en-h"><h3>Carrier</h3><p class="beat"><span class="vh">Beat it: </span>Four pods first, then the core.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ffffff" aria-hidden="true"></span><span>White, <b>slow blink</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:1;--of:5" aria-hidden="true"></span><span class="v">29 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:4;--of:4" aria-hidden="true"></span><span class="v">4, pods first</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span><span class="v">Boss</span></dd>
+            <div><dt>Cruise</dt><dd>29 km/h</dd></div>
+            <div><dt>Rams</dt><dd>4 (pods first)</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:3;--of:3" aria-hidden="true"></span>Boss</dd></div>
           </dl>
-          <p class="beat">Four pods first, then the core.</p>
         </article>
 
         <article class="card enemy" id="carrierPod">
           <figure class="slot"><img src="img/enemy-carrierpod.jpg" width="640" height="360" alt="Close-up of a carrier engine pod at the tip of a pylon wing, with the carrier hull on the left" loading="lazy"></figure>
-          <h3>Engine pod</h3>
-          <p class="light"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Orange, steady</p>
+          <div class="en-h"><h3>Engine pod</h3><p class="beat"><span class="vh">Beat it: </span>Shields the core while on.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span><span>Orange, <b>steady</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:1;--of:5" aria-hidden="true"></span><span class="v">29 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:2;--of:4" aria-hidden="true"></span><span class="v">2</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span><span class="v">Medium</span></dd>
+            <div><dt>Cruise</dt><dd>29 km/h</dd></div>
+            <div><dt>Rams</dt><dd>2</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span>Medium</dd></div>
           </dl>
-          <p class="beat">Shields the core while on.</p>
         </article>
 
         <article class="card enemy" id="decoy">
           <figure class="slot"><img src="img/enemy-decoy.jpg" width="640" height="360" alt="Decoy drone: a bomber's outline on a thin frame, with two orange wingtip lights" loading="lazy"></figure>
-          <h3>Decoy</h3>
-          <p class="light"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Like a bomber, but quick, short blinks</p>
+          <div class="en-h"><h3>Decoy</h3><p class="beat"><span class="vh">Beat it: </span>Leave it; find the bomber.</p></div>
+          <p class="light"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span><span>Like a bomber, but <b>quick, short blinks</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:2;--of:5" aria-hidden="true"></span><span class="v">41 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:1;--of:3" aria-hidden="true"></span><span class="v">Low</span></dd>
+            <div><dt>Cruise</dt><dd>41 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:1;--of:3" aria-hidden="true"></span>Low</dd></div>
           </dl>
-          <p class="beat">Leave it; find the bomber.</p>
         </article>
 
         <article class="card enemy" id="tether">
           <figure class="slot"><img src="img/enemy-tether.jpg" width="640" height="360" alt="Tether pair: two ring-hulled drones joined by a bright cyan link, flying past the power station" loading="lazy"></figure>
-          <h3>Tether pair</h3>
-          <p class="light"><span class="beacon" style="--c:#00e8ff" aria-hidden="true"></span>Cyan and white, alternating</p>
+          <div class="en-h"><h3>Tether pair</h3><p class="beat"><span class="vh">Beat it: </span>Fly through the link first.</p></div>
+          <p class="light"><span class="beacon" style="--c:#00e8ff" aria-hidden="true"></span><span>Cyan and white, <b>alternating</b></span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:3;--of:5" aria-hidden="true"></span><span class="v">79 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1 each</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span><span class="v">Medium</span></dd>
+            <div><dt>Cruise</dt><dd>79 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1 each</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span>Medium</dd></div>
           </dl>
-          <p class="beat">Fly through the link first.</p>
         </article>
 
         <article class="card enemy" id="runner">
           <figure class="slot"><img src="img/enemy-runner.jpg" width="640" height="360" alt="Runner drone: a flat wedge skimming low along the river trench, a lime light under its belly" loading="lazy"></figure>
-          <h3>Runner</h3>
-          <p class="light"><span class="beacon" style="--c:#b4ff00" aria-hidden="true"></span>Lime, triple blink, underneath</p>
+          <div class="en-h"><h3>Runner</h3><p class="beat"><span class="vh">Beat it: </span>Meet it head-on, or at bends.</p></div>
+          <p class="light"><span class="beacon" style="--c:#b4ff00" aria-hidden="true"></span><span>Lime, <b>triple blink</b>, underneath</span></p>
           <dl class="threat">
-            <dt>Cruise</dt><dd><span class="pips" style="--n:4;--of:5" aria-hidden="true"></span><span class="v">137 km/h</span></dd>
-            <dt>Hits</dt><dd><span class="pips" style="--n:1;--of:4" aria-hidden="true"></span><span class="v">1</span></dd>
-            <dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span><span class="v">Medium</span></dd>
+            <div><dt>Cruise</dt><dd>137 km/h</dd></div>
+            <div><dt>Rams</dt><dd>1</dd></div>
+            <div><dt>Danger</dt><dd><span class="pips" style="--n:2;--of:3" aria-hidden="true"></span>Medium</dd></div>
           </dl>
-          <p class="beat">Meet it head-on, or at bends.</p>
         </article>
-
       </div>
     </div>
   </section>
@@ -267,32 +272,37 @@
       <div class="t"><p class="takeaway">A fictional mountain valley under three kilometres across, built entirely in code.</p></div>
     </header>
     <div class="wrap">
-      <div class="two-col">
-        <figure class="pinmap slot map">
-          <img src="img/valley-map.jpg" width="720" height="720" alt="Briefing map of the valley, north at the top: the river runs north to south into Lake Marrow, Brindle Hollow to the west, Kessler Power Station to the north-east, Relay Hill to the south and Kestrel Gap in the north-east corner. Numbered pins match the list beside it." loading="lazy">
-          <span class="pin" style="--x:37.96%;--y:55.56%" aria-hidden="true">1</span>
-          <span class="pin" style="--x:62.96%;--y:42.59%" aria-hidden="true">2</span>
-          <span class="pin" style="--x:51.85%;--y:68.52%" aria-hidden="true">3</span>
-          <span class="pin" style="--x:50.93%;--y:47.69%" aria-hidden="true">4</span>
-          <span class="pin" style="--x:14.35%;--y:46.76%" aria-hidden="true">5</span>
-          <span class="pin" style="--x:70.37%;--y:20.37%" aria-hidden="true">6</span>
-          <span class="pin" style="--x:73.61%;--y:78.24%" aria-hidden="true">7</span>
-        </figure>
+      <div class="two-col map-col">
+        <div class="map-scroll" role="region" aria-label="Valley map" tabindex="0">
+          <figure class="pinmap">
+            <img src="img/map-valley.jpg" width="900" height="900" alt="Plan of the valley, north at the top: the river runs south into Lake Marrow; the numbered markers match the list beside it" loading="lazy">
+            <span class="mk mk-site" style="--x:38%;--y:55.6%" aria-hidden="true"><i>1</i><b class="ml ml-l">Brindle Hollow</b></span>
+            <span class="mk mk-site" style="--x:63%;--y:42.6%" aria-hidden="true"><i>2</i><b class="ml ml-r">Kessler</b></span>
+            <span class="mk mk-site" style="--x:51.9%;--y:68.5%" aria-hidden="true"><i>3</i><b class="ml ml-r">Relay Hill</b></span>
+            <span class="mk mk-site" style="--x:50.9%;--y:47.7%" aria-hidden="true"><i>4</i><b class="ml ml-t">Bridge</b></span>
+            <span class="mk mk-pad" style="--x:14.4%;--y:46.8%" aria-hidden="true"><i>5</i><b class="ml ml-b">Farm Strip</b></span>
+            <span class="mk mk-pad" style="--x:70.4%;--y:20.4%" aria-hidden="true"><i>6</i><b class="ml ml-r">Kestrel Post</b></span>
+            <span class="mk mk-pad" style="--x:73.6%;--y:78.2%" aria-hidden="true"><i>7</i><b class="ml ml-r">Lakeside</b></span>
+            <span class="mk mk-home" style="--x:44.9%;--y:51.4%" aria-hidden="true"><i>A</i></span>
+            <span class="mk mk-home" style="--x:56.9%;--y:48.1%" aria-hidden="true"><i>B</i></span>
+            <span class="map-n" aria-hidden="true">N &uarr;</span>
+          </figure>
+        </div>
         <div>
-          <h3 class="sub">Sites you defend</h3>
+          <h3 class="sub">Sites you defend <span class="mk mk-site mk-key" aria-hidden="true"><i>1</i></span></h3>
           <ol class="legend">
-            <li><span class="pin" aria-hidden="true">1</span><span><b>Brindle Hollow</b><br>The village. Five missions and Long Watch.</span></li>
-            <li><span class="pin" aria-hidden="true">2</span><span><b>Kessler Power Station</b><br>The plant. Four missions and Long Watch.</span></li>
-            <li><span class="pin" aria-hidden="true">3</span><span><b>Relay Hill</b><br>Carries your video link. PAD C sits here.</span></li>
-            <li><span class="pin" aria-hidden="true">4</span><span><b>Brindle Bridge</b><br>Fly under it. Iron Road and Span.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>1</i></span><span><b>Brindle Hollow</b><br>The village. Five missions and Long Watch.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>2</i></span><span><b>Kessler Power Station</b><br>The plant. Four missions and Long Watch.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>3</i></span><span><b>Relay Hill</b><br>Carries your video link. PAD C sits here.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>4</i></span><span><b>Brindle Bridge</b><br>Fly under it. Iron Road and Span.</span></li>
           </ol>
-          <h3 class="sub" id="pads">Forward launch pads</h3>
+          <h3 class="sub" id="pads">Forward launch pads <span class="mk mk-pad mk-key" aria-hidden="true"><i>5</i></span></h3>
           <ol class="legend" start="5">
-            <li><span class="pin" aria-hidden="true">5</span><span><b>Farm Strip</b><br>West fields, by Hollin Farm.</span></li>
-            <li><span class="pin" aria-hidden="true">6</span><span><b>Kestrel Post</b><br>Above the Kestrel Gap gorge.</span></li>
-            <li><span class="pin" aria-hidden="true">7</span><span><b>Lakeside</b><br>On Lake Marrow.</span></li>
+            <li><span class="mk mk-pad" aria-hidden="true"><i>5</i></span><span><b>Farm Strip</b><br>West fields, by Hollin Farm.</span></li>
+            <li><span class="mk mk-pad" aria-hidden="true"><i>6</i></span><span><b>Kestrel Post</b><br>Above the Kestrel Gap gorge.</span></li>
+            <li><span class="mk mk-pad" aria-hidden="true"><i>7</i></span><span><b>Lakeside</b><br>On Lake Marrow.</span></li>
           </ol>
-          <p class="muted">Home pads A, B and C are marked on the map. Land on any active pad for a pit stop.</p>
+          <p class="muted">Home pads A and B are marked with letters; PAD C is on Relay Hill. Land on any active pad for a pit stop.</p>
         </div>
       </div>
     </div>
@@ -304,20 +314,42 @@
       <div class="t"><p class="takeaway">Gullhaven Coast: a fictional harbour town, a container terminal, a breakwater and sea fog. Six missions and Long Watch fly here.</p></div>
     </header>
     <div class="wrap">
-      <div class="two-col">
-        <figure class="slot mono">
-          <img src="img/coast.jpg" width="1280" height="720" alt="The coast from above the breakwater: the walled harbour basin, a freighter at the container terminal and its cranes, the town on the slope behind, in sea fog" loading="lazy">
-          <figcaption>Gullhaven harbour from the breakwater, in sea fog.</figcaption>
-        </figure>
+      <div class="two-col map-col">
+        <div class="map-scroll" role="region" aria-label="Coast map" tabindex="0">
+          <figure class="pinmap">
+            <img src="img/map-coast.jpg" width="900" height="900" alt="Plan of the coast, north at the top: the moor and the Wyke gorge inland, the town round the harbour basin, the terminal to the east, the sea along the south; the numbered markers match the list beside it" loading="lazy">
+            <span class="mk mk-site" style="--x:44.9%;--y:50.5%" aria-hidden="true"><i>1</i><b class="ml ml-t">Gullhaven</b></span>
+            <span class="mk mk-site" style="--x:66.9%;--y:56.9%" aria-hidden="true"><i>2</i><b class="ml ml-t">Terminal</b></span>
+            <span class="mk mk-site" style="--x:22.2%;--y:73.8%" aria-hidden="true"><i>3</i><b class="ml ml-b">Corran Head</b></span>
+            <span class="mk mk-site" style="--x:83%;--y:61.6%" aria-hidden="true"><i>4</i><b class="ml ml-b">Sallow Creek</b></span>
+            <span class="mk mk-pad" style="--x:53.4%;--y:69.8%" aria-hidden="true"><i>5</i><b class="ml ml-b">Breakwater</b></span>
+            <span class="mk mk-pad" style="--x:30.6%;--y:25.9%" aria-hidden="true"><i>6</i><b class="ml ml-r">Wyke Post</b></span>
+            <span class="mk mk-pad" style="--x:87.6%;--y:56.9%" aria-hidden="true"><i>7</i><b class="ml ml-t">Creek End</b></span>
+            <span class="mk mk-home" style="--x:48.6%;--y:54.3%" aria-hidden="true"><i>A</i></span>
+            <span class="mk mk-home" style="--x:69.9%;--y:62.1%" aria-hidden="true"><i>B</i></span>
+            <span class="mk mk-home" style="--x:21.7%;--y:68.8%" aria-hidden="true"><i>C</i></span>
+            <span class="map-n" aria-hidden="true">N &uarr;</span>
+          </figure>
+        </div>
         <div>
-          <h3 class="sub">Sites you defend</h3>
-          <ul class="legend plain">
-            <li><span><b>Gullhaven</b><br>The harbour town.</span></li>
-            <li><span><b>Gullhaven Terminal</b><br>Container quay, cranes and the freighter.</span></li>
-            <li><span><b>Corran Head</b><br>The headland relay.</span></li>
-            <li><span><b>Sallow Creek Bridge</b><br>The coast road crosses here.</span></li>
-          </ul>
-          <p class="muted">Pads on the town quay, the freight quay, Corran Head, the breakwater head, Wyke Post and Creek End.</p>
+          <h3 class="sub">Sites you defend <span class="mk mk-site mk-key" aria-hidden="true"><i>1</i></span></h3>
+          <ol class="legend">
+            <li><span class="mk mk-site" aria-hidden="true"><i>1</i></span><span><b>Gullhaven</b><br>The harbour town, round the basin.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>2</i></span><span><b>Gullhaven Terminal</b><br>Container quay, cranes and the freighter.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>3</i></span><span><b>Corran Head</b><br>The headland relay. PAD C sits on the lane out to it.</span></li>
+            <li><span class="mk mk-site" aria-hidden="true"><i>4</i></span><span><b>Sallow Creek Bridge</b><br>The coast road crosses the creek here.</span></li>
+          </ol>
+          <h3 class="sub">Forward launch pads <span class="mk mk-pad mk-key" aria-hidden="true"><i>5</i></span></h3>
+          <ol class="legend" start="5">
+            <li><span class="mk mk-pad" aria-hidden="true"><i>5</i></span><span><b>Breakwater head</b><br>Out at the end of the breakwater.</span></li>
+            <li><span class="mk mk-pad" aria-hidden="true"><i>6</i></span><span><b>Wyke Post</b><br>Up on the moor shoulder.</span></li>
+            <li><span class="mk mk-pad" aria-hidden="true"><i>7</i></span><span><b>Creek End</b><br>By the Sallow Creek mouth.</span></li>
+          </ol>
+          <p class="muted">Home pads A, B and C sit on the town quay, the freight quay and the Corran Head lane.</p>
+          <figure class="slot coast-pic">
+            <img src="img/coast.jpg" width="1280" height="720" alt="The coast from above the breakwater: the walled harbour basin, a freighter at the container terminal and its cranes, the town on the slope behind, in sea fog" loading="lazy">
+            <figcaption>Gullhaven harbour from the breakwater, in sea fog.</figcaption>
+          </figure>
         </div>
       </div>
     </div>
@@ -329,24 +361,24 @@
       <div class="t"><p class="takeaway">Each mission sets one condition. Wind is the one you feel most.</p></div>
     </header>
     <div class="wrap">
-      <figure class="bars solo" style="--max:13">
-        <figcaption>Base wind<span>m/s; gusts come on top</span></figcaption>
+      <figure class="bars solo wx" style="--max:13">
+        <figcaption>Base wind<span>m/s; gusts, rain and lightning on the right</span></figcaption>
         <ol>
-          <li style="--v:2"><span class="b-name">Dawn</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">2</span></li>
-          <li style="--v:3"><span class="b-name">Clear</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">3</span></li>
-          <li style="--v:4"><span class="b-name">Day</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
-          <li style="--v:4"><span class="b-name">Haze</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
-          <li style="--v:4"><span class="b-name">Dusk</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
-          <li style="--v:4"><span class="b-name">Night</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
-          <li style="--v:6"><span class="b-name">Sea fog</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">6</span></li>
-          <li style="--v:8"><span class="b-name">Windy</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8</span></li>
-          <li style="--v:8"><span class="b-name">Rain</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8</span></li>
-          <li style="--v:12"><span class="b-name">Night storm</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">12</span></li>
-          <li style="--v:13"><span class="b-name">Storm</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">13</span></li>
+          <li style="--v:2"><span class="b-name">Dawn</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">2</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:3"><span class="b-name">Clear</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">3</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:4"><span class="b-name">Day</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:4"><span class="b-name">Haze</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:4"><span class="b-name">Dusk</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:4"><span class="b-name">Night</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:6"><span class="b-name">Sea fog</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">6</span><span class="b-ext">Light gusts &middot; no rain</span></li>
+          <li style="--v:8"><span class="b-name">Windy</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8</span><span class="b-ext">Strong gusts &middot; no rain</span></li>
+          <li style="--v:8"><span class="b-name">Rain</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8</span><span class="b-ext">Moderate gusts &middot; steady rain</span></li>
+          <li style="--v:12"><span class="b-name">Night storm</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">12</span><span class="b-ext">Strong gusts &middot; heavy rain &middot; lightning</span></li>
+          <li style="--v:13"><span class="b-name">Storm</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">13</span><span class="b-ext">Violent gusts &middot; heavy rain &middot; lightning</span></li>
         </ol>
       </figure>
       <details class="more">
-        <summary>All weather conditions</summary>
+        <summary>Which missions use each condition</summary>
         <div class="more-body">
           <div class="table-wrap" role="region" aria-label="Weather conditions" tabindex="0">
             <table class="stack">
@@ -374,39 +406,51 @@
   <section id="missions" aria-labelledby="missions-title">
     <header class="sec-h">
       <div class="h"><p class="idx">05</p><h2 id="missions-title">Every mission</h2></div>
-      <div class="t"><p class="takeaway">Twenty missions on two maps, plus Long Watch. Each has one clear way to win.</p></div>
+      <div class="t"><p class="takeaway">Twenty missions on two maps, plus Long Watch. Each has one clear way to win. Pick a map from Play: its missions and Long Watch are listed there.</p></div>
     </header>
     <div class="wrap">
-      <div class="grid">
-        <article class="card mission" id="m1"><figure class="slot"><img src="img/mission-1.jpg" width="640" height="360" alt="First Light: low over the river trench toward the footbridge ring, the power station ahead" loading="lazy"></figure><p class="num">M01</p><h3>First Light</h3><p class="win"><b>Win</b>Fly the rings, ram four scouts, land.</p><p class="def">Brindle Hollow</p><p class="meta"><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article>
-        <article class="card mission" id="m2"><figure class="slot"><img src="img/mission-2.jpg" width="640" height="360" alt="Crosswind: scouts bracketed in the display, crossing the valley in a gale" loading="lazy"></figure><p class="num">M02</p><h3>Crosswind</h3><p class="win"><b>Win</b>Ride out four raids; break two.</p><p class="def">Hollin Farm, Brindle Hollow</p><p class="meta"><span class="tag">Windy</span><span class="tag">4&ndash;7 min</span></p></article>
-        <article class="card mission" id="m3"><figure class="slot"><img src="img/mission-3.jpg" width="640" height="360" alt="Iron Road: a scout locked in the display just before a ram, beside the river" loading="lazy"></figure><p class="num">M03</p><h3>Iron Road</h3><p class="win"><b>Win</b>Three of five trucks in by 8:00.</p><p class="def">The convoy, Brindle Bridge</p><p class="meta"><span class="tag">Day</span><span class="tag">6&ndash;8 min</span></p></article>
-        <article class="card mission" id="m4"><figure class="slot"><img src="img/mission-4.jpg" width="640" height="360" alt="Static: chasing a jammer through rain, the link jammed and the picture streaked" loading="lazy"></figure><p class="num">M04</p><h3>Static</h3><p class="win"><b>Win</b>Silence every jammer, hold the hill.</p><p class="def">Relay Hill</p><p class="meta"><span class="tag">Rain</span><span class="tag">4&ndash;6 min</span></p></article>
-        <article class="card mission" id="m5"><figure class="slot"><img src="img/mission-5.jpg" width="640" height="360" alt="Night Shift: night over the hills, a scout and its light in the display after a clean ram" loading="lazy"></figure><p class="num">M05</p><h3>Night Shift</h3><p class="win"><b>Win</b>Hold the plant until first light.</p><p class="def">Kessler Power Station</p><p class="meta"><span class="tag">Night</span><span class="tag">6&ndash;7 min</span></p></article>
-        <article class="card mission" id="m6"><figure class="slot"><img src="img/mission-6.jpg" width="640" height="360" alt="Kestrel Gap: diving on a courier marked low over the dusk fields" loading="lazy"></figure><p class="num">M06</p><h3>Kestrel Gap</h3><p class="win"><b>Win</b>Stop two of four couriers.</p><p class="def">No site: the runners</p><p class="meta"><span class="tag">Dusk</span><span class="tag">4&ndash;6 min</span></p></article>
-        <article class="card mission" id="m7"><figure class="slot"><img src="img/mission-7.jpg" width="640" height="360" alt="Storm Front: an armoured raider shrugs off a ram that was too slow, rain across the feed" loading="lazy"></figure><p class="num">M07</p><h3>Storm Front</h3><p class="win"><b>Win</b>Five waves, three raiders through at most.</p><p class="def">Relay Hill</p><p class="meta"><span class="tag">Storm</span><span class="tag">3&ndash;5 min</span></p></article>
-        <article class="card mission" id="m8"><figure class="slot"><img src="img/mission-8.jpg" width="640" height="360" alt="Carrier Down: a hunter locked on in the storm, the carrier health and pods shown at the top" loading="lazy"></figure><p class="num">M08</p><h3>Carrier Down</h3><p class="win"><b>Win</b>Bring down the carrier.</p><p class="def">All three home sites</p><p class="meta"><span class="tag">Night storm</span><span class="tag">7&ndash;10 min</span></p></article>
-        <article class="card mission" id="m9"><figure class="slot"><img src="img/mission-9.jpg" width="640" height="360" alt="Lamplight: night over the west road, a scout locked in the display above the convoy" loading="lazy"></figure><p class="num">M09 &middot; Pack 2</p><h3>Lamplight</h3><p class="win"><b>Win</b>Three of four trucks in by 9:00.</p><p class="def">The convoy, by headlight</p><p class="meta"><span class="tag">Night</span><span class="tag">6&ndash;9 min</span></p></article>
-        <article class="card mission" id="m10"><figure class="slot"><img src="img/mission-10.jpg" width="640" height="360" alt="Span: the river and Brindle Bridge below, between bomber runs" loading="lazy"></figure><p class="num">M10 &middot; Pack 2</p><h3>Span</h3><p class="win"><b>Win</b>Break four bomber runs; keep the bridge above 45%.</p><p class="def">Brindle Bridge. Decoys from run 3.</p><p class="meta"><span class="tag">Day</span><span class="tag">4&ndash;6 min</span></p></article>
-        <article class="card mission" id="m11"><figure class="slot"><img src="img/mission-11.jpg" width="640" height="360" alt="Dark Relay: low over the fields in haze, repeater pad markers ahead and the radar marked down" loading="lazy"></figure><p class="num">M11 &middot; Pack 2</p><h3>Dark Relay</h3><p class="win"><b>Win</b>Restore three repeaters, then break the last raid.</p><p class="def">No radar. Village and plant.</p><p class="meta"><span class="tag">Haze</span><span class="tag">6&ndash;9 min</span></p></article>
-        <article class="card mission" id="m12"><figure class="slot"><img src="img/mission-12.jpg" width="640" height="360" alt="Two Fronts: the first carrier marked over the hills on its way to the village" loading="lazy"></figure><p class="num">M12 &middot; Pack 2</p><h3>Two Fronts</h3><p class="win"><b>Win</b>Strip every pod, or kill the core, on both carriers.</p><p class="def">Village and plant</p><p class="meta"><span class="tag">Windy</span><span class="tag">7&ndash;10 min</span></p></article>
-        <article class="card mission" id="m13"><figure class="slot"><img src="img/mission-13.jpg" width="640" height="360" alt="Gauntlet: a lit ring between the rock walls of Kestrel Gap, a scout shuttling across the course" loading="lazy"></figure><p class="num">M13 &middot; Pack 2</p><h3>Gauntlet</h3><p class="win"><b>Win</b>Thirteen rings in order. The medal is the clock.</p><p class="def">Gorge, river, bridge, lake</p><p class="meta"><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article>
-        <article class="card mission" id="m14"><figure class="slot"><img src="img/mission-14.jpg" width="640" height="360" alt="Duel: the second hunter over the hills by Lake Marrow, the arena marker on the right" loading="lazy"></figure><p class="num">M14 &middot; Pack 2</p><h3>Duel</h3><p class="win"><b>Win</b>Down three hunters, one at a time.</p><p class="def">Over Lake Marrow</p><p class="meta"><span class="tag">Clear</span><span class="tag">3&ndash;8 min</span></p></article>
-        <article class="card mission" id="k1"><p class="num">K01 &middot; Coast</p><h3>Harbour Lines</h3><p class="win"><b>Brief</b>The breakwater, the arch and the creek.</p><p class="def">Gullhaven</p><p class="meta"><span class="tag">Day</span><a class="tag link" href="./play/?mission=k1">Fly K01<span class="vh">, Harbour Lines</span></a></p></article>
-        <article class="card mission" id="k2"><p class="num">K02 &middot; Coast</p><h3>Fog Watch</h3><p class="win"><b>Brief</b>Low over the water, in the fog.</p><p class="def">Town and terminal</p><p class="meta"><span class="tag">Sea fog</span><a class="tag link" href="./play/?mission=k2">Fly K02<span class="vh">, Fog Watch</span></a></p></article>
-        <article class="card mission" id="k3"><p class="num">K03 &middot; Coast</p><h3>Unloading</h3><p class="win"><b>Brief</b>Bombers for the freighter and the terminal.</p><p class="def">Gullhaven Terminal</p><p class="meta"><span class="tag">Day</span><a class="tag link" href="./play/?mission=k3">Fly K03<span class="vh">, Unloading</span></a></p></article>
-        <article class="card mission" id="k4"><p class="num">K04 &middot; Coast</p><h3>Coast Road</h3><p class="win"><b>Brief</b>A convoy over Sallow Creek, runners on the road.</p><p class="def">The convoy</p><p class="meta"><span class="tag">Overcast</span><a class="tag link" href="./play/?mission=k4">Fly K04<span class="vh">, Coast Road</span></a></p></article>
-        <article class="card mission" id="k5"><p class="num">K05 &middot; Coast</p><h3>Lights Out</h3><p class="win"><b>Brief</b>Jammers on Corran Head, at night.</p><p class="def">Corran Head, the town</p><p class="meta"><span class="tag">Night</span><a class="tag link" href="./play/?mission=k5">Fly K05<span class="vh">, Lights Out</span></a></p></article>
-        <article class="card mission" id="k6"><p class="num">K06 &middot; Coast</p><h3>Sea Carrier</h3><p class="win"><b>Brief</b>A carrier round the breakwater.</p><p class="def">Town and terminal</p><p class="meta"><span class="tag">Overcast</span><a class="tag link" href="./play/?mission=k6">Fly K06<span class="vh">, Sea Carrier</span></a></p></article>
-        <article class="card mission is-link" id="longwatch"><p class="num">Endless</p><h3><a class="card-link" href="how-to-play.html#longwatch">Long Watch</a></h3><p class="win"><b>Lose</b>Village or plant below 35%.</p><p class="def">Unlimited airframes &middot; valley or coast</p><p class="go" aria-hidden="true">Wave timeline</p></article>
+      <p class="muted">Difficulty comes from each mission's enemy skill: easy, medium or hard.</p>
+      <h3 class="sub">Campaign</h3>
+      <div class="mgrid">
+        <article class="card mission" id="m1"><figure class="slot"><img src="img/mission-1.jpg" width="640" height="360" alt="First Light: dawn over the river by the bridge, the two cooling towers of Kessler Power Station ahead" loading="lazy"></figure><p class="num">M01</p><h3>First Light</h3><p class="win"><b>Win</b>Fly the rings, ram four scouts, land.</p><p class="def">Brindle Hollow</p><p class="meta"><span class="tag diff diff-easy">Easy</span><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article>
+        <article class="card mission" id="m2"><figure class="slot"><img src="img/mission-2.jpg" width="640" height="360" alt="Crosswind: scouts bracketed in the display, crossing the valley in a gale" loading="lazy"></figure><p class="num">M02</p><h3>Crosswind</h3><p class="win"><b>Win</b>Ride out four raids; break two.</p><p class="def">Hollin Farm, Brindle Hollow</p><p class="meta"><span class="tag diff diff-easy">Easy</span><span class="tag">Windy</span><span class="tag">4&ndash;7 min</span></p></article>
+        <article class="card mission" id="m3"><figure class="slot"><img src="img/mission-3.jpg" width="640" height="360" alt="Iron Road: a scout locked in the display just before a ram, beside the river" loading="lazy"></figure><p class="num">M03</p><h3>Iron Road</h3><p class="win"><b>Win</b>Three of five trucks in by 8:00.</p><p class="def">The convoy, Brindle Bridge</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Day</span><span class="tag">6&ndash;8 min</span></p></article>
+        <article class="card mission" id="m4"><figure class="slot"><img src="img/mission-4.jpg" width="640" height="360" alt="Static: chasing a jammer through rain, the link jammed and the picture streaked" loading="lazy"></figure><p class="num">M04</p><h3>Static</h3><p class="win"><b>Win</b>Silence every jammer, hold the hill.</p><p class="def">Relay Hill</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Rain</span><span class="tag">4&ndash;6 min</span></p></article>
+        <article class="card mission" id="m5"><figure class="slot"><img src="img/mission-5.jpg" width="640" height="360" alt="Night Shift: Kessler Power Station lit up at night, the pad and the fields in front of it" loading="lazy"></figure><p class="num">M05</p><h3>Night Shift</h3><p class="win"><b>Win</b>Hold the plant until first light.</p><p class="def">Kessler Power Station</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Night</span><span class="tag">6&ndash;7 min</span></p></article>
+        <article class="card mission" id="m6"><figure class="slot"><img src="img/mission-6.jpg" width="640" height="360" alt="Kestrel Gap: diving on a courier marked low over the dusk fields" loading="lazy"></figure><p class="num">M06</p><h3>Kestrel Gap</h3><p class="win"><b>Win</b>Stop two of four couriers.</p><p class="def">No site: the runners</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Dusk</span><span class="tag">4&ndash;6 min</span></p></article>
+        <article class="card mission" id="m7"><figure class="slot"><img src="img/mission-7.jpg" width="640" height="360" alt="Storm Front: an armoured raider shrugs off a ram that was too slow, rain across the feed" loading="lazy"></figure><p class="num">M07</p><h3>Storm Front</h3><p class="win"><b>Win</b>Five waves, three raiders through at most.</p><p class="def">Relay Hill</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Storm</span><span class="tag">3&ndash;5 min</span></p></article>
+        <article class="card mission" id="m8"><figure class="slot"><img src="img/mission-8.jpg" width="640" height="360" alt="Carrier Down: Kessler Power Station in a night storm, rain streaking across the view" loading="lazy"></figure><p class="num">M08</p><h3>Carrier Down</h3><p class="win"><b>Win</b>Bring down the carrier.</p><p class="def">All three home sites</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Night storm</span><span class="tag">7&ndash;10 min</span></p></article>
       </div>
+
+      <h3 class="sub">Pack 2 <small>opens after mission 04</small></h3>
+      <div class="mgrid">
+        <article class="card mission" id="m9"><figure class="slot"><img src="img/mission-9.jpg" width="640" height="360" alt="Lamplight: night over the west road, a scout locked in the display above the convoy" loading="lazy"></figure><p class="num">M09</p><h3>Lamplight</h3><p class="win"><b>Win</b>Three of four trucks in by 9:00.</p><p class="def">The convoy, by headlight</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Night</span><span class="tag">6&ndash;9 min</span></p></article>
+        <article class="card mission" id="m10"><figure class="slot"><img src="img/mission-10.jpg" width="640" height="360" alt="Span: the river and Brindle Bridge below, between bomber runs" loading="lazy"></figure><p class="num">M10</p><h3>Span</h3><p class="win"><b>Win</b>Break four bomber runs; keep the bridge above 45%.</p><p class="def">Brindle Bridge. Decoys from run 3.</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Day</span><span class="tag">4&ndash;6 min</span></p></article>
+        <article class="card mission" id="m11"><figure class="slot"><img src="img/mission-11.jpg" width="640" height="360" alt="Dark Relay: low over the fields in haze, repeater pad markers ahead and the radar marked down" loading="lazy"></figure><p class="num">M11</p><h3>Dark Relay</h3><p class="win"><b>Win</b>Restore three repeaters, then break the last raid.</p><p class="def">No radar. Village and plant.</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Haze</span><span class="tag">6&ndash;9 min</span></p></article>
+        <article class="card mission" id="m12"><figure class="slot"><img src="img/mission-12.jpg" width="640" height="360" alt="Two Fronts: the first carrier marked over the hills on its way to the village" loading="lazy"></figure><p class="num">M12</p><h3>Two Fronts</h3><p class="win"><b>Win</b>Strip every pod, or kill the core, on both carriers.</p><p class="def">Village and plant</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Windy</span><span class="tag">7&ndash;10 min</span></p></article>
+        <article class="card mission" id="m13"><figure class="slot"><img src="img/mission-13.jpg" width="640" height="360" alt="Gauntlet: a lit ring between the rock walls of Kestrel Gap, a scout shuttling across the course" loading="lazy"></figure><p class="num">M13</p><h3>Gauntlet</h3><p class="win"><b>Win</b>Thirteen rings in order. The medal is the clock.</p><p class="def">Gorge, river, bridge, lake</p><p class="meta"><span class="tag diff diff-easy">Easy</span><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article>
+        <article class="card mission" id="m14"><figure class="slot"><img src="img/mission-14.jpg" width="640" height="360" alt="Duel: the second hunter over the hills by Lake Marrow, the arena marker on the right" loading="lazy"></figure><p class="num">M14</p><h3>Duel</h3><p class="win"><b>Win</b>Down three hunters, one at a time.</p><p class="def">Over Lake Marrow</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Clear</span><span class="tag">3&ndash;8 min</span></p></article>
+      </div>
+
+      <h3 class="sub">The coast <small>opens after mission 04; pick the coast map from Play</small></h3>
+      <div class="mgrid">
+        <article class="card mission" id="k1"><figure class="slot"><img src="img/mission-k1.jpg" width="640" height="360" alt="Harbour Lines: the breakwater curving round the basin, the town and the moor behind" loading="lazy"></figure><p class="num">K01</p><h3>Harbour Lines</h3><p class="win"><b>Brief</b>The breakwater, the arch and the creek.</p><p class="def">Gullhaven</p><p class="meta"><span class="tag diff diff-easy">Easy</span><span class="tag">Day</span><a class="tag link" href="./play/?mission=k1">Fly K01<span class="vh">, Harbour Lines</span></a></p></article>
+        <article class="card mission" id="k2"><figure class="slot"><img src="img/mission-k2.jpg" width="640" height="360" alt="Fog Watch: Corran Head in sea fog, the lighthouse and the relay mast above the sea arch" loading="lazy"></figure><p class="num">K02</p><h3>Fog Watch</h3><p class="win"><b>Brief</b>Low over the water, in the fog.</p><p class="def">Town and terminal</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Sea fog</span><a class="tag link" href="./play/?mission=k2">Fly K02<span class="vh">, Fog Watch</span></a></p></article>
+        <article class="card mission" id="k3"><figure class="slot"><img src="img/mission-k3.jpg" width="640" height="360" alt="Unloading: the freighter alongside the terminal quay under the gantry cranes" loading="lazy"></figure><p class="num">K03</p><h3>Unloading</h3><p class="win"><b>Brief</b>Bombers for the freighter and the terminal.</p><p class="def">Gullhaven Terminal</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Day</span><a class="tag link" href="./play/?mission=k3">Fly K03<span class="vh">, Unloading</span></a></p></article>
+        <article class="card mission" id="k4"><figure class="slot"><img src="img/mission-k4.jpg" width="640" height="360" alt="Coast Road: the road over the moor down to Sallow Creek Bridge and the sea" loading="lazy"></figure><p class="num">K04</p><h3>Coast Road</h3><p class="win"><b>Brief</b>A convoy over Sallow Creek, runners on the road.</p><p class="def">The convoy</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Overcast</span><a class="tag link" href="./play/?mission=k4">Fly K04<span class="vh">, Coast Road</span></a></p></article>
+        <article class="card mission" id="k5"><figure class="slot"><img src="img/mission-k5.jpg" width="640" height="360" alt="Lights Out: Corran Head at night, the lighthouse beam sweeping over the sea" loading="lazy"></figure><p class="num">K05</p><h3>Lights Out</h3><p class="win"><b>Brief</b>Jammers on Corran Head, at night.</p><p class="def">Corran Head, the town</p><p class="meta"><span class="tag diff diff-medium">Medium</span><span class="tag">Night</span><a class="tag link" href="./play/?mission=k5">Fly K05<span class="vh">, Lights Out</span></a></p></article>
+        <article class="card mission" id="k6"><figure class="slot"><img src="img/mission-k6.jpg" width="640" height="360" alt="Sea Carrier: the harbour from the open sea, the breakwater and the terminal cranes" loading="lazy"></figure><p class="num">K06</p><h3>Sea Carrier</h3><p class="win"><b>Brief</b>A carrier round the breakwater.</p><p class="def">Town and terminal</p><p class="meta"><span class="tag diff diff-hard">Hard</span><span class="tag">Overcast</span><a class="tag link" href="./play/?mission=k6">Fly K06<span class="vh">, Sea Carrier</span></a></p></article>
+      </div>
+
+      <h3 class="sub">Endless</h3>
+      <article class="card mission mission-wide is-link" id="longwatch"><p class="num">Endless</p><h3>Long Watch</h3><p class="win"><b>Lose</b>Village or plant below 35%.</p><p class="def">Unlimited airframes &middot; valley or coast</p><p class="go"><a class="card-link" href="how-to-play.html#longwatch">Wave timeline</a></p></article>
     </div>
   </section>
 
   <nav class="pager" aria-label="Pages">
     <div class="wrap">
       <a class="btn pager-prev" href="how-to-play.html" rel="prev"><span class="pager-dir">Previous</span>How to play</a>
-      <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+      <a class="btn btn-play btn-play-sm" href="./play/">Play</a>
       <a class="btn pager-next" href="hangar.html" rel="next"><span class="pager-dir">Next</span>Hangar</a>
     </div>
   </nav>
@@ -414,9 +458,8 @@
 </main>
 
 <footer class="foot">
-  <div class="fg">
-    <div class="giant">
-      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+  <div class="fband">
+    <div class="fmark"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
         <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
           <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
           <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
@@ -424,38 +467,22 @@
           <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
         </g>
         <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
-      </svg>
-    </div>
-    <div class="cta">
-      <div>
-        <p class="label">Ready on the pad</p>
-        <h2>Launch.<br>Hunt.<br>Ram.</h2>
-        <a class="btn btn-play" href="./play/">Play in browser</a>
-      </div>
-      <nav aria-label="Footer">
-        <ul>
-          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
-          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
-          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
-          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
-          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
-          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
-        </ul>
-      </nav>
-    </div>
+      </svg></div>
+    <div class="fcta"><p class="label">Ready on the pad</p><h2>Launch. Hunt. Ram.</h2></div>
+    <a class="btn btn-play btn-big" href="./play/">Play</a>
   </div>
-  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
+  <nav class="frow" aria-label="Footer">
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="how-to-play.html">How to play</a></li>
+      <li><a href="assets.html" aria-current="page">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by <a href="https://threejs.org/">Three.js</a> (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
 </div>
-<a class="to-top" href="#top">Top</a>
-<script>
-/* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */
-(function () {
-  var b = document.querySelector('.to-top'); if (!b) return;
-  document.documentElement.classList.add('js-top');
-  function u() { b.classList.toggle('show', window.scrollY > 700); }
-  window.addEventListener('scroll', u, { passive: true }); u();
-})();
-</script>
 </body>
 </html>

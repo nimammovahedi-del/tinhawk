@@ -6,7 +6,7 @@
 <title>How to play Tinhawk: arming, ramming, battery, medals</title>
 <meta name="description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes, challenge cards, the Long Watch wave timeline and the controls.">
 <meta name="color-scheme" content="light">
-<meta name="theme-color" content="#f05a28">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/how-to-play.html">
 <meta property="og:type" content="website">
@@ -29,7 +29,7 @@
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="sheet">
-<div class="ruler" id="top" aria-hidden="true"><span>Sheet 02 / 06</span><span>How to play</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 02 / 06</span><span>How to play</span></div>
 <header class="top">
   <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
   <nav class="site-nav" aria-label="Main">
@@ -43,6 +43,7 @@
   </nav>
   <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
+<p class="phone-note">Needs a keyboard and mouse or a gamepad: open Tinhawk on a computer.</p>
 
 <main id="main">
 
@@ -52,7 +53,8 @@
       <h1>How to play</h1>
       <p class="lead">Fly fast, ram hard, land to refuel. The rest is detail.</p>
       <div class="btn-row">
-        <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+        <a class="btn btn-play btn-play-sm" href="./play/">Play</a>
+        <a class="btn" href="#controls">Controls</a>
         <a class="btn" href="assets.html">Next: Field guide</a>
       </div>
     </div>
@@ -72,6 +74,7 @@
       <span class="pagemenu-label" aria-hidden="true">On this page</span>
       <ul>
         <li><a href="#arming">Lift-off</a></li>
+        <li><a href="#controls">Controls</a></li>
         <li><a href="#ram">Ram rule</a></li>
         <li><a href="#battery">Battery</a></li>
         <li><a href="#signal">Boost &amp; signal</a></li>
@@ -80,7 +83,7 @@
         <li><a href="#hangar">Hangar</a></li>
         <li><a href="#challenges">Challenges</a></li>
         <li><a href="#longwatch">Long Watch</a></li>
-        <li><a href="#controls">Controls</a></li>
+        <li class="pm-top"><a href="#top">Top</a></li>
       </ul>
     </div>
   </nav>
@@ -103,207 +106,9 @@
     </div>
   </section>
 
-  <section id="ram" class="dark" aria-labelledby="ram-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">02</p><h2 id="ram-title">How a ram works</h2></div>
-      <div class="t"><p class="takeaway">Speed decides everything: fast is a kill, slow is a bump.</p></div>
-    </header>
-    <div class="wrap">
-      <ol class="cases">
-        <li class="is-bad"><span class="when">Under 72 km/h</span><h3>Bump</h3><p>It hurts you, not them.</p></li>
-        <li><span class="when">72 km/h and up</span><h3>Clean ram</h3><p>One damage, two on boost.</p></li>
-        <li><span class="when">151 km/h head-on</span><h3>Armour</h3><p>Armoured raiders need this. 101 km/h from behind or above.</p></li>
-      </ol>
-      <figure class="speedscale">
-        <div class="ss-track" role="img" aria-label="Speed scale from 0 to 216 kilometres per hour. Below 72 a touch is a bump; from 72 it is a clean ram. Armour breaks from behind or above at 101 and head-on at 151. The standard Warden cruises at 136 and boosts to 197.">
-          <div class="ss-zone ss-bump" aria-hidden="true">Bump</div>
-          <div class="ss-zone ss-ram" aria-hidden="true">Ram</div>
-          <span class="ss-mark up" style="--at:28" aria-hidden="true"><span>101</span></span>
-          <span class="ss-mark up edge-r" style="--at:42" aria-hidden="true"><span>151</span></span>
-          <span class="ss-mark ref down" style="--at:37.7" aria-hidden="true"><span>136</span></span>
-          <span class="ss-mark ref down edge-r" style="--at:54.7" aria-hidden="true"><span>197</span></span>
-        </div>
-        <div class="ss-axis" aria-hidden="true"><span>0</span><span>72</span><span>144</span><span>216 km/h</span></div>
-        <figcaption><ul class="ss-key"><li><b>101</b> armour, from behind or above</li><li><b>151</b> armour, head-on</li><li class="ref"><b>136</b> Warden cruise</li><li class="ref"><b>197</b> Warden boost</li></ul></figcaption>
-      </figure>
-          </div>
-  </section>
-
-  <section id="battery" aria-labelledby="battery-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">03</p><h2 id="battery-title">The battery loop</h2></div>
-      <div class="t"><p class="takeaway">The pack runs down as you fly. Land on a pad to swap it and repair.</p></div>
-    </header>
-    <div class="wrap">
-      <ol class="flow is-loop">
-        <li><h3>Launch</h3><p>Full pack: 5.5 min flat out on the Warden.</p></li>
-        <li><h3>Fight</h3><p>Boost and climbs drain fastest. Each kill gives back 5%.</p></li>
-        <li><h3>Warning</h3><p>Low at 25%, critical at 10%. Voltage sags.</p></li>
-        <li><h3>Pit stop</h3><p>Land on a pad: full in 10 s, faster after a soft landing. Then go again.</p></li>
-      </ol>
-      <ul class="points">
-        <li><strong>Airframes:</strong> a crash, empty pack, water or lost link costs one. Most missions give five or six.</li>
-        <li><strong>Land slowly and level</strong> (<kbd>C</kbd>). Hold <kbd>E</kbd> to flip back over.</li>
-      </ul>
-    </div>
-  </section>
-
-  <section id="signal" aria-labelledby="signal-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">04</p><h2 id="signal-title">Boost, signal, weather</h2></div>
-      <div class="t"><p class="takeaway">Three things to watch besides the raiders.</p></div>
-    </header>
-    <div class="wrap">
-      <div class="grid">
-        <article class="card" id="boost">
-          <h3>Boost</h3>
-          <p>Hold <kbd>Shift</kbd>. Refills on its own, faster after stunts like a pass under the bridge.</p>
-        </article>
-        <article class="card">
-          <h3>Signal</h3>
-          <p>Fly too far or behind a hill and the feed breaks up. Lose it, lose the airframe.</p>
-        </article>
-        <article class="card">
-          <h3>Weather</h3>
-          <p>Wind pushes, rain blinds. In storms, lightning is called two seconds ahead: get low.</p>
-        </article>
-      </div>
-      <div class="btn-row section-end">
-        <a class="btn" href="assets.html#weather">Field guide: all weather</a>
-      </div>
-    </div>
-  </section>
-
-  <section id="threats" aria-labelledby="threats-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">05</p><h2 id="threats-title">Know them by their lights</h2></div>
-      <div class="t"><p class="takeaway">Each raider type has its own running light.</p></div>
-    </header>
-    <div class="wrap">
-      <ul class="chips">
-        <li><a href="assets.html#scout"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span>Scout</a></li>
-        <li><a href="assets.html#kamikaze"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span>Kamikaze</a></li>
-        <li><a href="assets.html#bomber"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Bomber</a></li>
-        <li><a href="assets.html#splitter"><span class="beacon" style="--c:#20ff40" aria-hidden="true"></span>Splitter</a></li>
-        <li><a href="assets.html#swarmlet"><span class="beacon" style="--c:#60ff90" aria-hidden="true"></span>Swarmlet</a></li>
-        <li><a href="assets.html#jammer"><span class="beacon" style="--c:#a020ff" aria-hidden="true"></span>Jammer</a></li>
-        <li><a href="assets.html#hunter"><span class="beacon" style="--c:#ff10d0" aria-hidden="true"></span>Hunter</a></li>
-        <li><a href="assets.html#courier"><span class="beacon" style="--c:#1a6bff" aria-hidden="true"></span>Courier</a></li>
-        <li><a href="assets.html#heavy"><span class="beacon" style="--c:#ff4000" aria-hidden="true"></span>Armoured raider</a></li>
-        <li><a href="assets.html#carrier"><span class="beacon" style="--c:#ffffff" aria-hidden="true"></span>Carrier</a></li>
-        <li><a href="assets.html#decoy"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Decoy</a></li>
-        <li><a href="assets.html#tether"><span class="beacon" style="--c:#00e8ff" aria-hidden="true"></span>Tether pair</a></li>
-        <li><a href="assets.html#runner"><span class="beacon" style="--c:#b4ff00" aria-hidden="true"></span>Runner</a></li>
-      </ul>
-    </div>
-  </section>
-
-  <section id="medals" aria-labelledby="medals-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">06</p><h2 id="medals-title">Medals come from a rating</h2></div>
-      <div class="t"><p class="takeaway">Any win is bronze. Silver and gold need points from six parts, not just kills.</p></div>
-    </header>
-    <div class="wrap">
-      <figure class="diagram">
-        <div class="stack-bar" aria-hidden="true">
-          <span style="--v:1000">Objectives</span><span style="--v:800">Bonus</span><span style="--v:1500">Sites</span><span style="--v:1000">Time</span><span style="--v:1200">Airframes</span><span style="--v:1200">Piloting</span>
-        </div>
-        <figcaption>
-          <span class="vh">Maximum points per rating part:</span>
-          <ul class="stack-key">
-            <li><b>1000</b> main objectives</li>
-            <li><b>800</b> bonus objectives</li>
-            <li><b>1500</b> sites still standing</li>
-            <li><b>1000</b> time, or the mission's own measure</li>
-            <li><b>1200</b> airframes kept</li>
-            <li><b>1200</b> piloting bonuses</li>
-          </ul>
-        </figcaption>
-      </figure>
-      <div class="callout" id="reduced">
-        <p><strong>Reduced threat.</strong> After three failed tries, the next mission opens and you can fly this one with three quarters of the enemies. A win there earns up to silver.</p>
-      </div>
-    </div>
-  </section>
-
-  <section id="hangar" aria-labelledby="hangar-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">07</p><h2 id="hangar-title">The hangar: eight airframes</h2></div>
-      <div class="t"><p class="takeaway">Each airframe trades one strength for another. The Warden flies from the start; the rest open after mission 01.</p></div>
-    </header>
-    <div class="wrap">
-      <dl class="stats">
-        <div><dt>Airframes</dt><dd>8</dd></div>
-        <div><dt>Fastest boost, Dart</dt><dd>295</dd><dd class="sub">km/h</dd></div>
-        <div class="ink"><dt>Longest flight, Gannet</dt><dd>16</dd><dd class="sub">minutes</dd></div>
-      </dl>
-      <ul class="af-links" aria-label="The eight airframes">
-        <li><a href="hangar.html#warden"><img src="img/airframe-warden.jpg" width="800" height="600" alt="" loading="lazy">Warden</a></li>
-        <li><a href="hangar.html#wisp"><img src="img/airframe-wisp.jpg" width="800" height="600" alt="" loading="lazy">Wisp</a></li>
-        <li><a href="hangar.html#anvil"><img src="img/airframe-anvil.jpg" width="800" height="600" alt="" loading="lazy">Anvil</a></li>
-        <li><a href="hangar.html#tern"><img src="img/airframe-tern.jpg" width="800" height="600" alt="" loading="lazy">Tern</a></li>
-        <li><a href="hangar.html#dart"><img src="img/airframe-dart.jpg" width="800" height="600" alt="" loading="lazy">Dart</a></li>
-        <li><a href="hangar.html#gannet"><img src="img/airframe-gannet.jpg" width="800" height="600" alt="" loading="lazy">Gannet</a></li>
-        <li><a href="hangar.html#midge"><img src="img/airframe-midge.jpg" width="800" height="600" alt="" loading="lazy">Midge</a></li>
-        <li><a href="hangar.html#drayman"><img src="img/airframe-drayman.jpg" width="800" height="600" alt="" loading="lazy">Drayman</a></li>
-      </ul>
-      <div class="btn-row"><a class="btn" href="hangar.html#compare">Compare all eight</a></div>
-    </div>
-  </section>
-
-  <section id="challenges" aria-labelledby="challenges-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">08</p><h2 id="challenges-title">Challenge cards</h2></div>
-      <div class="t"><p class="takeaway">Eleven short runs, one rule each. Break it and the card ends.</p></div>
-    </header>
-    <div class="wrap">
-      <ol class="ladder">
-        <li><article class="card"><p class="num">C01</p><h3>Clean Sweep</h3><p>Every ram must kill.</p></article></li>
-        <li><article class="card"><p class="num">C02</p><h3>Easy on the Stick</h3><p>No boost at all.</p></article></li>
-        <li><article class="card"><p class="num">C03</p><h3>Wheels Up</h3><p>No landing.</p></article></li>
-        <li><article class="card"><p class="num">C04</p><h3>Low Road</h3><p>Stay under 30 m.</p></article></li>
-        <li><article class="card"><p class="num">C05</p><h3>Runner</h3><p>Catch the courier before it leaves.</p></article></li>
-        <li><article class="card"><p class="num">C06</p><h3>Matador</h3><p>Make the hunter miss three times.</p></article></li>
-        <li><article class="card"><p class="num">C07</p><h3>Pack Hunter</h3><p>Down ten swarmlets of sixteen.</p></article></li>
-        <li><article class="card"><p class="num">C08</p><h3>Dead Stick</h3><p>Battery fails: land it on a pad.</p></article></li>
-        <li><article class="card"><p class="num">C09</p><h3>Cut the Link</h3><p>Fly through each link first.</p></article></li>
-        <li><article class="card"><p class="num">C10</p><h3>Spot the Decoy</h3><p>Down each bomber before its decoys.</p></article></li>
-        <li><article class="card"><p class="num">C11</p><h3>Roadblock</h3><p>No runner may cross the bridge.</p></article></li>
-      </ol>
-    </div>
-  </section>
-
-  <section id="longwatch" class="dark" aria-labelledby="longwatch-title">
-    <header class="sec-h">
-      <div class="h"><p class="idx">09</p><h2 id="longwatch-title">Long Watch: the wave timeline</h2></div>
-      <div class="t"><p class="takeaway">Endless waves. Ten set pieces add one enemy type after another, then the loops turn harder.</p></div>
-    </header>
-    <div class="wrap">
-      <ol class="timeline">
-        <li><span class="w">W01</span><b>First Contact</b><span class="new">+ scout</span></li>
-        <li><span class="w">W02</span><b>Dive Test</b><span class="new">+ kamikaze</span></li>
-        <li><span class="w">W03</span><b>Heavy Lift</b><span class="new">+ bomber</span></li>
-        <li><span class="w">W04</span><b>Split Decision</b><span class="new">+ splitter, swarmlet, tether</span></li>
-        <li class="boss"><span class="w">W05</span><b>Carrier Inbound</b><span class="new">+ carrier</span></li>
-        <li><span class="w">W06</span><b>Pincer</b><span class="new">+ hunter, armour, runner</span></li>
-        <li><span class="w">W07</span><b>Bomb Run</b><span class="new">+ decoy</span></li>
-        <li><span class="w">W08</span><b>Dive Bombers</b><span class="new">+ jammer</span></li>
-        <li><span class="w">W09</span><b>Full Spectrum</b>Eight types</li>
-        <li class="boss"><span class="w">W10</span><b>Carrier Prime</b>Carrier again</li>
-        <li class="loop"><span class="w">W11&ndash;20</span><b>Loop 1: Night</b>More drones, sharper skill</li>
-        <li class="loop"><span class="w">W21&ndash;30</span><b>Loop 2: Gale</b>A jammer every wave</li>
-        <li class="loop"><span class="w">W31+</span><b>Loop 3: Black Storm</b>Night storm, elite hunters</li>
-      </ol>
-      <ul class="points">
-        <li><strong>You lose</strong> when Brindle Hollow or Kessler falls below 35%.</li>
-        <li><strong>Down a carrier</strong> and every standing building repairs by 35%.</li>
-              </ul>
-    </div>
-  </section>
-
   <section id="controls" aria-labelledby="controls-title">
     <header class="sec-h">
-      <div class="h"><p class="idx">10</p><h2 id="controls-title">Controls</h2></div>
+      <div class="h"><p class="idx">02</p><h2 id="controls-title">Controls</h2></div>
       <div class="t"><p class="takeaway">Mouse to steer, keys for the rest. Every flight key can be rebound in the Controls menu.</p></div>
     </header>
     <div class="wrap">
@@ -318,20 +123,15 @@
           </div>
           <p class="kb-mouse"><i></i>Mouse: steer</p>
         </figure>
-        <div class="table-wrap" role="region" aria-label="Main controls" tabindex="0">
-          <table>
-            <caption>The essentials</caption>
-            <thead><tr><th scope="col">Action</th><th scope="col">Keys</th></tr></thead>
-            <tbody>
-              <tr><th scope="row">Arm</th><td><kbd>E</kbd></td></tr>
-              <tr><th scope="row">Climb</th><td><kbd>Space</kbd></td></tr>
-              <tr><th scope="row">Fly / brake</th><td><kbd>W</kbd> <kbd>S</kbd></td></tr>
-              <tr><th scope="row">Steer</th><td>Mouse</td></tr>
-              <tr><th scope="row">Boost</th><td><kbd>Shift</kbd></td></tr>
-              <tr><th scope="row">Land</th><td><kbd>C</kbd></td></tr>
-            </tbody>
-          </table>
-        </div>
+        <ul class="points ess">
+          <li><strong>Arm</strong> <kbd>E</kbd></li>
+          <li><strong>Climb</strong> hold <kbd>Space</kbd></li>
+          <li><strong>Fly / brake</strong> <kbd>W</kbd> / <kbd>S</kbd></li>
+          <li><strong>Steer</strong> mouse</li>
+          <li><strong>Boost</strong> <kbd>Shift</kbd></li>
+          <li><strong>Land</strong> <kbd>C</kbd></li>
+          <li><strong>Gamepad</strong> works too: see the full list.</li>
+        </ul>
       </div>
       <details class="more">
         <summary>Full controls</summary>
@@ -362,10 +162,201 @@
     </div>
   </section>
 
+  <section id="ram" class="dark" aria-labelledby="ram-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">03</p><h2 id="ram-title">The ram rule</h2></div>
+      <div class="t"><p class="takeaway">Speed decides everything: fast is a kill, slow is a bump.</p></div>
+    </header>
+    <div class="wrap">
+      <figure class="ss2">
+        <div class="ss2-track" role="img" aria-label="Ram speed scale from 0 to 216 km/h. Below 72 a touch is a bump that hurts you, not them. From 72 it is a clean ram: one damage, two on boost. From 101 a ram from behind or above breaks armour; head-on it needs 151. The Warden cruises at 136 and boosts to 197.">
+          <div class="z z1" style="--a:0;--b:72"><b>Bump</b><span>Hurts you, not them.</span><i>0&ndash;72 km/h</i></div>
+          <div class="z z2" style="--a:72;--b:101"><b>Clean ram</b><span>One damage, two on boost.</span><i>72&ndash;101 km/h</i></div>
+          <div class="z z3" style="--a:101;--b:216"><b>Breaks armour</b><span>From behind or above; head-on from 151.</span><i>101&ndash;km/h and up</i></div>
+          <span class="ss2-head" style="--at:151" aria-hidden="true"></span>
+        </div>
+        <div class="ss2-ticks" aria-hidden="true"><span style="--at:0">0</span><span style="--at:72">72</span><span style="--at:101">101</span><span style="--at:151">151</span><span style="--at:216">216 km/h</span></div>
+        <div class="ss2-you" aria-hidden="true"><span class="ss2-lbl">Your airframe: Warden</span><div class="ss2-line"><span class="ss2-m" style="--at:136"><b>136</b> cruise</span><span class="ss2-m" style="--at:197"><b>197</b> boost</span></div></div>
+        <figcaption>The Warden cruises at 136 km/h and boosts to 197: fast enough for any clean ram, and for armour from behind. Head-on armour needs a dive or boost.</figcaption>
+      </figure>
+          </div>
+  </section>
+
+  <section id="battery" aria-labelledby="battery-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">04</p><h2 id="battery-title">The battery loop</h2></div>
+      <div class="t"><p class="takeaway">The pack runs down as you fly. Land on a pad to swap it and repair.</p></div>
+    </header>
+    <div class="wrap">
+      <ol class="flow is-loop">
+        <li><h3>Launch</h3><p>Full pack: 5.5 min flat out on the Warden.</p></li>
+        <li><h3>Fight</h3><p>Boost and climbs drain fastest. Each kill gives back 5%.</p></li>
+        <li><h3>Warning</h3><p>Low at 25%, critical at 10%. Voltage sags.</p></li>
+        <li><h3>Pit stop</h3><p>Land on a pad: full in 10 s, faster after a soft landing. Then go again.</p></li>
+      </ol>
+      <ul class="points">
+        <li><strong>Airframes:</strong> a crash, empty pack, water or lost link costs one. Most missions give five or six.</li>
+        <li><strong>Land slowly and level</strong> (<kbd>C</kbd>). Hold <kbd>E</kbd> to flip back over.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="signal" aria-labelledby="signal-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">05</p><h2 id="signal-title">Boost, signal, weather</h2></div>
+      <div class="t"><p class="takeaway">Three things to watch besides the raiders.</p></div>
+    </header>
+    <div class="wrap">
+      <div class="grid">
+        <article class="card" id="boost">
+          <h3>Boost</h3>
+          <p>Hold <kbd>Shift</kbd>. Refills on its own, faster after stunts like a pass under the bridge.</p>
+        </article>
+        <article class="card">
+          <h3>Signal</h3>
+          <p>Fly too far or behind a hill and the feed breaks up. Lose it, lose the airframe.</p>
+        </article>
+        <article class="card">
+          <h3>Weather</h3>
+          <p>Wind pushes, rain blinds. In storms, lightning is called two seconds ahead: get low.</p>
+        </article>
+      </div>
+      <div class="btn-row section-end">
+        <a class="btn" href="assets.html#weather">Field guide: all weather</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="threats" aria-labelledby="threats-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">06</p><h2 id="threats-title">Threats and their lights</h2></div>
+      <div class="t"><p class="takeaway">Each raider type has its own running light and blink. Learn the light, then how to beat it.</p></div>
+    </header>
+    <div class="wrap">
+<ul class="tgrid">
+        <li><a href="assets.html#scout"><img src="img/enemy-scout.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span>Scout</span><span class="tg-l">Yellow, <b>steady</b></span><span class="tg-b">Come in from behind.</span></a></li>
+        <li><a href="assets.html#kamikaze"><img src="img/enemy-kamikaze.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span>Kamikaze</span><span class="tg-l">Deep red, <b>fast strobe</b></span><span class="tg-b">Catch it before it dives.</span></a></li>
+        <li><a href="assets.html#bomber"><img src="img/enemy-bomber.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Bomber</span><span class="tg-l">Orange wingtip pair, <b>slow blink</b></span><span class="tg-b">One boosted ram, past the escorts.</span></a></li>
+        <li><a href="assets.html#splitter"><img src="img/enemy-splitter.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#20ff40" aria-hidden="true"></span>Splitter</span><span class="tg-l">Green, <b>double blink</b></span><span class="tg-b">Kill it before it bursts.</span></a></li>
+        <li><a href="assets.html#swarmlet"><img src="img/enemy-swarmlet.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#60ff90" aria-hidden="true"></span>Swarmlet</span><span class="tg-l">Mint, <b>steady</b>, small</span><span class="tg-b">Wait until they bunch up.</span></a></li>
+        <li><a href="assets.html#jammer"><img src="img/enemy-jammer.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#a020ff" aria-hidden="true"></span>Jammer</span><span class="tg-l">Violet, <b>pulsing</b></span><span class="tg-b">Chase it: moving, it jams less.</span></a></li>
+        <li><a href="assets.html#hunter"><img src="img/enemy-hunter.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ff10d0" aria-hidden="true"></span>Hunter</span><span class="tg-l">Magenta, <b>fast double strobe</b></span><span class="tg-b">Break late, ram from behind.</span></a></li>
+        <li><a href="assets.html#courier"><img src="img/enemy-courier.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#1a6bff" aria-hidden="true"></span>Courier</span><span class="tg-l">Blue, <b>steady</b></span><span class="tg-b">Boost, or cut the corner.</span></a></li>
+        <li><a href="assets.html#heavy"><img src="img/enemy-heavy.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ff4000" aria-hidden="true"></span>Armoured raider</span><span class="tg-l">Red-orange, <b>slow pulse</b></span><span class="tg-b">Dive or boost past 151 km/h.</span></a></li>
+        <li><a href="assets.html#carrier"><img src="img/enemy-carrier.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ffffff" aria-hidden="true"></span>Carrier</span><span class="tg-l">White, <b>slow blink</b></span><span class="tg-b">Four pods first, then the core.</span></a></li>
+        <li><a href="assets.html#carrierPod"><img src="img/enemy-carrierpod.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Engine pod</span><span class="tg-l">Orange, <b>steady</b></span><span class="tg-b">Shields the core while on.</span></a></li>
+        <li><a href="assets.html#decoy"><img src="img/enemy-decoy.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#ff9000" aria-hidden="true"></span>Decoy</span><span class="tg-l">Like a bomber, but <b>quick, short blinks</b></span><span class="tg-b">Leave it; find the bomber.</span></a></li>
+        <li><a href="assets.html#tether"><img src="img/enemy-tether.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#00e8ff" aria-hidden="true"></span>Tether pair</span><span class="tg-l">Cyan and white, <b>alternating</b></span><span class="tg-b">Fly through the link first.</span></a></li>
+        <li><a href="assets.html#runner"><img src="img/enemy-runner.jpg" width="640" height="360" alt="" loading="lazy"><span class="tg-n"><span class="beacon" style="--c:#b4ff00" aria-hidden="true"></span>Runner</span><span class="tg-l">Lime, <b>triple blink</b>, underneath</span><span class="tg-b">Meet it head-on, or at bends.</span></a></li>
+      </ul>
+      <div class="btn-row section-end"><a class="btn" href="assets.html#enemies">Threat cards: all 14</a></div>
+    </div>
+  </section>
+
+  <section id="medals" aria-labelledby="medals-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">07</p><h2 id="medals-title">Medals and the rating</h2></div>
+      <div class="t"><p class="takeaway">Any win is bronze. Silver and gold need points from six parts, not just kills.</p></div>
+    </header>
+    <div class="wrap">
+      <figure class="medal">
+        <p class="label">Example: M01 First Light, rating out of 10,300</p>
+        <ol class="mbar">
+          <li style="--w:29.13%"><b>Objectives</b><span>3 &times; 1,000</span></li>
+          <li style="--w:23.30%"><b>Bonus</b><span>3 &times; 800</span></li>
+          <li style="--w:14.56%"><b>Sites</b><span>1,500</span></li>
+          <li style="--w:9.71%"><b>Time</b><span>1,000</span></li>
+          <li style="--w:11.65%"><b>Airframes</b><span>1,200</span></li>
+          <li style="--w:11.65%"><b>Piloting</b><span>1,200</span></li>
+        </ol>
+        <div class="mlines" aria-hidden="true"><span style="--at:45.15%">Bronze 4,650</span><span style="--at:70.39%">Silver 7,250</span><span style="--at:72.82%">Gold 7,500</span></div>
+        <figcaption>Main objectives count 1,000 each and bonus objectives 800 each; sites still standing, time (or the mission's own measure), airframes kept and piloting add the rest. First Light's lines: bronze 4,650 (any win earns at least bronze), silver 7,250, gold 7,500. Every mission sets its own lines.</figcaption>
+      </figure>
+      <div class="callout" id="reduced">
+        <p><strong>Reduced threat.</strong> After three failed tries, the next mission opens and you can fly this one with three quarters of the enemies. A win there earns up to silver.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="hangar" aria-labelledby="hangar-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">08</p><h2 id="hangar-title">The hangar</h2></div>
+      <div class="t"><p class="takeaway">Each airframe trades one strength for another. The Warden flies from the start; the rest open after mission 01.</p></div>
+    </header>
+    <div class="wrap">
+      <ul class="best3">
+        <li><span>Fastest boost</span><b>295 <small>km/h</small></b><a href="hangar.html#dart">Dart</a></li>
+        <li><span>Longest flight</span><b>16 <small>min</small></b><a href="hangar.html#gannet">Gannet</a></li>
+        <li><span>Toughest hull</span><b>200</b><a href="hangar.html#drayman">Drayman</a></li>
+      </ul>
+      <ul class="af-links" aria-label="The eight airframes">
+        <li><a href="hangar.html#warden"><img src="img/airframe-warden.jpg" width="800" height="600" alt="" loading="lazy">Warden</a></li>
+        <li><a href="hangar.html#wisp"><img src="img/airframe-wisp.jpg" width="800" height="600" alt="" loading="lazy">Wisp</a></li>
+        <li><a href="hangar.html#anvil"><img src="img/airframe-anvil.jpg" width="800" height="600" alt="" loading="lazy">Anvil</a></li>
+        <li><a href="hangar.html#tern"><img src="img/airframe-tern.jpg" width="800" height="600" alt="" loading="lazy">Tern</a></li>
+        <li><a href="hangar.html#dart"><img src="img/airframe-dart.jpg" width="800" height="600" alt="" loading="lazy">Dart</a></li>
+        <li><a href="hangar.html#gannet"><img src="img/airframe-gannet.jpg" width="800" height="600" alt="" loading="lazy">Gannet</a></li>
+        <li><a href="hangar.html#midge"><img src="img/airframe-midge.jpg" width="800" height="600" alt="" loading="lazy">Midge</a></li>
+        <li><a href="hangar.html#drayman"><img src="img/airframe-drayman.jpg" width="800" height="600" alt="" loading="lazy">Drayman</a></li>
+      </ul>
+      <div class="btn-row"><a class="btn" href="hangar.html#compare">Compare all eight</a></div>
+    </div>
+  </section>
+
+  <section id="challenges" aria-labelledby="challenges-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">09</p><h2 id="challenges-title">Challenge cards</h2></div>
+      <div class="t"><p class="takeaway">Eleven short runs, one rule each. Break it and the card ends.</p></div>
+    </header>
+    <div class="wrap">
+      <ol class="ladder">
+        <li><article class="card"><p class="num">C01</p><h3>Clean Sweep</h3><p>Every ram must kill.</p></article></li>
+        <li><article class="card"><p class="num">C02</p><h3>Easy on the Stick</h3><p>No boost at all.</p></article></li>
+        <li><article class="card"><p class="num">C03</p><h3>Wheels Up</h3><p>No landing.</p></article></li>
+        <li><article class="card"><p class="num">C04</p><h3>Low Road</h3><p>Stay under 30 m.</p></article></li>
+        <li><article class="card"><p class="num">C05</p><h3>Runner</h3><p>Catch the courier before it leaves.</p></article></li>
+        <li><article class="card"><p class="num">C06</p><h3>Matador</h3><p>Make the hunter miss three times.</p></article></li>
+        <li><article class="card"><p class="num">C07</p><h3>Pack Hunter</h3><p>Down ten swarmlets of sixteen.</p></article></li>
+        <li><article class="card"><p class="num">C08</p><h3>Dead Stick</h3><p>Battery fails: land it on a pad.</p></article></li>
+        <li><article class="card"><p class="num">C09</p><h3>Cut the Link</h3><p>Fly through each link first.</p></article></li>
+        <li><article class="card"><p class="num">C10</p><h3>Spot the Decoy</h3><p>Down each bomber before its decoys.</p></article></li>
+        <li><article class="card"><p class="num">C11</p><h3>Roadblock</h3><p>No runner may cross the bridge.</p></article></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="longwatch" class="dark" aria-labelledby="longwatch-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">10</p><h2 id="longwatch-title">Long Watch</h2></div>
+      <div class="t"><p class="takeaway">Endless waves. Ten set pieces add one enemy type after another, then the loops turn harder.</p></div>
+    </header>
+    <div class="wrap">
+      <ol class="timeline">
+        <li><span class="w">W01</span><b>First Contact</b><span class="new">+ scout</span></li>
+        <li><span class="w">W02</span><b>Dive Test</b><span class="new">+ kamikaze</span></li>
+        <li><span class="w">W03</span><b>Heavy Lift</b><span class="new">+ bomber</span></li>
+        <li><span class="w">W04</span><b>Split Decision</b><span class="new">+ splitter, swarmlet, tether</span></li>
+        <li class="boss"><span class="w">W05</span><b>Carrier Inbound</b><span class="new">+ carrier</span></li>
+        <li><span class="w">W06</span><b>Pincer</b><span class="new">+ hunter, armour, runner</span></li>
+        <li><span class="w">W07</span><b>Bomb Run</b><span class="new">+ decoy</span></li>
+        <li><span class="w">W08</span><b>Dive Bombers</b><span class="new">+ jammer</span></li>
+        <li><span class="w">W09</span><b>Full Spectrum</b>Eight types</li>
+        <li class="boss"><span class="w">W10</span><b>Carrier Prime</b>Carrier again</li>
+        <li class="loop"><span class="w">W11&ndash;20</span><b>Loop 1: Night</b>More drones, sharper skill</li>
+        <li class="loop"><span class="w">W21&ndash;30</span><b>Loop 2: Gale</b>A jammer every wave</li>
+        <li class="loop"><span class="w">W31+</span><b>Loop 3: Black Storm</b>Night storm, elite hunters</li>
+      </ol>
+      <ul class="points">
+        <li><strong>You lose</strong> when Brindle Hollow or Kessler falls below 35%.</li>
+        <li><strong>Down a carrier</strong> and every standing building repairs by 35%.</li>
+              </ul>
+    </div>
+  </section>
+
   <nav class="pager" aria-label="Pages">
     <div class="wrap">
       <a class="btn pager-prev" href="index.html" rel="prev"><span class="pager-dir">Previous</span>Home</a>
-      <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
+      <a class="btn btn-play btn-play-sm" href="./play/">Play</a>
       <a class="btn pager-next" href="assets.html" rel="next"><span class="pager-dir">Next</span>Field guide</a>
     </div>
   </nav>
@@ -373,9 +364,8 @@
 </main>
 
 <footer class="foot">
-  <div class="fg">
-    <div class="giant">
-      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+  <div class="fband">
+    <div class="fmark"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
         <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
           <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
           <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
@@ -383,38 +373,22 @@
           <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
         </g>
         <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
-      </svg>
-    </div>
-    <div class="cta">
-      <div>
-        <p class="label">Ready on the pad</p>
-        <h2>Launch.<br>Hunt.<br>Ram.</h2>
-        <a class="btn btn-play" href="./play/">Play in browser</a>
-      </div>
-      <nav aria-label="Footer">
-        <ul>
-          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
-          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
-          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
-          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
-          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
-          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
-        </ul>
-      </nav>
-    </div>
+      </svg></div>
+    <div class="fcta"><p class="label">Ready on the pad</p><h2>Launch. Hunt. Ram.</h2></div>
+    <a class="btn btn-play btn-big" href="./play/">Play</a>
   </div>
-  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
+  <nav class="frow" aria-label="Footer">
+    <ul>
+      <li><a href="index.html">Home</a></li>
+      <li><a href="how-to-play.html" aria-current="page">How to play</a></li>
+      <li><a href="assets.html">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by <a href="https://threejs.org/">Three.js</a> (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
 </div>
-<a class="to-top" href="#top">Top</a>
-<script>
-/* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */
-(function () {
-  var b = document.querySelector('.to-top'); if (!b) return;
-  document.documentElement.classList.add('js-top');
-  function u() { b.classList.toggle('show', window.scrollY > 700); }
-  window.addEventListener('scroll', u, { passive: true }); u();
-})();
-</script>
 </body>
 </html>
