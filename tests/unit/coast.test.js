@@ -68,3 +68,7 @@ test('Long Watch texts take the loaded map\'s names (valley here)', () => {
   assert.match(ENDLESS.briefing[0], /the valley/);
   assert.match(ENDLESS.rules.lose[0], /Brindle Hollow or Kessler/);
 });
+
+test('coast HUD sub-lines: no phase is named like its mission', () => {
+  for (const m of COAST) for (const ph of m.phases) assert.notEqual(String(ph.name).toLowerCase(), m.name.toLowerCase(), `${m.id} phase ${ph.id}`);
+});

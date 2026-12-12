@@ -12,7 +12,9 @@ import { safeSpawn } from '../missions/spawn.js';
 // Per-map overrides of the tuning below (Long Watch runs on any map). The coast's skill spread was narrow (every
 // pilot fell at wave 7..12 to bombers on the terminal): more site damage, more kill-share repair, so a pilot who
 // stops more of each wave lasts longer and one who stops few goes sooner.
-export const MAP_TUNE = { coast: { siteScale: 2.4, clearRepair: 0.85 } };
+// bomberRepair: fraction of max hp every standing building gets back when the pilot downs a bomber (the coast is
+// lost to bombers on the terminal; this makes each bomber stopped worth a visible patch).
+export const MAP_TUNE = { coast: { siteScale: 2.4, clearRepair: 0.85, bomberRepair: 0.12 } };
 const T = registerTuning('waves', {
   firstCountdown: 5,      // s before wave 1
   breather: 12,           // s between waves (from wave:clear)
@@ -232,6 +234,12 @@ export function createWaves(game) {
       const c = e.parent;
       c.kTimer = Math.max(c.kTimer || 0, T.podSilence); c.pTimer = Math.max(c.pTimer || 0, T.podSilence);
       if (c.hTimer != null) c.hTimer = Math.max(c.hTimer, T.podSilence);
+    }
+    // a bomber downed (maps with bomberRepair): crews patch what still stands
+    const br = tun('bomberRepair');
+    if (p.byPlayer && e.type === 'bomber' && br > 0) {
+      const ts = game.world && game.world.targets;
+      if (ts) for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * br);
     }
     // a carrier downed: the crews get a long lull and patch everything that still stands
     if (p.byPlayer && e.type === 'carrier') {

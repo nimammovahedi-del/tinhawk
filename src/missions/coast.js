@@ -50,6 +50,8 @@ const seaRaid = (name, x, z, to) => ({ name, points: [[x, z], site(to)] });
 // From the Town quay: out through the harbour mouth, round the breakwater head, west under the cliffs and
 // through the sea arch off Corran Head, east along the shore to the creek mouth, under Sallow Creek Bridge and up
 // the creek. Then three slow scouts over the basin. Nothing shoots back.
+/** The arch is a course ring when the scripted pilots can fly it (probe), else an optional bonus ring. */
+const ARCH_IN_COURSE = globalThis.process?.env?.K1_ARCH === '1';
 function harbourCourse(M) {
   const g = [];
   const mouth = M.landmark('harbourMouth') || v(0, 8, 380), head = M.landmark('breakwater') || v(74, 5, 430);
@@ -59,7 +61,12 @@ function harbourCourse(M) {
   g.push({ label: 'CLIFFS', pos: overSea(-330, 640, 26) });
   // round the sea stack off Corran Head, on its sea side (the arch itself is the optional line: see archRing)
   const st = M.landmarkData('stack'), sx = st?.pos?.x ?? -640, sz = st?.pos?.z ?? 745;
-  g.push({ label: 'ROUND THE STACK', pos: overSea(sx + 10, sz + 95, 26) });
+  const ar = ARCH_IN_COURSE ? archRing(M) : null;
+  if (ar) {
+    // the arch as a course ring, with a line-up ring 150 m short of it on its line
+    g.push({ label: 'ARCH LINE-UP', pos: overSea(ar.pos.x - ar.ux * 150, ar.pos.z - ar.uz * 150, 13), yaw: ar.yaw, fixed: true });
+    g.push({ label: 'SEA ARCH', pos: ar.pos, yaw: ar.yaw, radius: ar.radius, fixed: true });
+  } else g.push({ label: 'ROUND THE STACK', pos: overSea(sx + 10, sz + 95, 26) });
   g.push({ label: 'OFF THE TOWN', pos: overSea(-100, 480, 14) });
   g.push({ label: 'CREEK MOUTH', pos: overSea(700, 430, 9) });
   const B = LAYOUT.bridge;
@@ -112,13 +119,13 @@ const k1 = {
     'player:destroyed': M => { if (M.isOpen('clean')) M.failObjective('clean'); M.say('Crash. Relaunch: the next ring is still lit.', 'warn'); },
   },
   phases: [
-    { id: 'course', name: 'Harbour lines', straggle: false,
+    { id: 'course', name: 'Ring course', straggle: false,
       enter(M) {
         const g = harbourCourse(M);
         M.vars.total = g.length;
         const o = M.objective('course'); if (o) { o.total = g.length; o.text = `Fly all ${g.length} rings in order`; }
         g.forEach((r, i) => M.gate(`h${i + 1}`, r.pos, { radius: r.radius, yaw: r.yaw, label: `${i + 1} ${r.label}`, index: i, ordered: true }));
-        const ar = archRing(M);
+        const ar = ARCH_IN_COURSE ? null : archRing(M);
         if (ar) M.gate('arch', ar.pos, { radius: ar.radius, yaw: ar.yaw, label: 'ARCH', ordered: false, marker: false });
         const br = bridgeRing();
         if (br) M.gate('under', br.pos, { radius: br.radius, yaw: br.yaw, label: 'UNDER', ordered: false, marker: false });
@@ -190,7 +197,7 @@ const k2 = {
   objectives: [
     { id: 'raids', text: `Break ${FOG_RAIDS.length} raids`, kind: 'primary', total: FOG_RAIDS.length },
     { id: 'sites', text: 'Both sites above 75%', kind: 'bonus' },
-    { id: 'light', text: 'Down 6 the light found', kind: 'bonus', total: 6 },
+    { id: 'light', text: 'Down 6 caught in the beam', kind: 'bonus', total: 6 },
   ],
   outro: 'Fog is lifting. Nothing got through we did not see. Good ears, Needle.',
   setup(M) { M.vars.marked = new Map(); M.vars.lit = 0; },
@@ -239,7 +246,7 @@ const k2 = {
     }
   },
   phases: [
-    { id: 'fog', name: 'Fog watch', escalate: false,
+    { id: 'fog', name: 'Raids in the fog', escalate: false,
       enter(M) {
         FOG_RAIDS.forEach((r, i) => M.after(r.at, M2 => {
           const n = M2.assist ? Math.max(1, Math.round(r.count * 0.75)) : r.count;
@@ -464,7 +471,7 @@ const k4 = {
       },
       done: M => convoyAt(M) >= M.vars.bridgeS + 40,
     },
-    { id: 'quay', name: 'Coast road', intensity: 0.1, escalate: false,
+    { id: 'quay', name: 'Quay road', intensity: 0.1, escalate: false,
       enter(M) {
         M.say('Over the bridge. Bomber off the sea for the column, and a second runner on the road.', 'warn');
         M.spawn({ type: 'bomber', count: 1, sector: 'sea', target: pickAlive('convoy'), tag: 'b', fixed: true, onSpawn: (M2, e) => slowed(M2, e) });
@@ -496,7 +503,7 @@ const k5 = {
   conditions: 'night', pads: ['pad-a', 'pad-c', 'pad-d'], sites: ['relay', 'village'], siteFail: { relay: 0.3, village: 0.35 }, airframes: 5, grace: 4,
   mapRoutes: [],
   mapPoints: [...JAM5.map(([x, z]) => ({ x, z, label: 'Jammer', kind: 'point' })), { x: padAt('pad-c')[0], z: padAt('pad-c')[1], label: 'Restart: land', kind: 'goal' }, { x: LIGHT_XZ[0], z: LIGHT_XZ[1], label: 'Corran Light', kind: 'point' }],
-  skill: 0.45, elite: false, siteDamage: 0.8, par: { time: 360 }, limit: 720,
+  skill: 0.45, elite: false, siteDamage: 0.8, par: { time: 360 }, limit: 600,
   rateTime: M => ({ label: 'Light back', frac: M.vars.relitT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.relitT - 120) / 180)), tip: 'Take the jammers in a loop, nearest first, and land on Corran Head straight after the last one.' }),
   stat: M => (M.vars.relitT == null ? 'dark' : `lit at ${Math.floor(M.vars.relitT / 60)}:${String(Math.round(M.vars.relitT % 60)).padStart(2, '0')}`),
   medalPoints: [6200, 7150],          // from the 6-seed honest-pilot matrix on the coast (standard airframe)
@@ -506,7 +513,7 @@ const k5 = {
     'site:village': 'Some of the raid goes for the town: cut it off over the harbour mouth.',
     airframes: 'With the jammers up your link is weak far from the headland: stay close to it until they are down.',
   },
-  rules: { win: 'down the jammers, restart the relay on the Corran Head pad, hold the light for 2:00', lose: ['Corran Head below 30%', 'Gullhaven below 35%', 'all five airframes lost'], length: '6 to 11 minutes' },
+  rules: { win: 'down the jammers, restart the relay on the Corran Head pad, hold the light for 2:00', lose: ['Corran Head below 30%', 'Gullhaven below 35%', 'all five airframes lost'], length: '5 to 10 minutes' },
   briefing: [
     'Night, and the Corran Light is out. Jammers have settled round the headland and smothered the relay: your link is weak until they are gone. They are marked.',
     'Down all of them, then land on the Corran Head pad and hold five seconds to restart the relay. With the light back on, the raiders will come for it: hold the headland for two minutes.',
@@ -533,9 +540,19 @@ const k5 = {
   phases: [
     { id: 'jam', name: 'Jammers', escalate: false,
       enter(M) {
-        M.vars.jams.forEach(([x, z], i) => M.spawn({ type: 'jammer', count: 1, pos: v(x, Math.max(heightAt(x, z), WATER_LEVEL) + 70, z), tag: 'jam5', delay: i * 2, skill: 0.35 + 0.05 * i, fixed: true, mark: 'JAMMER' }));
+        M.vars.jams.forEach(([x, z], i) => M.spawn({ type: 'jammer', count: 1, pos: v(x, Math.max(heightAt(x, z), WATER_LEVEL) + 70, z), tag: 'jam5', delay: i * 2, skill: M.assist ? 0.15 : 0.3 + 0.05 * i, fixed: true, mark: 'JAMMER',
+          // reduced threat: slower and one ram each
+          onSpawn(M2, e) { if (M2.assist) tireJammer(e); } }));
         M.spawn({ type: 'scout', count: 2, sector: 200, target: 'village', tag: 'j', delay: 40, interval: 3 });
         M.spawn({ type: 'kamikaze', count: 2, sector: 250, target: 'relay', tag: 'j', delay: 80, interval: 4 });
+      },
+      update(M) {
+        // jammers on station a long time run their batteries down: after 4:00 the rest are slower and go down
+        // to one ram (a pilot who cannot catch them at night still can then; the radio says so)
+        if (M.vars.tired || M.phaseTime < 240) return;
+        M.vars.tired = true;
+        for (const e of M.game.enemies?.list || []) if (e.alive && e.tag === 'jam5') tireJammer(e);
+        M.say('Their batteries are fading: the jammers are slower now. One ram each.', 'info');
       },
       done: M => (M.vars.jamK || 0) >= M.vars.jams.length,
     },
@@ -568,6 +585,12 @@ const k5 = {
   ],
   finalize(M, ok) { M.despawn('h'); if (!ok) return; M.done('jammers'); M.done('restart'); M.done('hold'); if (M.isOpen('lamp')) M.done('lamp'); },
 };
+
+/** A tired jammer: slower, runs slower, one ram. */
+function tireJammer(e) {
+  if (e.def) e.def = { ...e.def, speed: (e.def.speed ?? 18) * 0.75, fleeSpeed: (e.def.fleeSpeed ?? 31) * 0.7 };
+  e.hp = Math.min(e.hp ?? 1, 1);
+}
 
 // ===================================================================== k6. Sea Carrier
 // A carrier comes in from the south-west on the sea route, round the breakwater head and into the harbour mouth,
@@ -608,8 +631,8 @@ const k6 = {
       M.vars.launched = true;
       M.after(8, M2 => launchSeaCarrier(M2));
       // raids on the town and the terminal while the carrier comes in: you cannot only chase pods
-      [[25, 'kamikaze', 3, 'village'], [55, 'scout', 3, 'plant'], [95, 'kamikaze', 3, 'village'], [140, 'bomber', 1, 'plant']].forEach(([t, type, n, site]) =>
-        M.after(t, M2 => { if (t === 140) M2.vars.raidsOut = true; M2.spawn({ type, count: M2.assist ? Math.max(1, n - 1) : n, sector: M2.range(130, 230), target: site, tag: 'r6', interval: 4, fixed: type === 'bomber', onSpawn: (M3, e) => slowed(M3, e) }); }));
+      [[40, 'scout', 2, 'plant'], [110, 'kamikaze', 3, 'village'], [150, 'kamikaze', 3, 'plant'], [190, 'bomber', 1, 'plant']].forEach(([t, type, n, site]) =>
+        M.after(t, M2 => { if (t === 190) M2.vars.raidsOut = true; M2.spawn({ type, count: M2.assist ? Math.max(1, n - 1) : n, sector: M2.range(130, 230), target: site, tag: 'r6', interval: 4, fixed: type === 'bomber', onSpawn: (M3, e) => slowed(M3, e) }); }));
       M.after(45, M2 => { M2.spawn({ type: 'tether', count: 1, sector: 160, target: 'plant', tag: 'teth', skill: 0.45, fixed: true, onSpawn(M3, e) { if (e.partner) { e.partner.tag = 'teth'; M3.vars.wing = e.partner; } } }); M2.say('Tether pair coming in for the terminal. Wait for the link to drop.', 'info'); });
       if (!M.assist) M.after(120, M2 => M2.spawn({ type: 'hunter', count: 1, sector: 'N', tag: 'h6', alt: [70, 100], skill: 0.45, fixed: true }));
     },
@@ -684,10 +707,10 @@ registerMissions(COAST, [k1, k2, k3, k4, k5, k6]);
 function archRing(M) {
   const arch = M.landmarkData('arch');
   if (!arch?.a || !arch?.b) return null;
-  // the clear part of the passage is a little towards the stack (t = 0.65 along the span; probe: open 4..20 m)
-  const T = 0.65, mx = arch.a[0] + (arch.b[0] - arch.a[0]) * T, mz = arch.a[1] + (arch.b[1] - arch.a[1]) * T, dx = arch.b[0] - arch.a[0], dz = arch.b[1] - arch.a[1];
+  // the middle of the passage (the world builder opened it to 20 m; best line (-618, 12, 702))
+  const T = 0.5, mx = arch.a[0] + (arch.b[0] - arch.a[0]) * T, mz = arch.a[1] + (arch.b[1] - arch.a[1]) * T, dx = arch.b[0] - arch.a[0], dz = arch.b[1] - arch.a[1];
   let nx = dz, nz = -dx; if (nx > 0) { nx = -nx; nz = -nz; }
-  return { label: 'SEA ARCH', pos: v(mx, WATER_LEVEL + 12, mz), yaw: Math.atan2(nx, nz), radius: 6 };
+  return { label: 'SEA ARCH', pos: v(mx, WATER_LEVEL + 12, mz), yaw: Math.atan2(nx, nz), radius: 7, ux: nx / Math.hypot(nx, nz), uz: nz / Math.hypot(nx, nz) };
 }
 /** The gap under Sallow Creek Bridge as an optional ring (no marker), flown upstream (north). */
 function bridgeRing() {

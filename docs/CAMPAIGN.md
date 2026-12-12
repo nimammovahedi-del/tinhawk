@@ -417,6 +417,12 @@ Mode changes (`src/systems/waves.js`, tuning `waves.*`):
   - Runners use `routes.convoy`.
   - Bests are kept per map: `score.longWatchBests(mapId = loaded map)`. The valley keeps the old key `fpv-interceptor-longwatch`; other maps use `fpv-interceptor-longwatch-<mapId>`. `recordLongWatch` stores under the loaded map and the `longwatch:record` event carries `map`.
 - **Briefing map:** k1–k6 declare `mapRoutes` and `mapPoints`, built from the coast definition itself (`getMap('coast')`), so they are right whichever map is loaded. k1 has its numbered ring course with the arch as a bonus point. k2 and k3 have their raid directions plus the light, the beacon, the freighter and the crane gaps. k4 has the `convoy` road with its start and gate. k5 has the jammers and the restart pad. k6 has the `sea` route and where the carrier parks.
+- **Small round after the arch fix:**
+  - HUD sub-lines: k1–k6 phase names differ from the mission name ('Ring course', 'Raids in the fog', 'Quay road'...). A unit test checks this.
+  - The k1 arch ring sits at the builder's best line (t 0.5, y 12, radius 7). It stays a bonus: with `K1_ARCH=1` (the arch as a course ring) average wins 6/6, but weak and strong crash out 0/6.
+  - k5 jammers are slower and take one ram each under reduced threat, and for everyone after 4:00 in the jammer phase ("batteries fading"). The time limit is 10:00.
+  - Escort picking: a strong pilot with a friendly marker up also takes anything within 150 m of the column first (−450), so it no longer ignores swarm packs on the trucks.
+  - Coast Long Watch: `MAP_TUNE.coast.bomberRepair = 0.12` gives every standing building 12 % of its max hp back per bomber the pilot downs.
 - **Per-map Long Watch tuning:** `MAP_TUNE` in `waves.js` (`{ coast: { siteScale, clearRepair } }`) overrides `siteScale` and `clearRepair` for the loaded map.
 - **Escort picking:** a strong (priority) pilot with a friendly marker up weighs threats to the column more (`dt × 1.4` instead of `× 0.8`).
 - **Harness:** run `TINHAWK_MAP=coast node tests/pilots.mjs k1,k2 weak,average,strong 6`, or `endless`. `tests/unit/helpers.js` publishes `world.map` like `world.js`. The pilot ignores Long Watch targets outside the radio link (88 % of the mast's or a repeater's range): on the coast the mast does not reach the north-east moor.

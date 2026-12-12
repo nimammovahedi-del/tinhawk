@@ -105,7 +105,7 @@ export function createAutopilot(game) {
       const armour = e.def?.armorSpeed && !P.diveSetup ? (p.flight.boostCharge > 0.5 && P.boost ? 0 : 400) : 0;   // a smart pilot sets up a dive instead
       let s;
       if (P.pick === 'nearest') s = dp;
-      else if (P.pick === 'priority') s = dp + dt * (escorting ? 1.4 : 0.8) + armour - (P.prio?.[e.type] || 0) * 250 + (ap.target === e ? -150 : 0);   // escorting: threats to the column first
+      else if (P.pick === 'priority') s = dp + dt * (escorting ? 1.4 : 0.8) + armour - (P.prio?.[e.type] || 0) * 250 + (ap.target === e ? -150 : 0) - (escorting && dt < 150 ? 450 : 0);   // escorting: anything on the column first, swarm packs too
       else s = dp + dt * 1.2 + armour + (ap.target === e ? -120 : 0);
       if (objE && P.pick !== 'nearest' && (e === objE || e.parent === objE)) s -= 300;
       if (e.tag === 'teach' && !P.smart) s += 600;     // the radio calls it optional: only a confident pilot goes for it
