@@ -109,6 +109,7 @@ export function createAudio(game, options = {}) {
   const lastPlayed = Object.create(null);
   const cache = new Map();            // AudioParam -> last value (skip redundant automation)
   const live = [];                    // end times of running one-shots (voice cap)
+  let sfxKillUntil = 0, lastGateState = '';   // menu gate: see update()
   const locks = new Set();            // hunters currently locked on
   const franticAt = new WeakMap();    // tether survivor -> audio time it went frantic (its whine rises from there)
   const unsub = [];
@@ -990,9 +991,16 @@ export function createAudio(game, options = {}) {
     if (!built) return;
     try {
       applyMaster();
-      const paused = game.state === 'paused';
-      set(N.sfx.gain, T.sfx, 0.05); set(N.alarm.gain, T.alarms, 0.05); set(N.static.gain, T.static, 0.05);
-      set(N.radio.gain, paused ? 0 : T.radio, 0.03); set(N.thunderG.gain, paused ? 0 : 1, 0.03);
+      const st = game.state, paused = st === 'paused', inPlay = st === 'playing';
+      const after = st === 'debrief' || st === 'gameover';          // the result stings and last radio line may finish
+      const gate = inPlay || after;
+      // Leaving a run for the menus: one-shots already scheduled (klaxons, bombs, radio) must not play on over the menu.
+      if (!gate && !paused && lastGateState !== st) { let end = 0; for (const e of live) if (e > end) end = e; sfxKillUntil = Math.min(end, ctx.currentTime + 8); }
+      lastGateState = st;
+      const sfxOff = paused || (!gate && ctx.currentTime < sfxKillUntil);
+      // A pause silences every bus (resuming lets a long sound carry on); the menus keep only the click bus.
+      set(N.sfx.gain, sfxOff ? 0 : T.sfx, 0.03); set(N.alarm.gain, gate ? T.alarms : 0, 0.03); set(N.static.gain, gate ? T.static : 0, 0.03);
+      set(N.radio.gain, gate ? T.radio : 0, 0.03); set(N.thunderG.gain, inPlay ? 1 : 0, 0.03);
       if (!offline && ctx.state !== 'running') return;
       if (game.state !== 'playing') { if (paused) { muteLayers(); wasPaused = true; } else if (layersOn) silenceLayers(); return; }
       if (wasPaused) { wasPaused = false; fastUntil = ctx.currentTime + 0.4; }   // snap back quickly after a pause
