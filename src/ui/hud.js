@@ -6,7 +6,7 @@
 // radio), mission markers on screen and on the scope, dynamic site bars, airframes, g, wind, flight mode,
 // skill pops, hunter lock, jamming, armour deflect. Everything reads game.* lazily and tolerates missing data.
 import { Vector3 } from 'three';
-import { LAYOUT } from '../world/layout.js';
+import { LAYOUT, MAP } from '../world/layout.js';
 import { TUNING } from '../config.js';
 import { keysOf, keyLabel, getKeysVersion } from '../core/input.js';
 
@@ -34,7 +34,18 @@ const TYPES = {
   runner: { name: 'RUNNER', danger: 1.6, radar: 3.2 },
 };
 const SITE_IDS = ['village', 'plant', 'relay'];
-const SITE_SHORT = { village: 'VILLAGE', plant: 'PLANT', relay: 'RELAY', bridge: 'BRIDGE', convoy: 'CONVOY' };
+// site names on the HUD come from the active map: a short form per map, else the first word of the site's name
+const SHORT_BY_MAP = {
+  valley: { village: 'VILLAGE', plant: 'PLANT', relay: 'RELAY', bridge: 'BRIDGE' },
+  coast: { village: 'TOWN', plant: 'TERMINAL', relay: 'HEAD', bridge: 'BRIDGE' },
+};
+const TINY_BY_MAP = {
+  valley: { village: 'VLG', plant: 'PWR', relay: 'RLY', bridge: 'BRG' },
+  coast: { village: 'TWN', plant: 'TRM', relay: 'HED', bridge: 'BRG' },
+};
+const MAP_ID = (MAP && MAP.id) || 'valley';
+const SITE_SHORT = { convoy: 'CONVOY' };
+for (const id in LAYOUT.sites) SITE_SHORT[id] = (SHORT_BY_MAP[MAP_ID] || {})[id] || String(LAYOUT.sites[id].name || id).split(/\s+/)[0].toUpperCase();
 const CAUSES = {
   ram: 'Wrecked in a collision', terrain: 'Crashed into terrain', building: 'Crashed into a structure',
   blast: 'Caught in a bomb blast', battery: 'Battery depleted', signal: 'Control signal lost', self: 'Self-destructed',
@@ -73,7 +84,8 @@ const OSD_EMPTY = 'rgba(255,255,255,.2)';
 const OSD_PACK_MAH = 1300;          // fictional pack size for the consumed-capacity counter
 const OSD_CELL_FULL = 4.2, OSD_CELL_EMPTY = 3.3;
 const OSD_CARD = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-const OSD_SITE = { village: 'VLG', plant: 'PWR', relay: 'RLY', bridge: 'BRG', convoy: 'CVY' };
+const OSD_SITE = { convoy: 'CVY' };
+for (const id in SITE_SHORT) if (id !== 'convoy') OSD_SITE[id] = (TINY_BY_MAP[MAP_ID] || {})[id] || SITE_SHORT[id].replace(/[AEIOU]/g, '').slice(0, 3) || SITE_SHORT[id].slice(0, 3);
 const RAD2DEG = 57.29578, DEG2RAD = 0.0174533;
 const pad2 = n => (n < 10 ? '0' : '') + n;
 const mmss = t => { t = Math.max(0, Math.floor(t)); return pad2(Math.floor(t / 60)) + ':' + pad2(t % 60); };
@@ -208,7 +220,7 @@ export function createHud(game) {
     let sub = '';
     if (e && e.integrity) {
       const i = e.integrity;
-      sub = 'VILLAGE ' + Math.round((i.village || 0) * 100) + '%  PLANT ' + Math.round((i.plant || 0) * 100) + '%  RELAY ' + Math.round((i.relay || 0) * 100) + '%';
+      sub = SITE_SHORT.village + ' ' + Math.round((i.village || 0) * 100) + '%  ' + SITE_SHORT.plant + ' ' + Math.round((i.plant || 0) * 100) + '%  ' + SITE_SHORT.relay + ' ' + Math.round((i.relay || 0) * 100) + '%';
     }
     setBanner('WAVE CLEAR', sub, 2.8, false);
   });

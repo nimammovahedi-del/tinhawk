@@ -7,6 +7,7 @@ import { LAYOUT } from '../world/layout.js';
 import { heightAt, RIVER, LAKE, GORGE, lakeField, WATER_LEVEL } from '../world/terrain.js';
 import { MISSIONS, missionById } from '../missions/missions.js';
 import { markSvg } from './brand.js';
+import { listMaps, ACTIVE_MAP } from '../world/maps/index.js';
 import { applyKeys, keysOf, defaultKeysOf, keyLabel, REBINDABLE, RESERVED_KEYS } from '../core/input.js';
 
 const THEMES = [['A', 'Sunrise'], ['B', 'Analog feed'], ['C', 'Toon'], ['D', 'Neon']];
@@ -145,7 +146,54 @@ export function createMenus(game) {
   let packSel = 1, lwPlace = 0, lwPlaceT = 0;
   if (game.events) game.events.on('longwatch:record', p => { lwPlace = (p && p.place) || 0; lwPlaceT = performance.now(); });
   const isChallenge = id => { const d = missionById(id); return !!d && d.kind === 'challenge'; };
-  const packOf = id => { const d = missionById(id); return d && d.pack === 2 ? 2 : 1; };
+  const packOf = id => { const d = missionById(id); return d && d.pack != null ? d.pack : 1; };
+  // ---- maps (game.maps; the active map is fixed per page load, another map is a reload)
+  const activeMap = () => (game.maps && game.maps.active) || (ACTIVE_MAP && ACTIVE_MAP.id) || 'valley';
+  function mapsList() { try { const l = game.maps && game.maps.list ? game.maps.list() : listMaps(); return l && l.length ? l : listMaps(); } catch (e) { return listMaps(); } }
+  const mapInfo = id => mapsList().find(m => m.id === id) || { id, name: cap(id), description: '', sites: [] };
+  /** The map a mission plays on; null = any map (Long Watch). */
+  function missionMapOf(id) {
+    if (id === 'endless') return null;
+    try { if (game.maps && game.maps.missionMap) { const m = game.maps.missionMap(id); if (m !== undefined) return m; } } catch (e) { /* fall through */ }
+    const d = missionById(id); return d ? (d.map === null ? null : d.map || 'valley') : 'valley';
+  }
+  /** Which map a pack belongs to: its own `map`, else the map of its first mission. */
+  function packMap(p) {
+    if (p && p.map) return p.map;
+    const l = campaignList(p ? p.id : 1); return (l[0] && (l[0].map || missionMapOf(l[0].id))) || 'valley';
+  }
+  function packsFor(mapId) {
+    const ps = packList() || [{ id: 1, name: 'Campaign', unlocked: true, lockText: null, total: campaignList(1).length, done: campaignList(1).filter(m => m.done).length }];
+    return ps.filter(p => packMap(p) === mapId);
+  }
+  const challengesFor = mapId => challengeList().filter(c => (c.map || missionMapOf(c.id) || 'valley') === mapId);
+  /** Long Watch table for one map: score.longWatchBests(mapId) when it knows maps, else the shared table on the active map only. */
+  function lwBestsFor(mapId) {
+    try {
+      const sc = game.systems && game.systems.score; if (!sc || !sc.longWatchBests) return [];
+      const rows = sc.longWatchBests(mapId) || [];
+      if (rows.length && rows[0].map === undefined && mapId !== activeMap()) return [];
+      return rows;
+    } catch (e) { return []; }
+  }
+  const imgOf = id => new URL('./img/map-' + id + '.jpg', import.meta.url).href;
+  /** Load another map (a page reload). `ui` reopens a page there: 'briefing:k1', 'missions:lw'. */
+  function goMap(mapId, missionId, ui) {
+    let url = game.maps && game.maps.url ? game.maps.url(mapId, missionId || undefined) : 'index.html' + (mapId === 'valley' ? '' : '?map=' + mapId) ;
+    if (ui) url += (url.includes('?') ? '&' : '?') + 'ui=' + encodeURIComponent(ui);
+    show('loading', { map: mapId, mission: missionId });
+    setTimeout(() => { location.href = url; }, 80);   // let the loading panel paint first
+  }
+  // a reload from goMap() opens the page it asked for instead of the title
+  let bootUi = null;
+  try {
+    const q = new URLSearchParams(location.search), u = q.get('ui');
+    if (u) {
+      const i = u.indexOf(':'); bootUi = { view: i < 0 ? u : u.slice(0, i), arg: i < 0 ? '' : u.slice(i + 1) };
+      q.delete('ui'); const qs = q.toString(); history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
+    }
+  } catch (e) { bootUi = null; }
+  let mapSel = null;
   function packList() { try { return game.campaign && game.campaign.packs ? game.campaign.packs() : null; } catch (e) { return null; } }
   function challengeList() { try { return game.campaign && game.campaign.challenges ? game.campaign.challenges() || [] : []; } catch (e) { return []; } }
   function lwBests() { try { const sc = game.systems && game.systems.score; return sc && sc.longWatchBests ? sc.longWatchBests() || [] : []; } catch (e) { return []; } }
@@ -318,15 +366,44 @@ export function createMenus(game) {
           ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
         </table>
         ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
-        <div class="fm-row">${launchRow(id, p => btn('Back', 'challenges', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
+        <div class="fm-row">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
       </div>${hints('back')}`;
+  }
+
+  /** The Long Watch tab of a map page: what it is on this map and the personal bests there. */
+  function lwSection(mapId, rows) {
+    const m = mapInfo(mapId), names = (m.sites || []).map(x => x.name);
+    const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('');
+    return `<div class="fm-lwcard">
+        <p class="fm-kicker">Endless waves on ${esc(m.name)}</p>
+        <p class="fm-sub">Hold ${esc(list || 'the sites')} against wave after wave. The watch ends when a site falls; every few waves a heavier raid comes in.</p>
+        <h3 class="fm-h3">Personal bests on ${esc(m.name)}</h3>
+        ${bestsTable(rows || lwBestsFor(mapId), -1)}
+      </div>`;
+  }
+  function chalCards(list) {
+    const allLocked = list.length && list.every(c => !c.unlocked);
+    let cards = '';
+    for (const c of list) {
+      const lock = !c.unlocked, n = String(c.id || '').replace(/^c/i, '');
+      cards += `<button class="fm-card fm-chal fm-nav${lock ? ' fm-locked' : ''}${c.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(c.id)}">
+          <span class="fm-num">C${esc(n)}</span>
+          <span class="fm-cname">${esc(c.name)}</span>
+          <span class="fm-crule">${esc(nb(c.rule || ''))}</span>
+          <span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>
+          <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span>${allLocked ? '' : `<span class="fm-funlock">${esc(c.lockText || '')}</span>`}` : medal(c.medal) + `<span class="fm-cbest">${c.bestStat ? esc(c.bestStat) : c.best ? 'BEST ' + fmt(c.best) : c.done ? 'DONE' : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}`}</span>
+        </button>`;
+    }
+    return `<p class="fm-sub">Short runs of two to three minutes, one airframe, one rule. Break the rule and the card ends at once.</p>
+        ${allLocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(list[0].lockText || 'not open yet')}</p>` : ''}
+        <div class="fm-cards">${cards}</div>`;
   }
 
   function failText(r) {
     const t = r.reasonText;
     if (t && !/^Mission (failed|complete)\.?$/i.test(t)) return t;
     const c = String(r.reason || '');
-    const known = { airframes: 'No airframes left', convoy: 'The convoy was lost', escaped: 'The runners got through', bridge: 'Brindle Bridge went down', carrier: 'The carrier got through', time: 'Out of time', signal: 'The link was lost' };
+    const known = { airframes: 'No airframes left', convoy: 'The convoy was lost', escaped: 'The runners got through', bridge: ((LAYOUT.sites.bridge && LAYOUT.sites.bridge.name) || 'The bridge') + ' went down', carrier: 'The carrier got through', time: 'Out of time', signal: 'The link was lost' };
     if (known[c]) return known[c];
     const sid = c.startsWith('site:') ? c.slice(5) : c;
     const site = LAYOUT.sites[sid];
@@ -342,14 +419,20 @@ export function createMenus(game) {
       const next = list.find(m => m.unlocked && !m.done) || list[0];
       const tw = GAME_TITLE.trim().split(/\s+/), tLast = tw.pop();
       const ch = challengeList(), chDone = ch.filter(c => c.done).length, chOpen = ch.some(c => c.unlocked);
+      const maps = mapsList(), am = mapInfo(activeMap());
+      let allDone = 0, allTotal = 0;
+      for (const p of packList() || []) { allDone += p.done || 0; allTotal += p.total || 0; }
+      if (!allTotal) { allDone = done; allTotal = list.length; }
+      const firstRun = !list.some(m => m.done) && !allDone;
       return `${header('GROUND STATION', 'LINK STANDBY')}
       <div class="fm-panel fm-title">
-        <p class="fm-kicker">Valley defence // interceptor drone</p>
+        <p class="fm-kicker">Air defence // interceptor drone</p>
         <h1 class="fm-h1 fm-brandh">${markSvg('fm-mark', osd)}<span>${tw.length ? esc(tw.join(' ')) + ' <em>' + esc(tLast) + '</em>' : esc(tLast)}</span></h1>
         <p class="fm-premise">Hostile drones are raiding a quiet mountain valley. You fly a first-person interceptor: take off from a launch pad, hunt them down and <b>ram</b> them out of the sky before they reach what you defend. Land back on a pad to recharge.</p>
         <nav class="fm-menu">
-          ${btn(`Campaign <small>${done}/${list.length} complete${next ? ' - next: ' + esc(next.name) : ''}</small>`, 'campaign', 'data-primary')}
-          ${btn('Long Watch <small>endless waves, all three sites</small>', 'longwatch')}
+          ${firstRun ? btn(`Play <small>Start with ${esc((list[0] && list[0].name) || 'First Light')} on ${esc(mapInfo('valley').name)}</small>`, 'firstrun', 'data-primary data-id="' + esc((list[0] && list[0].id) || 'm1') + '"')
+            : btn(`Play <small>${maps.length} maps - ${allDone}/${allTotal} missions done${next && !next.done ? ' - next: ' + esc(next.name) : ''}</small>`, 'play', 'data-primary')}
+          ${btn(`Long Watch <small>endless waves on ${esc(am.name)}</small>`, 'longwatch')}
           ${ch.length ? btn(`Challenges <small>${chOpen ? `${chDone}/${ch.length} cleared, one rule each` : esc((ch[0] && ch[0].lockText) || 'locked')}</small>`, 'challenges') : ''}
           ${game.hangar ? btn(`Hangar <small>airframe: ${esc(frameName())}</small>`, 'hangar') : ''}
           ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
@@ -362,11 +445,57 @@ export function createMenus(game) {
       </div>${hints()}`;
     },
 
-    missions() {
-      const packs = packList();
-      if (packs) { const ps = packs.find(p => p.id === packSel); if (!ps) packSel = 1; } else packSel = 1;   // a locked pack still opens, view only
-      const list = campaignList(packSel), pk = packs && packs.find(p => p.id === packSel);
-      const tabs = packs && packs.length > 1 ? `<div class="fm-tabs" role="tablist">${packs.map(p => btn(`${esc(p.name)} <small>${p.unlocked ? p.done + '/' + p.total + ' done' : 'Locked: view only'}</small>`, 'pack',`data-id="${p.id}" role="tab" aria-selected="${p.id === packSel}"${p.id === packSel ? ' data-on' : ''}${p.unlocked ? '' : ' data-lockedtab'}`)).join('')}</div>` : '';
+    maps() {
+      const act0 = activeMap();
+      let cards = '';
+      for (const m of mapsList()) {
+        let d = 0, t = 0; for (const p of packsFor(m.id)) { d += p.done || 0; t += p.total || 0; }
+        const lw = lwBestsFor(m.id), wave = lw.reduce((a, r) => Math.max(a, r.wave || 0), 0);
+        cards += `<button class="fm-card fm-mapcard fm-nav" data-act="map" data-id="${esc(m.id)}">
+          <span class="fm-mapimg"><img src="${imgOf(m.id)}" alt="" onerror="this.remove()"><span class="fm-maptag">${m.id === act0 ? 'LOADED' : 'LOADS ON LAUNCH'}</span></span>
+          <span class="fm-cname">${esc(m.name)}</span>
+          <span class="fm-tag">${esc(m.description || '')}</span>
+          <span class="fm-msites">${(m.sites || []).map(x => `<i>${esc(x.name)}</i>`).join('')}</span>
+          <span class="fm-cfoot"><span class="fm-cbest">MISSIONS ${d}/${t}</span><span class="fm-cbest">LONG WATCH ${wave ? 'BEST WAVE ' + wave : 'NOT FLOWN'}</span></span>
+        </button>`;
+      }
+      return `${header('PLAY // CHOOSE A MAP', 'LOADED: ' + esc(mapInfo(act0).name).toUpperCase())}
+      <div class="fm-panel fm-wide">
+        <p class="fm-sub">Each map has its own missions and its own Long Watch. A map other than the loaded one takes a few seconds to load when you launch.</p>
+        <div class="fm-cards fm-mapcards">${cards}</div>
+        <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
+      </div>${hints('back')}`;
+    },
+
+    loading(data) {
+      const m = mapInfo((data && data.map) || 'valley');
+      return `${header('LINK // RETUNING', 'LOADING')}
+      <div class="fm-panel fm-narrow fm-loading" style="width:min(560px,92vw)">
+        ${markSvg('fm-mark fm-loadmark', osd)}
+        <h1 class="fm-big">Loading ${esc(m.name)}</h1>
+        <p class="fm-sub">${data && data.mission === 'endless' ? 'Long Watch starts as soon as the map is up.' : 'The map loads fresh: a few seconds.'}</p>
+        <div class="fm-loadbar"><i></i></div>
+      </div>`;
+    },
+
+    missions(data) {
+      if (data && data.map) mapSel = data.map;
+      if (data && data.tab != null) packSel = data.tab;
+      const maps = mapsList(); if (!mapSel || !maps.some(m => m.id === mapSel)) mapSel = activeMap();
+      const mp = mapInfo(mapSel), here = mapSel === activeMap();
+      const packs = packsFor(mapSel), chs = challengesFor(mapSel);
+      const ids = packs.map(p => p.id).concat(['lw'], chs.length ? ['chal'] : []);
+      if (!ids.some(x => String(x) === String(packSel))) packSel = packs.length ? packs[0].id : 'lw';
+      else packSel = ids.find(x => String(x) === String(packSel));
+      const pk = packs.find(p => p.id === packSel);
+      const list = pk ? campaignList(packSel) : [];
+      const tab = (label, sub, id, on, locked) => btn(`${esc(label)} <small>${sub}</small>`, 'pack', `data-id="${esc(id)}" role="tab" aria-selected="${on}"${on ? ' data-on' : ''}${locked ? ' data-lockedtab' : ''}`);
+      const lwB = lwBestsFor(mapSel), lwWave = lwB.reduce((a, r) => Math.max(a, r.wave || 0), 0);
+      const tabs = `<div class="fm-tabs" role="tablist">${packs.map(p => tab(p.name, p.unlocked ? p.done + '/' + p.total + ' done' : 'Locked: view only', p.id, p.id === packSel, !p.unlocked)).join('')}${tab('Long Watch', lwWave ? 'best wave ' + lwWave : 'endless waves', 'lw', packSel === 'lw')}${chs.length ? tab('Challenges', chs.filter(c => c.done).length + '/' + chs.length + ' cleared', 'chal', packSel === 'chal', chs.every(c => !c.unlocked)) : ''}</div>`;
+      let body = '';
+      if (packSel === 'lw') body = lwSection(mapSel, lwB);
+      else if (packSel === 'chal') body = chalCards(chs);
+      else {
       let cards = '';
       for (let li = 0; li < list.length; li++) {
         const m = list[li], lock = !m.unlocked, pm = list[li - 1];
@@ -383,20 +512,24 @@ export function createMenus(game) {
           ${m.assistOffered ? '<span class="fm-tag fm-note fm-assistnote">Reduced threat available</span>' : ''}
         </button>`;
       }
-      return `${header((packSel === 2 ? 'PACK 2' : 'CAMPAIGN') + ' // SELECT MISSION', 'MISSIONS ' + list.filter(m => m.done).length + '/' + list.length)}
-      <div class="fm-panel fm-wide">
+      body = `${pk && !pk.unlocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(pk.lockText || 'not open yet')}. Every mission can be read; none can be launched yet.</p>` : ''}
+        <div class="fm-cards">${cards}</div>`;
+      }
+      const tabName = packSel === 'lw' ? 'LONG WATCH' : packSel === 'chal' ? 'CHALLENGES' : packs.length > 1 ? String((pk && pk.name) || 'Campaign').toUpperCase() + ' // SELECT MISSION' : 'SELECT MISSION';
+      return `${header(esc(mp.name).toUpperCase() + ' // ' + esc(tabName), here ? 'MAP LOADED' : 'LOADS ON LAUNCH')}
+      <div class="fm-panel fm-wide fm-mapview">
         ${tabs}
-        ${pk && !pk.unlocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(pk.lockText || 'not open yet')}. Every mission can be read; none can be launched yet.</p>` : ''}
-        <div class="fm-cards">${cards}</div>
-        <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
-      </div>${hints('back')}`;
+        ${body}
+        <div class="fm-row">${packSel === 'lw' ? btn('Start watch', 'lwstart', `data-primary data-map="${esc(mapSel)}"`) : ''}${btn('Maps', 'play', 'data-back')}<span class="fm-hint" data-msg>${here ? '' : esc(mp.name) + ' loads when you launch.'}</span></div>
+      </div>${hints('maps')}`;
     },
 
     briefing(data) {
       const id = (data && data.id) || 'm1';
       const d = missionById(id) || {};
-      if (d.kind === 'challenge') return challengeBrief(id, d);
-      if (d.pack === 2) packSel = 2;
+      mapSel = missionMapOf(id) || activeMap();
+      if (d.kind === 'challenge') { packSel = 'chal'; return challengeBrief(id, d); }
+      packSel = d.pack != null ? d.pack : 1;
       const launch = padById((d.pads || [])[0]);
       const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
       const paras = d.briefing && d.briefing.length ? d.briefing
@@ -438,7 +571,7 @@ export function createMenus(game) {
         </div>
         <div class="fm-bcol fm-mapcol">
           <canvas class="fm-map" width="560" height="560" data-map="${esc(id)}"></canvas>
-          <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>River / lake</span>${lg}</div>
+          <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>${ACTIVE_MAP && ACTIVE_MAP.water && ACTIVE_MAP.water.sea ? 'Sea / creek' : 'River / lake'}</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
         <div class="fm-row fm-span">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')), game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : '')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
@@ -552,8 +685,7 @@ export function createMenus(game) {
       const st = data.stats || {};
       const score = st.score != null ? st.score : (game.systems && game.systems.score ? game.systems.score.score : 0);
       const best = Math.max(st.best || 0, bestScore(), score || 0);
-      const reasons = { plant: LAYOUT.sites.plant.name, village: LAYOUT.sites.village.name };
-      const reason = data.reason ? (reasons[data.reason] ? reasons[data.reason] + ' has fallen' : String(data.reason)) : 'The valley has fallen';
+      const ls = LAYOUT.sites || {}, reason = data.reason ? (ls[data.reason] && ls[data.reason].name ? ls[data.reason].name + ' has fallen' : String(data.reason)) : (activeMap() === 'valley' ? 'The valley has fallen' : 'The line has fallen');
       const by = st.byType || st.kills || {};
       let kills = '', total = 0;
       for (const k in by) { if (typeof by[k] !== 'number') continue; total += by[k]; kills += `<span><i>${esc(TYPE_NAMES[k] || k)}</i>${by[k]}</span>`; }
@@ -609,7 +741,7 @@ export function createMenus(game) {
       <div class="fm-panel fm-narrow" style="width:min(760px,94vw)">
         <p class="fm-kicker">Endless waves, all three sites</p>
         <h1 class="fm-big">Long Watch</h1>
-        <p class="fm-sub">Hold Brindle Hollow, Kessler Station and Relay Hill against wave after wave. The watch ends when a site falls. Every few waves a heavier raid comes in.</p>
+        <p class="fm-sub">Hold ${esc(Object.values(LAYOUT.sites || {}).filter(x => !x.extra).map(x => x.name).join(', ').replace(/, ([^,]*)$/, ' and $1'))} against wave after wave. The watch ends when a site falls. Every few waves a heavier raid comes in.</p>
         <h3 class="fm-h3">Personal bests</h3>
         ${bestsTable(b, -1)}
         <div class="fm-row">${btn('Start watch', 'endless', 'data-primary')}${btn('Back', 'title', 'data-back')}</div>
@@ -835,6 +967,19 @@ export function createMenus(game) {
     }
     return { routes, points };
   }
+  /** Named water and land features of a non-valley map for the briefing drawing: [text, x, z, align]. */
+  function mapLandmarks() {
+    const F = (ACTIVE_MAP && ACTIVE_MAP.features) || {}, out = [];
+    const mid = l => l && l.length ? l[Math.floor(l.length / 2)] : null;
+    if (ACTIVE_MAP && ACTIVE_MAP.water && ACTIVE_MAP.water.sea) {
+      const sz = F.shoreZ ? F.shoreZ(150) + 330 : 700; out.push(['Open sea', 150, Math.min(EXT - 60, sz)]);
+    }
+    if (F.BASIN) out.push(['Harbour basin', (F.BASIN.x0 + F.BASIN.x1) / 2, (F.BASIN.z0 + F.BASIN.z1) / 2]);
+    const rv = RIVER && RIVER.length ? RIVER[Math.floor(RIVER.length * 0.55)] : null;
+    if (rv && ACTIVE_MAP.water && ACTIVE_MAP.water.river) out.push([ACTIVE_MAP.id === 'coast' ? 'Sallow Creek' : 'River', rv[0] + 30, rv[1], 'left']);
+    const gz = mid(GORGE); if (gz) out.push([ACTIVE_MAP.id === 'coast' ? 'The Wyke' : 'Ravine', gz[0] - 40, gz[1], 'right']);
+    return out;
+  }
   let relief = null, reliefOsd = null;
   const EXT = 1080;  // map half-extent in metres (the play area plus the gorge exit)
   function reliefCanvas(isOsd) {
@@ -884,7 +1029,7 @@ export function createMenus(game) {
     ctx.strokeStyle = water; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.beginPath(); RIVER.forEach((p, i) => { const [x, y] = P(p[0], p[1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke();
     ctx.fillStyle = water; ctx.beginPath();
-    for (let a = 0; a <= 64; a++) {
+    if (!ACTIVE_MAP || !ACTIVE_MAP.water || ACTIVE_MAP.water.lake !== false) for (let a = 0; a <= 64; a++) {
       const t = a / 64 * Math.PI * 2; let r = 1;
       for (let k = 0; k < 12 && Math.abs(lakeField(LAKE.x + Math.cos(t) * LAKE.rx * r, LAKE.z + Math.sin(t) * LAKE.rz * r) - 1) > 0.01; k++) r /= lakeField(LAKE.x + Math.cos(t) * LAKE.rx * r, LAKE.z + Math.sin(t) * LAKE.rz * r);
       const [x, y] = P(LAKE.x + Math.cos(t) * LAKE.rx * r, LAKE.z + Math.sin(t) * LAKE.rz * r); if (a) ctx.lineTo(x, y); else ctx.moveTo(x, y);
@@ -988,9 +1133,12 @@ export function createMenus(game) {
       ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.stroke();
       label((osd ? s.name.toUpperCase() : s.name), x, y - r - 10, def ? hot : 'rgba(255,255,255,.8)', 'center');
     }
-    // other landmarks
-    label(osd ? 'KESTREL GAP' : 'Kestrel Gap', P(700, -720)[0] + 22, P(700, -720)[1], 'rgba(255,255,255,.85)');
-    label(osd ? 'LAKE MARROW' : 'Lake Marrow', P(LAKE.x, LAKE.z)[0], P(LAKE.x, LAKE.z)[1] + 46, 'rgba(255,255,255,.85)', 'center');
+    // other landmarks: per map (the valley's two as before; other maps from their feature data)
+    const lmc = 'rgba(255,255,255,.85)', up = t => (osd ? t.toUpperCase() : t);
+    if (activeMap() === 'valley') {
+      label(up('Kestrel Gap'), P(700, -720)[0] + 22, P(700, -720)[1], lmc);
+      label(up('Lake Marrow'), P(LAKE.x, LAKE.z)[0], P(LAKE.x, LAKE.z)[1] + 46, lmc, 'center');
+    } else for (const [t, x, z, al] of mapLandmarks()) { const [px, py] = P(x, z); label(up(t), px, py, lmc, al || 'center'); }
     // north + scale
     ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText('N', S - 22, 22); ctx.fillStyle = ink; ctx.fillText('N', S - 22, 22);
     ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(S - 22, 52); ctx.lineTo(S - 22, 34); ctx.moveTo(S - 28, 40); ctx.lineTo(S - 22, 33); ctx.lineTo(S - 16, 40); ctx.stroke();
@@ -1003,7 +1151,15 @@ export function createMenus(game) {
   // ------------------------------------------------------------ show / hide / focus
   const lastFocus = {};   // view -> focus selector, so Back returns to the item you came from
   function show(name, data) {
+    if (bootUi && name === 'title') {     // after a map reload: the page that asked for it
+      const b = bootUi; bootUi = null;
+      if (b.view === 'briefing' && missionById(b.arg)) { name = 'briefing'; data = { id: b.arg }; }
+      else if (b.view === 'missions') { name = 'missions'; data = { map: activeMap(), tab: b.arg || undefined }; }
+    }
     if (!views[name]) return;
+    if (name === 'title' || name === 'maps') {   // back in the menus: a page refresh should not restart the run the URL launched
+      try { const q = new URLSearchParams(location.search); if (q.has('mission')) { q.delete('mission'); const qs = q.toString(); history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash); } } catch (e) { /* ignore */ }
+    }
     applyTheme();
     if (api.current && api.current !== name && document.activeElement && root.contains(document.activeElement)) lastFocus[api.current] = focusKey(document.activeElement);
     const same = api.current === name;
@@ -1017,11 +1173,25 @@ export function createMenus(game) {
     if (cv) { drawMap(cv, cv.dataset.map); requestAnimationFrame(() => { if (cv.isConnected) drawMap(cv, cv.dataset.map); }); } // again once the stylesheet has sized it
     const key = prevFocus || (name !== 'briefing' && name !== 'debrief' ? lastFocus[name] : null);
     const restore = key && root.querySelector(key);
-    focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('.fm-nav'));
+    focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('[role="tab"][data-on]') || root.querySelector('.fm-nav'));
+    scrollCue();
     hangarViewSync();                                  // the hangar's 3D view lives only while its page is open
     if (!same || name !== 'padsetup') padCancel();
     if (name === 'padsetup' && !padLoop && hasPadSetup()) { padLoop = true; requestAnimationFrame(padTick); }
     startPadPoll(!same); // a new view ignores whatever was held when it opened; a re-render keeps repeats going
+  }
+  /** A panel whose content runs under its pinned action row shows "more below" until it is scrolled to the end. */
+  function scrollCue() {
+    const pn = root.querySelector('.fm-panel'); if (!pn || pn.classList.contains('fm-brief')) return;
+    const row = pn.querySelector(':scope > .fm-row:last-child'); if (!row) return;
+    let cue = row.querySelector('.fm-morecue');
+    const upd = () => {
+      const more = pn.scrollHeight - pn.clientHeight - pn.scrollTop > 6;
+      if (more && !cue) { cue = document.createElement('span'); cue.className = 'fm-morecue'; cue.textContent = 'More below: scroll or arrow keys'; row.appendChild(cue); }
+      if (cue) cue.hidden = !more;
+    };
+    pn.addEventListener('scroll', upd, { passive: true });
+    requestAnimationFrame(upd); upd();
   }
   window.addEventListener('resize', () => { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); });
   function refresh() { if (api.current) show(api.current, api.data); }
@@ -1080,12 +1250,16 @@ export function createMenus(game) {
   // ------------------------------------------------------------ actions
   function act(a, el) {
     switch (a) {
-      case 'campaign': show('missions'); break;
+      case 'campaign': show('missions', { map: activeMap() }); break;
+      case 'play': show('maps'); break;
+      case 'map': mapSel = el.dataset.id; packSel = null; show('missions', { map: el.dataset.id }); break;
+      case 'firstrun': { const id = el.dataset.id || 'm1', mm = missionMapOf(id) || 'valley'; if (mm !== activeMap()) goMap(mm, null, 'briefing:' + id); else show('briefing', { id }); break; }
+      case 'lwstart': { const mm = el.dataset.map || activeMap(); if (mm !== activeMap()) goMap(mm, 'endless'); else emit('ui:start'); break; }
       case 'endless': emit('ui:start'); break;
-      case 'longwatch': show('longwatch'); break;
-      case 'challenges': show('challenges'); break;
-      case 'abortc': emit('ui:menu', { menu: 'challenges' }); break;
-      case 'pack': packSel = +el.dataset.id || 1; show('missions'); focusEl(root.querySelector('[data-act="pack"][data-on]')); break;
+      case 'longwatch': show('missions', { map: activeMap(), tab: 'lw' }); break;
+      case 'challenges': show('missions', { map: 'valley', tab: 'chal' }); break;
+      case 'abortc': mapSel = 'valley'; packSel = 'chal'; emit('ui:menu', { menu: 'missions' }); break;
+      case 'pack': { const v = el.dataset.id; packSel = /^\d+$/.test(v) ? +v : v; api.data = { map: mapSel, tab: packSel }; show('missions'); focusEl(root.querySelector('[data-act="pack"][data-on]')); break; }
       case 'packlocked': case 'chlocked': {
         const m = root.querySelector('[data-msg]');
         const t = el.dataset.act === 'packlocked' ? ((packList() || []).find(p => String(p.id) === el.dataset.id) || {}).lockText : (challengeList()[0] || {}).lockText;
@@ -1105,7 +1279,7 @@ export function createMenus(game) {
       case 'ctlfull': { ctlFull = !ctlFull; const t = root.querySelector('.fm-ctl'); if (t) t.classList.toggle('fm-ctlfull', ctlFull); el.innerHTML = ctlFull ? 'Fewer controls' : 'Full controls'; break; }
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
-      case 'brief': show('briefing', { id: el.dataset.id }); break;
+      case 'brief': { const id = el.dataset.id, mm = missionMapOf(id); if (mm && mm !== activeMap()) goMap(mm, null, 'briefing:' + id); else show('briefing', { id }); break; }
       case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = packSel === 2 ? 'Locked: ' + (((packList() || []).find(p => p.id === 2) || {}).lockText || 'not open yet') : 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
       case 'launchlocked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = lockRule(el.dataset.id) || ''; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
