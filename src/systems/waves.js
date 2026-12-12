@@ -9,6 +9,10 @@ import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
 import { safeSpawn } from '../missions/spawn.js';
 
+// Per-map overrides of the tuning below (Long Watch runs on any map). The coast's skill spread was narrow (every
+// pilot fell at wave 7..12 to bombers on the terminal): more site damage, more kill-share repair, so a pilot who
+// stops more of each wave lasts longer and one who stops few goes sooner.
+export const MAP_TUNE = { coast: { siteScale: 2.4, clearRepair: 0.85 } };
 const T = registerTuning('waves', {
   firstCountdown: 5,      // s before wave 1
   breather: 12,           // s between waves (from wave:clear)
@@ -173,6 +177,8 @@ function waveEnemyCount(def) { return def.groups.reduce((a, g) => a + (g.type ==
 const STREAM = { scout: 1, kamikaze: 1, splitter: 1, swarmlet: 0.5 };
 
 export function createWaves(game) {
+  /** A tuning value, with the loaded map's override (MAP_TUNE) when it has one. */
+  const tun = k => { const o = MAP_TUNE[game.world?.map?.id]; return o && o[k] != null ? o[k] : T[k]; };
   let rng = mulberry32(T.seed);
   let pending = [];      // { t, type, bearing, offX, offZ }
   let waveTime = 0;
@@ -303,7 +309,7 @@ export function createWaves(game) {
     pending = buildPending(def);
     waveTime = 0; lastSpawnAt = 0;
     waves.killsThis = 0; waves.spawnedThis = 0;
-    if (n === 1 && game.systems?.defense) { game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite }; game.systems.defense.damageScale = T.siteScale; }
+    if (n === 1 && game.systems?.defense) { game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite }; game.systems.defense.damageScale = tun('siteScale'); }
     // a new loop brings its conditions (night, gale, storm) with the first wave of the loop
     if (def.loop !== waves.loop || n === 1) {
       waves.loop = def.loop || 0; waves.mods = def.mods || LOOP_MODS[0];
@@ -373,8 +379,9 @@ export function createWaves(game) {
     const ts = game.world && game.world.targets;
     const share = waves.spawnedThis > 0 ? Math.min(1, waves.killsThis / waves.spawnedThis) : 0;
     waves.lastShare = share;
-    if (!ts || !(T.clearRepair > 0) || !(share > 0)) return;
-    for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * T.clearRepair * share);
+    const rep = tun('clearRepair');
+    if (!ts || !(rep > 0) || !(share > 0)) return;
+    for (const t of ts) if (t.alive && t.maxHp > 0) t.hp = Math.min(t.maxHp, t.hp + t.maxHp * rep * share);
   }
 
   function finishWave() {

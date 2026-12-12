@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { heightAt, WATER_LEVEL } from '../world/terrain.js';
 import { LAYOUT } from '../world/layout.js';
+import { getMap } from '../world/maps/index.js';
 import {
   COAST, registerMissions, v, notKill, pickAlive, polyLen, gentleScout, HARMLESS,
   HALT_LINES, GO_LINES, PUSH_LINES, escortNear, convoyAt,
@@ -29,6 +30,21 @@ function clearRing(M, p, yaw) {
   return q;
 }
 function slowed(M, e, k = 0.85) { if (M.assist && e.def) e.def = { ...e.def, speed: (e.def.speed ?? 14) * k }; }
+
+
+// ---------------------------------------------------------------- briefing-map geometry (menus.js reads
+// def.mapRoutes / def.mapPoints, [x, z] points). Built from the coast definition itself, so it is right whichever
+// map the page has loaded; the road and sea routes are named world routes (string form) where the plan builds them.
+const CM = getMap('coast'), CL = CM?.layout || { sites: {}, pads: [], forwardPads: [] }, CF = CM?.features || {};
+const site = id => (CL.sites[id] ? [CL.sites[id].x, CL.sites[id].z] : [0, 0]);
+const padAt = id => { const p = [...(CL.pads || []), ...(CL.forwardPads || [])].find(q => q.id === id); return p ? [p.x, p.z] : [0, 0]; };
+const MOLE_HEAD = CF.MOLE ? CF.MOLE[CF.MOLE.length - 1] : [74, 430], STACK_XZ = CF.STACK ? [CF.STACK.x, CF.STACK.z] : [-640, 745];
+const BRIDGE_XZ = CL.bridge ? [CL.bridge.x, CL.bridge.z] : [712, 250];
+const ARCH_XZ = CF.ARCH ? [CF.ARCH.a[0] + (CF.ARCH.b[0] - CF.ARCH.a[0]) * 0.65, CF.ARCH.a[1] + (CF.ARCH.b[1] - CF.ARCH.a[1]) * 0.65] : [-622, 711];
+const LIGHT_XZ = [site('relay')[0] + 2, site('relay')[1] + 92];
+const K1_RINGS = [['Basin', 40, 230], ['Mouth', 0, 380], ['Breakwater', MOLE_HEAD[0] + 10, MOLE_HEAD[1] + 90], ['Cliffs', -330, 640],
+  ['Stack', STACK_XZ[0] + 10, STACK_XZ[1] + 95], ['Town', -100, 480], ['Creek', 700, 430], ['Bridge', BRIDGE_XZ[0], BRIDGE_XZ[1]], ['Up the creek', 724, 0]];
+const seaRaid = (name, x, z, to) => ({ name, points: [[x, z], site(to)] });
 
 // ===================================================================== k1. Harbour Lines
 // From the Town quay: out through the harbour mouth, round the breakwater head, west under the cliffs and
@@ -66,6 +82,8 @@ function harbourCourse(M) {
 const k1 = {
   id: 'k1', index: 1, pack: 'coast', map: 'coast', name: 'Harbour Lines', tagline: 'The breakwater, the arch and the creek',
   conditions: 'day', pads: ['pad-a', 'pad-d', 'pad-f'], sites: ['village'], siteFail: { village: 0.2 }, airframes: 6, grace: 2,
+  mapRoutes: [{ name: 'Ring course', points: [padAt('pad-a'), ...K1_RINGS.map(r => [r[1], r[2]])] }],
+  mapPoints: [...K1_RINGS.map((r, i) => ({ x: r[1], z: r[2], label: String(i + 1), kind: 'gate' })), { x: ARCH_XZ[0], z: ARCH_XZ[1], label: 'Arch (bonus)', kind: 'point' }],
   skill: 0.15, elite: false, escalate: false, adaptive: { min: 0.9, max: 1, groups: false },
   par: { time: 300 }, limit: 600,
   rateTime: M => ({ label: 'Course time', frac: M.vars.courseT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.courseT - 170) / 150)), tip: 'Carry speed between rings and line the bridge up from the creek mouth: full marks under 2:50.' }),
@@ -142,31 +160,35 @@ const FOG_RAIDS = [
   { at: 20, type: 'scout', count: 3, target: 'village', interval: 3 },
   { at: 55, type: 'kamikaze', count: 3, target: 'plant', interval: 4 },
   { at: 100, type: 'bomber', count: 2, target: 'village', interval: 8 },
-  { at: 125, type: 'scout', count: 3, target: 'plant', interval: 3 },
+  { at: 125, type: 'scout', count: 4, target: 'plant', interval: 3 },
+  { at: 140, type: 'kamikaze', count: 3, target: 'village', interval: 3 },
   { at: 160, type: 'kamikaze', count: 3, target: 'village', interval: 3 },
   { at: 200, type: 'bomber', count: 2, target: 'plant', interval: 7 },
+  { at: 215, type: 'kamikaze', count: 3, target: 'plant', interval: 3 },
   { at: 240, type: 'swarmlet', count: 8, target: 'village' },
 ];
 const k2 = {
   id: 'k2', index: 2, pack: 'coast', map: 'coast', name: 'Fog Watch', tagline: 'Low over the water, in the fog',
   conditions: 'seafog', pads: ['pad-a', 'pad-d', 'pad-c'], sites: ['village', 'plant'], siteFail: { village: 0.6, plant: 0.6 }, airframes: 5, grace: 4,
-  skill: 0.45, elite: false, siteDamage: 1.1, par: { time: 330 }, limit: 540,
+  mapRoutes: [seaRaid('Raids from the sea', -350, 1150, 'village'), seaRaid('Raids from the sea', 450, 1150, 'plant'), seaRaid('Raids from the sea', 50, 1200, 'village')],
+  mapPoints: [{ x: LIGHT_XZ[0], z: LIGHT_XZ[1], label: 'Corran Light', kind: 'point' }, { x: MOLE_HEAD[0], z: MOLE_HEAD[1], label: 'Beacon', kind: 'point' }],
+  skill: 0.5, elite: false, siteDamage: 1.5, par: { time: 330 }, limit: 540,
   rateTime: M => ({ label: 'Sites held', frac: (M.integrity('village') + M.integrity('plant')) / 2, tip: 'Hold off the breakwater head: raids are found earlier there, and every one you meet at sea is roof you keep.' }),
   stat: M => `${M.vars.lit || 0} found by the light`,
-  medalPoints: [6100, 6450],          // from the 6-seed honest-pilot matrix on the coast (standard airframe)
+  medalPoints: [5600, 5900],          // from the 6-seed honest-pilot matrix on the coast (standard airframe)
   tips: {
     site: 'Sit off the breakwater head between raids: the light and the beacon find them there, and you are in front of both sites.',
     'site:village': 'Raids for Gullhaven come straight in from the south: hold over the harbour mouth, low.',
     'site:plant': 'Raids for the terminal pass east of the breakwater: listen for Hearth\'s bearing and turn early.',
     airframes: 'Fog and water look the same: keep 30 m up and watch the altimeter, not the sea.',
   },
-  rules: { win: 'break seven raids out of the fog', lose: ['Gullhaven or the terminal below 60%', 'all five airframes lost'], length: '6 to 9 minutes' },
+  rules: { win: `break ${FOG_RAIDS.length} raids out of the fog`, lose: ['Gullhaven or the terminal below 60%', 'all five airframes lost'], length: '6 to 9 minutes' },
   briefing: [
     'Sea fog over the harbour and the radar is blind to anything this low. Raiders will come in off the water, under the fog, for the town and the terminal.',
     'Three things find them: the Corran Light\'s beam marks whatever it sweeps, the beacon on the breakwater head flares for anything that passes it, and Hearth will call the bearing of engines she hears. Stay low and close to the harbour mouth.',
   ],
   objectives: [
-    { id: 'raids', text: 'Break seven raids', kind: 'primary', total: FOG_RAIDS.length },
+    { id: 'raids', text: `Break ${FOG_RAIDS.length} raids`, kind: 'primary', total: FOG_RAIDS.length },
     { id: 'sites', text: 'Both sites above 75%', kind: 'bonus' },
     { id: 'light', text: 'Down 6 the light found', kind: 'bonus', total: 6 },
   ],
@@ -253,6 +275,8 @@ const UNLOAD_BOMBERS = UNLOAD_RUNS.reduce((a, r) => a + r.filter(g => g[0] === '
 const k3 = {
   id: 'k3', index: 3, pack: 'coast', map: 'coast', name: 'Unloading', tagline: 'Bombers for the freighter and the terminal',
   conditions: 'day', pads: ['pad-b', 'pad-a', 'pad-f'], sites: ['plant'], siteFail: { plant: 0.45 }, airframes: 5, grace: 4,
+  mapRoutes: [seaRaid('Bombers from the sea', 250, 1200, 'plant'), { name: 'Bombers over the moor', points: [[850, -900], site('plant')] }],
+  mapPoints: [{ x: 251, z: 232, label: 'Freighter', kind: 'goal' }, { x: 276, z: 191, label: 'Crane gap', kind: 'point' }, { x: 276, z: 238, label: 'Crane gap', kind: 'point' }],
   skill: 0.5, siteDamage: 1, par: { time: 330 }, limit: 540,
   rateTime: M => ({ label: 'Ship and terminal', frac: ((M.vars.ship ? M.vars.ship.hp / M.vars.ship.maxHp : 1) + M.integrity('plant')) / 2, tip: 'Meet the bombers over the water or the moor, not over the quay: by then they have lined up.' }),
   stat: M => `ship ${Math.round(100 * (M.vars.ship ? M.vars.ship.hp / M.vars.ship.maxHp : 1))}%`,
@@ -346,6 +370,8 @@ function coastRoad(M) {
 const k4 = {
   id: 'k4', index: 4, pack: 'coast', map: 'coast', name: 'Coast Road', tagline: 'A convoy over Sallow Creek, runners on the road',
   conditions: 'overcast', pads: ['pad-f', 'pad-b'], sites: [], watch: ['convoy'], airframes: 5, grace: 2, skill: 0.45,
+  mapRoutes: ['convoy'],
+  mapPoints: [{ x: padAt('pad-f')[0] + 290, z: padAt('pad-f')[1] + 40, label: 'Trucks start', kind: 'point' }, { x: 300, z: 22, label: 'Terminal gate', kind: 'goal' }, { x: -1300, z: -25, label: 'Runners', kind: 'point' }],
   elite: false, siteDamage: 0.8, par: { time: 300 }, limit: 540,
   rateTime: M => ({ label: 'Convoy', frac: (M.vars.trucks || []).reduce((a, t) => a + (t.alive && t.progress >= 0.999 ? 0.6 + 0.4 * (t.hp / (t.maxHp || 1)) : 0), 0) / TRUCKS4, tip: 'Bring more trucks in whole: meet the dive drones out over the creek, before they reach the road.' }),
   medalPoints: [3800, 4300],          // from the 6-seed honest-pilot matrix on the coast (standard airframe)
@@ -468,7 +494,9 @@ const JAM5 = [[-420, 640], [-760, 380], [-520, 260], [-780, 700]];
 const k5 = {
   id: 'k5', index: 5, pack: 'coast', map: 'coast', name: 'Lights Out', tagline: 'Jammers on Corran Head, at night',
   conditions: 'night', pads: ['pad-a', 'pad-c', 'pad-d'], sites: ['relay', 'village'], siteFail: { relay: 0.3, village: 0.35 }, airframes: 5, grace: 4,
-  skill: 0.45, elite: false, siteDamage: 0.8, par: { time: 360 }, limit: 600,
+  mapRoutes: [],
+  mapPoints: [...JAM5.map(([x, z]) => ({ x, z, label: 'Jammer', kind: 'point' })), { x: padAt('pad-c')[0], z: padAt('pad-c')[1], label: 'Restart: land', kind: 'goal' }, { x: LIGHT_XZ[0], z: LIGHT_XZ[1], label: 'Corran Light', kind: 'point' }],
+  skill: 0.45, elite: false, siteDamage: 0.8, par: { time: 360 }, limit: 720,
   rateTime: M => ({ label: 'Light back', frac: M.vars.relitT == null ? 0 : Math.max(0, Math.min(1, 1 - (M.vars.relitT - 120) / 180)), tip: 'Take the jammers in a loop, nearest first, and land on Corran Head straight after the last one.' }),
   stat: M => (M.vars.relitT == null ? 'dark' : `lit at ${Math.floor(M.vars.relitT / 60)}:${String(Math.round(M.vars.relitT % 60)).padStart(2, '0')}`),
   medalPoints: [6200, 7150],          // from the 6-seed honest-pilot matrix on the coast (standard airframe)
@@ -478,7 +506,7 @@ const k5 = {
     'site:village': 'Some of the raid goes for the town: cut it off over the harbour mouth.',
     airframes: 'With the jammers up your link is weak far from the headland: stay close to it until they are down.',
   },
-  rules: { win: 'down the jammers, restart the relay on the Corran Head pad, hold the light for 2:00', lose: ['Corran Head below 30%', 'Gullhaven below 35%', 'all five airframes lost'], length: '6 to 9 minutes' },
+  rules: { win: 'down the jammers, restart the relay on the Corran Head pad, hold the light for 2:00', lose: ['Corran Head below 30%', 'Gullhaven below 35%', 'all five airframes lost'], length: '6 to 11 minutes' },
   briefing: [
     'Night, and the Corran Light is out. Jammers have settled round the headland and smothered the relay: your link is weak until they are gone. They are marked.',
     'Down all of them, then land on the Corran Head pad and hold five seconds to restart the relay. With the light back on, the raiders will come for it: hold the headland for two minutes.',
@@ -549,6 +577,8 @@ const CAR6 = { hp: 4, pod: 2, speed: 7, bomb: 7, dmg: 16 };
 const k6 = {
   id: 'k6', index: 6, pack: 'coast', map: 'coast', name: 'Sea Carrier', tagline: 'A carrier round the breakwater',
   conditions: 'overcast', pads: ['pad-d', 'pad-a', 'pad-c'], sites: ['village', 'plant'], siteFail: { village: 0.35, plant: 0.3 }, airframes: 5, grace: 0,
+  mapRoutes: ['sea'],
+  mapPoints: [{ x: 120, z: 200, label: 'Parks here', kind: 'goal' }, { x: padAt('pad-d')[0], z: padAt('pad-d')[1], label: 'Meet it', kind: 'point' }],
   skill: 0.5, elite: false, siteDamage: 0.7, par: { time: 300 }, limit: 600,
   rateTime: M => ({ label: 'Town held', frac: M.integrity('village'), tip: 'Strip the pods while it is still out at sea: every bomb it drops on the basin is the town.' }),
   stat: M => (M.vars.parked ? 'parked' : M.vars.beaten ? 'stopped at sea' : '-'),
@@ -640,7 +670,7 @@ function launchSeaCarrier(M) {
       for (const pod of e.children || []) pod.hp = pod.maxHp = CAR6.pod;
       const d = e.def || {};
       e.__launch = { launchKamikazeEvery: (d.launchKamikazeEvery || 9) * 4, launchPackEvery: (d.launchPackEvery || 14) * 3 };
-      e.def = { ...d, launchKamikazeEvery: 1e6, launchPackEvery: (d.launchPackEvery || 14) * (M2.assist ? 4 : 2.2), packSize: 3, launchHunterEvery: Infinity, maxHunters: 0 };
+      e.def = { ...d, launchKamikazeEvery: 1e6, launchPackEvery: (d.launchPackEvery || 14) * (M2.assist ? 4.5 : 3), packSize: 3, launchHunterEvery: Infinity, maxHunters: 0 };
       e.kTimer = 1e6; e.pTimer = 15;
       M2.vars.car = e; M2.vars.carHp = e.hp;
       M2.drive(e, path, CAR6.speed * (M2.assist ? 0.8 : 1));

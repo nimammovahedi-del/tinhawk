@@ -416,6 +416,9 @@ Mode changes (`src/systems/waves.js`, tuning `waves.*`):
   - Carriers come in on `world.routes.sea` when the map has one.
   - Runners use `routes.convoy`.
   - Bests are kept per map: `score.longWatchBests(mapId = loaded map)`. The valley keeps the old key `fpv-interceptor-longwatch`; other maps use `fpv-interceptor-longwatch-<mapId>`. `recordLongWatch` stores under the loaded map and the `longwatch:record` event carries `map`.
+- **Briefing map:** k1–k6 declare `mapRoutes` and `mapPoints`, built from the coast definition itself (`getMap('coast')`), so they are right whichever map is loaded. k1 has its numbered ring course with the arch as a bonus point. k2 and k3 have their raid directions plus the light, the beacon, the freighter and the crane gaps. k4 has the `convoy` road with its start and gate. k5 has the jammers and the restart pad. k6 has the `sea` route and where the carrier parks.
+- **Per-map Long Watch tuning:** `MAP_TUNE` in `waves.js` (`{ coast: { siteScale, clearRepair } }`) overrides `siteScale` and `clearRepair` for the loaded map.
+- **Escort picking:** a strong (priority) pilot with a friendly marker up weighs threats to the column more (`dt × 1.4` instead of `× 0.8`).
 - **Harness:** run `TINHAWK_MAP=coast node tests/pilots.mjs k1,k2 weak,average,strong 6`, or `endless`. `tests/unit/helpers.js` publishes `world.map` like `world.js`. The pilot ignores Long Watch targets outside the radio link (88 % of the mast's or a repeater's range): on the coast the mast does not reach the north-east moor.
 
 ## Enemies and combat (enemy agent)
