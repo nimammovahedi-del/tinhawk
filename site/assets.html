@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tinhawk field guide: enemies, the valley, weather and missions</title>
 <meta name="description" content="Reference for Tinhawk: threat cards for all fourteen enemy types, a pinned map of the valley, the weather by wind speed, and every mission at a glance.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050605">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/assets.html">
 <meta property="og:type" content="website">
@@ -28,36 +28,42 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<div class="gs-strip" id="top" aria-hidden="true">
-  <div class="wrap"><span>Ground station // Field guide</span><span class="gs-rec">Rec</span></div>
-</div>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="index.html"><img class="brand-word" src="brand/tinhawk-wordmark.svg" width="150" height="32" alt="Tinhawk, home"></a>
-    <nav class="site-nav" aria-label="Main">
-      <ul>
-        <li><a href="index.html">Home</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html" aria-current="page">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-        <li><a class="nav-play" href="./play/">Play</a></li>
-      </ul>
-    </nav>
-  </div>
+<div class="sheet">
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 03 / 06</span><span>Field guide</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<header class="top">
+  <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
+  <nav class="site-nav" aria-label="Main">
+    <ul>
+      <li><a href="how-to-play.html">How to play</a></li>
+      <li><a href="assets.html" aria-current="page">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
 
 <main id="main">
 
   <div class="page-head">
-    <div class="wrap">
-      <p class="label">Reference</p>
+    <div class="ph">
+      <p class="label"><span class="idx">Sheet 03</span> &middot; Reference</p>
       <h1>Field guide</h1>
       <p class="lead">Who you fight, where you fly, and every mission at a glance.</p>
-      <div class="btn-row head-actions">
+      <div class="btn-row">
         <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
         <a class="btn" href="how-to-play.html">Back: How to play</a>
       </div>
+    </div>
+    <div class="panel dark">
+      <p class="label">At a glance</p>
+      <dl class="facts">
+        <div><dt>Enemy types</dt><dd class="hot">14</dd></div>
+        <div><dt>Missions</dt><dd>20</dd></div>
+        <div><dt>Maps</dt><dd>2</dd></div>
+        <div><dt>Weather</dt><dd>11<small>kinds</small></dd></div>
+      </dl>
     </div>
   </div>
 
@@ -67,6 +73,7 @@
       <ul>
         <li><a href="#enemies">Enemies</a></li>
         <li><a href="#valley">Valley map</a></li>
+        <li><a href="#coast">Coast map</a></li>
         <li><a href="#weather">Weather</a></li>
         <li><a href="#missions">Missions</a></li>
       </ul>
@@ -74,9 +81,11 @@
   </nav>
 
   <section id="enemies" aria-labelledby="enemies-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">01</p><h2 id="enemies-title">Threat cards</h2></div>
+      <div class="t"><p class="takeaway">Fourteen enemy types. Each has its own light, a tell before it strikes, and a way to beat it.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="enemies-title">Threat cards</h2>
-      <p class="takeaway">Fourteen enemy types. Each has its own light, a tell before it strikes, and a way to beat it.</p>
       <p class="muted">Cruise speed from the game data. Hits: rams needed; a boosted ram counts as two. Danger: the game's own threat rating.</p>
       <div class="grid">
 
@@ -252,10 +261,12 @@
     </div>
   </section>
 
-  <section id="valley" aria-labelledby="valley-title">
+  <section id="valley" class="dark" aria-labelledby="valley-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">02</p><h2 id="valley-title">The valley map</h2></div>
+      <div class="t"><p class="takeaway">A fictional mountain valley under three kilometres across, built entirely in code.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="valley-title">The valley map</h2>
-      <p class="takeaway">A fictional mountain valley under three kilometres across, built entirely in code.</p>
       <div class="two-col">
         <figure class="pinmap slot map">
           <img src="img/valley-map.jpg" width="720" height="720" alt="Briefing map of the valley, north at the top: the river runs north to south into Lake Marrow, Brindle Hollow to the west, Kessler Power Station to the north-east, Relay Hill to the south and Kestrel Gap in the north-east corner. Numbered pins match the list beside it." loading="lazy">
@@ -287,10 +298,37 @@
     </div>
   </section>
 
-  <section id="weather" aria-labelledby="weather-title">
+  <section id="coast" aria-labelledby="coast-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">03 &middot; Map 02</p><h2 id="coast-title">The coast map</h2></div>
+      <div class="t"><p class="takeaway">Gullhaven Coast: a fictional harbour town, a container terminal, a breakwater and sea fog. Six missions and Long Watch fly here.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="weather-title">Weather</h2>
-      <p class="takeaway">Each mission sets one condition. Wind is the one you feel most.</p>
+      <div class="two-col">
+        <figure class="slot mono">
+          <img src="img/coast.jpg" width="1280" height="720" alt="The coast from above the breakwater: the walled harbour basin, a freighter at the container terminal and its cranes, the town on the slope behind, in sea fog" loading="lazy">
+          <figcaption>Gullhaven harbour from the breakwater, in sea fog.</figcaption>
+        </figure>
+        <div>
+          <h3 class="sub">Sites you defend</h3>
+          <ul class="legend plain">
+            <li><span><b>Gullhaven</b><br>The harbour town.</span></li>
+            <li><span><b>Gullhaven Terminal</b><br>Container quay, cranes and the freighter.</span></li>
+            <li><span><b>Corran Head</b><br>The headland relay.</span></li>
+            <li><span><b>Sallow Creek Bridge</b><br>The coast road crosses here.</span></li>
+          </ul>
+          <p class="muted">Pads on the town quay, the freight quay, Corran Head, the breakwater head, Wyke Post and Creek End.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="weather" aria-labelledby="weather-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">04</p><h2 id="weather-title">Weather</h2></div>
+      <div class="t"><p class="takeaway">Each mission sets one condition. Wind is the one you feel most.</p></div>
+    </header>
+    <div class="wrap">
       <figure class="bars solo" style="--max:13">
         <figcaption>Base wind<span>m/s; gusts come on top</span></figcaption>
         <ol>
@@ -300,6 +338,7 @@
           <li style="--v:4"><span class="b-name">Haze</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
           <li style="--v:4"><span class="b-name">Dusk</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
           <li style="--v:4"><span class="b-name">Night</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4</span></li>
+          <li style="--v:6"><span class="b-name">Sea fog</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">6</span></li>
           <li style="--v:8"><span class="b-name">Windy</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8</span></li>
           <li style="--v:8"><span class="b-name">Rain</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8</span></li>
           <li style="--v:12"><span class="b-name">Night storm</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">12</span></li>
@@ -319,6 +358,7 @@
                 <tr><th scope="row">Haze</th><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Dark Relay</td></tr>
                 <tr><th scope="row">Dusk</th><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Kestrel Gap</td></tr>
                 <tr><th scope="row">Night</th><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Night Shift, Lamplight, Long Watch 11&ndash;20</td></tr>
+                <tr><th scope="row">Sea fog</th><td data-h="Gusts">light</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Fog Watch, the coast by default</td></tr>
                 <tr><th scope="row">Windy</th><td data-h="Gusts">strong</td><td data-h="Rain">none</td><td data-h="Lightning">no</td><td data-h="Used in">Crosswind, Two Fronts, Long Watch 21&ndash;30</td></tr>
                 <tr><th scope="row">Rain</th><td data-h="Gusts">moderate</td><td data-h="Rain">steady</td><td data-h="Lightning">no</td><td data-h="Used in">Static</td></tr>
                 <tr><th scope="row">Storm at night</th><td data-h="Gusts">strong</td><td data-h="Rain">heavy</td><td data-h="Lightning">yes</td><td data-h="Used in">Carrier Down, Long Watch 31+</td></tr>
@@ -332,9 +372,11 @@
   </section>
 
   <section id="missions" aria-labelledby="missions-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">05</p><h2 id="missions-title">Every mission</h2></div>
+      <div class="t"><p class="takeaway">Twenty missions on two maps, plus Long Watch. Each has one clear way to win.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="missions-title">Every mission</h2>
-      <p class="takeaway">Fourteen missions in two packs, plus Long Watch. Each has one clear way to win.</p>
       <div class="grid">
         <article class="card mission" id="m1"><figure class="slot"><img src="img/mission-1.jpg" width="640" height="360" alt="First Light: low over the river trench toward the footbridge ring, the power station ahead" loading="lazy"></figure><p class="num">M01</p><h3>First Light</h3><p class="win"><b>Win</b>Fly the rings, ram four scouts, land.</p><p class="def">Brindle Hollow</p><p class="meta"><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article>
         <article class="card mission" id="m2"><figure class="slot"><img src="img/mission-2.jpg" width="640" height="360" alt="Crosswind: scouts bracketed in the display, crossing the valley in a gale" loading="lazy"></figure><p class="num">M02</p><h3>Crosswind</h3><p class="win"><b>Win</b>Ride out four raids; break two.</p><p class="def">Hollin Farm, Brindle Hollow</p><p class="meta"><span class="tag">Windy</span><span class="tag">4&ndash;7 min</span></p></article>
@@ -350,7 +392,13 @@
         <article class="card mission" id="m12"><figure class="slot"><img src="img/mission-12.jpg" width="640" height="360" alt="Two Fronts: the first carrier marked over the hills on its way to the village" loading="lazy"></figure><p class="num">M12 &middot; Pack 2</p><h3>Two Fronts</h3><p class="win"><b>Win</b>Strip every pod, or kill the core, on both carriers.</p><p class="def">Village and plant</p><p class="meta"><span class="tag">Windy</span><span class="tag">7&ndash;10 min</span></p></article>
         <article class="card mission" id="m13"><figure class="slot"><img src="img/mission-13.jpg" width="640" height="360" alt="Gauntlet: a lit ring between the rock walls of Kestrel Gap, a scout shuttling across the course" loading="lazy"></figure><p class="num">M13 &middot; Pack 2</p><h3>Gauntlet</h3><p class="win"><b>Win</b>Thirteen rings in order. The medal is the clock.</p><p class="def">Gorge, river, bridge, lake</p><p class="meta"><span class="tag">Dawn</span><span class="tag">3&ndash;5 min</span></p></article>
         <article class="card mission" id="m14"><figure class="slot"><img src="img/mission-14.jpg" width="640" height="360" alt="Duel: the second hunter over the hills by Lake Marrow, the arena marker on the right" loading="lazy"></figure><p class="num">M14 &middot; Pack 2</p><h3>Duel</h3><p class="win"><b>Win</b>Down three hunters, one at a time.</p><p class="def">Over Lake Marrow</p><p class="meta"><span class="tag">Clear</span><span class="tag">3&ndash;8 min</span></p></article>
-        <article class="card mission is-link" id="longwatch"><p class="num">Endless</p><h3><a class="card-link" href="how-to-play.html#longwatch">Long Watch</a></h3><p class="win"><b>Lose</b>Village or plant below 35%.</p><p class="def">Unlimited airframes</p><p class="go" aria-hidden="true">Wave timeline</p></article>
+        <article class="card mission" id="k1"><p class="num">K01 &middot; Coast</p><h3>Harbour Lines</h3><p class="win"><b>Brief</b>The breakwater, the arch and the creek.</p><p class="def">Gullhaven</p><p class="meta"><span class="tag">Day</span><a class="tag link" href="./play/?mission=k1">Fly K01<span class="vh">, Harbour Lines</span></a></p></article>
+        <article class="card mission" id="k2"><p class="num">K02 &middot; Coast</p><h3>Fog Watch</h3><p class="win"><b>Brief</b>Low over the water, in the fog.</p><p class="def">Town and terminal</p><p class="meta"><span class="tag">Sea fog</span><a class="tag link" href="./play/?mission=k2">Fly K02<span class="vh">, Fog Watch</span></a></p></article>
+        <article class="card mission" id="k3"><p class="num">K03 &middot; Coast</p><h3>Unloading</h3><p class="win"><b>Brief</b>Bombers for the freighter and the terminal.</p><p class="def">Gullhaven Terminal</p><p class="meta"><span class="tag">Day</span><a class="tag link" href="./play/?mission=k3">Fly K03<span class="vh">, Unloading</span></a></p></article>
+        <article class="card mission" id="k4"><p class="num">K04 &middot; Coast</p><h3>Coast Road</h3><p class="win"><b>Brief</b>A convoy over Sallow Creek, runners on the road.</p><p class="def">The convoy</p><p class="meta"><span class="tag">Overcast</span><a class="tag link" href="./play/?mission=k4">Fly K04<span class="vh">, Coast Road</span></a></p></article>
+        <article class="card mission" id="k5"><p class="num">K05 &middot; Coast</p><h3>Lights Out</h3><p class="win"><b>Brief</b>Jammers on Corran Head, at night.</p><p class="def">Corran Head, the town</p><p class="meta"><span class="tag">Night</span><a class="tag link" href="./play/?mission=k5">Fly K05<span class="vh">, Lights Out</span></a></p></article>
+        <article class="card mission" id="k6"><p class="num">K06 &middot; Coast</p><h3>Sea Carrier</h3><p class="win"><b>Brief</b>A carrier round the breakwater.</p><p class="def">Town and terminal</p><p class="meta"><span class="tag">Overcast</span><a class="tag link" href="./play/?mission=k6">Fly K06<span class="vh">, Sea Carrier</span></a></p></article>
+        <article class="card mission is-link" id="longwatch"><p class="num">Endless</p><h3><a class="card-link" href="how-to-play.html#longwatch">Long Watch</a></h3><p class="win"><b>Lose</b>Village or plant below 35%.</p><p class="def">Unlimited airframes &middot; valley or coast</p><p class="go" aria-hidden="true">Wave timeline</p></article>
       </div>
     </div>
   </section>
@@ -359,31 +407,46 @@
     <div class="wrap">
       <a class="btn pager-prev" href="how-to-play.html" rel="prev"><span class="pager-dir">Previous</span>How to play</a>
       <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
-      <a class="btn pager-next" href="development.html" rel="next"><span class="pager-dir">Next</span>Development</a>
+      <a class="btn pager-next" href="hangar.html" rel="next"><span class="pager-dir">Next</span>Hangar</a>
     </div>
-    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
   </nav>
 
 </main>
 
-<footer class="site-footer">
-  <div class="wrap">
-    <div>
-      <p class="brand"><span class="w-tin">Tin</span><span class="w-hawk">hawk</span></p>
-      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
-      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+<footer class="foot">
+  <div class="fg">
+    <div class="giant">
+      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+        <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
+          <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
+          <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
+          <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
+          <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
+        </g>
+        <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
+      </svg>
     </div>
-    <nav aria-label="Footer">
-      <ul>
-        <li><a href="./play/">Play</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-      </ul>
-    </nav>
+    <div class="cta">
+      <div>
+        <p class="label">Ready on the pad</p>
+        <h2>Launch.<br>Hunt.<br>Ram.</h2>
+        <a class="btn btn-play" href="./play/">Play in browser</a>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
+          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
+          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
+          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
+          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
+          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
+        </ul>
+      </nav>
+    </div>
   </div>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
+</div>
 <a class="to-top" href="#top">Top</a>
 <script>
 /* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */

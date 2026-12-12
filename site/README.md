@@ -8,43 +8,63 @@ pages also open straight from disk (`file://`), except the game itself, which ne
 
 | File | What it is |
 |---|---|
-| `index.html` | Landing page: hero with the PLAY button, stat tiles, the four steps, the mission ladder, the three modes, gallery |
-| `how-to-play.html` | Lift-off, the ram speed scale, the battery loop, boost / signal / weather, running lights, the rating bar, airframe bar charts, challenge cards, the Long Watch timeline, keyboard diagram and controls |
-| `development.html` | Pillars, architecture diagram, flight and enemies, director, world and sound, test pyramid, mission pipeline |
-| `assets.html` | Field guide: threat cards, the pinned valley map, the wind chart, every mission |
-| `roadmap.html` | Now / next / later board and the shipped tiles (no dates) |
+| `index.html` | Home (sheet 01): hero with the PLAY button and the valley picture, the spec strip, quick links, number tiles, the four steps, the mission ladder (campaign, pack 2, coast), the three modes, gallery |
+| `how-to-play.html` | Sheet 02: lift-off, the ram speed scale, the battery loop, boost / signal / weather, running lights, the rating bar, a short hangar pointer, challenge cards, the Long Watch timeline, keyboard diagram and controls |
+| `assets.html` | Field guide (sheet 03): threat cards, the pinned valley map, the coast map, weather and the wind chart, every mission (M01 to M14, K01 to K06, Long Watch) |
+| `hangar.html` | Hangar (sheet 04): one card per airframe with the number it is best at, four bar charts (speed, boost, hull, flight time) and the full table |
+| `development.html` | Sheet 05: pillars, architecture diagram, flight and enemies, director, world and sound, test pyramid, mission pipeline |
+| `roadmap.html` | Sheet 06: now / next / later board and the shipped tiles (no dates) |
 | `404.html` | Not-found page ("signal lost"), served by the host for any unknown path; all its links are root-absolute |
-| `style.css` | The one shared stylesheet: the game's ground-station / goggle OSD look |
+| `style.css` | The one shared stylesheet (the "drawing sheet" look, below) |
 | `img/` | Screenshots from the real game, JPEG (see below) |
 | `build.cjs` | Assembles the deploy folder |
 
-Header and footer are repeated in each page (no includes without a build step): change all five when
-the navigation changes.
+The ruler, header and footer are repeated in all seven pages (no includes without a build step): change
+every page when the navigation changes. Each page sets `aria-current="page"` on its own nav link and
+"Sheet NN / 06" in the ruler.
 
 ## Images
 
-Every image is a JPEG captured from the game itself (`tools/shot.cjs`, with the free camera for the enemy
-portraits), in a `<figure class="slot">` with `width` and `height` set to the real size:
+Every image is a JPEG captured from the game itself with `tools/shot.cjs`, in a `<figure>` with `width`
+and `height` set to the real size. The newer pictures are taken without the HUD:
+`index.html?hud=0&conditions=clear&mission=m3&cam=x,y,z,yaw,pitch` (or `map=coast&mission=endless`),
+then cropped inside the goggle frame and resized to 1280x720.
 
-- `img/hero.jpg` 1280x720 (landing page hero, also the social preview image), under 260 KB
-- `img/gallery-1.jpg` to `gallery-3.jpg` 1280x720 (landing page gallery)
-- `img/hangar.jpg` 1280x720: no longer used (it shows the old four-airframe hangar); the hangar is now drawn as bar charts
+- `img/valley-wide.jpg` 1280x720, no HUD (home hero)
+- `img/coast.jpg` 1280x720, no HUD (home numbers, field guide coast map)
+- `img/hangar.jpg` 1280x720: the game's hangar screen with all eight airframes (hangar page head)
+- `img/hero.jpg` 1280x720: social preview image only
+- `img/gallery-1.jpg` to `gallery-3.jpg` 1280x720 (home gallery, with HUD)
 - `img/valley-map.jpg` 720x720 (field guide, the briefing map)
 - `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod decoy tether runner`
-- `img/mission-1.jpg` to `img/mission-14.jpg` 640x360
+- `img/mission-1.jpg` to `img/mission-14.jpg` 640x360 (the coast missions have no picture yet)
 
-Keep each file under about 180 KB. A missing file shows as an empty dark box: there is no placeholder.
+Keep each file under about 200 KB. Wide pictures (`.mono`) are shown in greyscale and turn to colour on
+hover; enemy portraits and mission pictures always stay in colour, because the running light matters.
 
 ## Look
 
-`style.css` follows the game's menus and OSD (`src/ui/ui.css`, theme B): near-black panels with off-white
-keylines, mono caps for labels and headings, inverse video with a double-line frame for the primary action,
-an amber double-line focus frame, a "GROUND STATION // PAGE" strip and the drawn wordmark in the header, numbered
-briefing headers, target-card brackets on the enemy pictures and a now / next / later board on the roadmap. Paragraphs stay
-in the system sans at 18 px. Scanlines and grain are drawn over pictures only, never over text; the REC dot,
-title cursor and scanline drift stop under 'prefers-reduced-motion', and 'prefers-contrast: more' turns
-the effects off. The strip and the OSD readouts around the hero are decoration ('aria-hidden'); the
-readouts repeat what the hero screenshot shows (M3 Iron Road, LQ 100, 3.94V, delivery 07:21).
+`style.css` is a "drawing sheet": paper (`#eeeae0`) and charcoal (`#1b1c1a`) surfaces, one orange
+(`#f05a28`) used as solid blocks, hairline cell grids, one chamfered corner on cards and the play button,
+mono caps for labels and numbered section heads (`01 · Label` over a big condensed heading, with a one-line
+takeaway beside it). The wordmark always sits on a charcoal plate at the left of the header; the orange
+PLAY cell sits at the right. Every page ends in the orange footer with the one-colour mark, the
+"Launch. Hunt. Ram." call and the page list.
+
+Colour comes from surface variables, so a block only has to say which surface it is:
+
+| Surface | Background | Text | Muted | Accent text |
+|---|---|---|---|---|
+| paper (default) | `#eeeae0` / `#e4dfd3` | `#0f100e` | `#5d5a52` | `#a8361a` |
+| `.dark`, roadmap "now" column | `#1b1c1a` / `#232422` | `#eeeae0` | `#a19d92` | `#f05a28` |
+| orange blocks (`.foot`, hot tiles) | `#f05a28` | `#0f100e` | ink | ink |
+
+One accent-text tone per surface: never put `#f05a28` text on paper (2.8:1); it is a fill there. The
+lowest text pair in use is `#f05a28` on `#232422` at 4.6:1. Buttons are drawn with an inset outline;
+focus is a 3 px outline in the text colour, drawn inside clipped controls. Targets are at least 44 px.
+Motion (to-top fade, hover transitions) stops under `prefers-reduced-motion`; `prefers-contrast: more`
+darkens the muted text and lines and shows the pictures in colour; `forced-colors` adds borders. The pages
+need no script: the only script fades the to-top link in after a scroll.
 
 ## Charts and numbers
 
@@ -54,7 +74,8 @@ meters and pips). To add an airframe, copy one `<li>` in each of the three hanga
 table in "Every airframe in full". The figures come from the code; check them again when it changes:
 
 - airframes: `airframeStats(id)` in `src/systems/hangar.js` (top speed, hull, flight time, boost, turn, pit stop, special);
-- mission ladder meters: each mission's `skill` (base enemy skill) in `src/missions/missions.js` and `pack2.js`;
+- mission ladder meters: each mission's `skill` (base enemy skill) in `src/missions/missions.js`, `pack2.js` and `coast.js`;
+- coast places and pads: `src/world/maps/coast.js`; weather kinds: `src/world/theme.js`;
 - threat cards: `speed` (m/s x 3.6), `hp` and `threat` in `src/enemies/types.js`;
 - ram scale: `ramMinSpeed` in `src/combat/combat.js`, the armoured raider's 42 / 28 m/s;
 - map pins: site and pad coordinates in `src/world/maps/valley.js`, as (x + 1080) / 21.6 percent of the map;
@@ -90,7 +111,7 @@ Layout of `dist/`:
 
 ```
 dist/
-  index.html  how-to-play.html  development.html  assets.html  roadmap.html  style.css  img/  brand/
+  index.html  how-to-play.html  assets.html  hangar.html  development.html  roadmap.html  404.html  style.css  img/  brand/
   play/
     index.html        the game's entry page (import map points at ./vendor/three/...)
     src/              all game modules, plus src/ui/ui.css (loaded by src/ui/menus.js by URL)

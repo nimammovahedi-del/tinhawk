@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How Tinhawk is built: plan, architecture and testing</title>
 <meta name="description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050605">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/development.html">
 <meta property="og:type" content="website">
@@ -28,36 +28,42 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<div class="gs-strip" id="top" aria-hidden="true">
-  <div class="wrap"><span>Ground station // Development</span><span class="gs-rec">Rec</span></div>
-</div>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="index.html"><img class="brand-word" src="brand/tinhawk-wordmark.svg" width="150" height="32" alt="Tinhawk, home"></a>
-    <nav class="site-nav" aria-label="Main">
-      <ul>
-        <li><a href="index.html">Home</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html" aria-current="page">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-        <li><a class="nav-play" href="./play/">Play</a></li>
-      </ul>
-    </nav>
-  </div>
+<div class="sheet">
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 05 / 06</span><span>Development</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<header class="top">
+  <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
+  <nav class="site-nav" aria-label="Main">
+    <ul>
+      <li><a href="how-to-play.html">How to play</a></li>
+      <li><a href="assets.html">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html" aria-current="page">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
 
 <main id="main">
 
   <div class="page-head">
-    <div class="wrap">
-      <p class="label">Under the hood</p>
+    <div class="ph">
+      <p class="label"><span class="idx">Sheet 05</span> &middot; Under the hood</p>
       <h1>Development</h1>
       <p class="lead">Plain JavaScript, one library, no build step, and every change checked by automated tests and scripted pilots.</p>
-      <div class="btn-row head-actions">
+      <div class="btn-row">
         <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
         <a class="btn" href="roadmap.html">Next: Roadmap</a>
       </div>
+    </div>
+    <div class="panel dark">
+      <p class="label">At a glance</p>
+      <dl class="facts">
+        <div><dt>Unit tests</dt><dd class="hot">439</dd></div>
+        <div><dt>Test files</dt><dd>27</dd></div>
+        <div><dt>Libraries</dt><dd>1<small>Three.js</small></dd></div>
+        <div><dt>Build steps</dt><dd>0</dd></div>
+      </dl>
     </div>
   </div>
 
@@ -77,9 +83,11 @@
   </nav>
 
   <section id="plan" aria-labelledby="plan-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">01</p><h2 id="plan-title">Four pillars</h2></div>
+      <div class="t"><p class="takeaway">A short brief became four pillars. Every later decision is checked against them.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="plan-title">Four pillars</h2>
-      <p class="takeaway">A short brief became four pillars. Every later decision is checked against them.</p>
       <ol class="steps">
         <li><h3>Clear missions</h3><p>A win, a loss and a target length. Each starts cold on a pad.</p></li>
         <li><h3>Skilled flying</h3><p>Momentum, wind, battery sag and clean landings.</p></li>
@@ -90,10 +98,12 @@
     </div>
   </section>
 
-  <section id="architecture" aria-labelledby="arch-title">
+  <section id="architecture" class="dark" aria-labelledby="arch-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">02</p><h2 id="arch-title">Architecture</h2></div>
+      <div class="t"><p class="takeaway">Every part hangs off one game object and reports what happened on an event bus.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="arch-title">Architecture</h2>
-      <p class="takeaway">Every part hangs off one game object and reports what happened on an event bus.</p>
       <figure class="diagram">
         <div class="arch" role="group" aria-label="Architecture diagram">
           <div class="arch-row">
@@ -123,9 +133,11 @@
   </section>
 
   <section id="flight" aria-labelledby="flight-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">03</p><h2 id="flight-title">Flight and enemies</h2></div>
+      <div class="t"><p class="takeaway">The drone is simulated with real forces; enemies are plain data driving shared steering parts.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="flight-title">Flight and enemies</h2>
-      <p class="takeaway">The drone is simulated with real forces; enemies are plain data driving shared steering parts.</p>
       <div class="grid">
         <article class="card"><h3>Forces</h3><p>Thrust about five times weight, drag, wind, ground effect and battery sag, every step.</p></article>
         <article class="card"><h3>Two modes</h3><p>Angle mode flies for you. Acro is pure rate control, like a real FPV quad.</p></article>
@@ -139,9 +151,11 @@
   </section>
 
   <section id="director" aria-labelledby="director-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">04</p><h2 id="director-title">The mission director</h2></div>
+      <div class="t"><p class="takeaway">Missions are data plus small scripts; the director runs them and adjusts within fixed limits.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="director-title">The mission director</h2>
-      <p class="takeaway">Missions are data plus small scripts; the director runs them and adjusts within fixed limits.</p>
       <ul class="points">
         <li><strong>Seeded:</strong> routes and timings change each run; a fixed seed repeats them for testing.</li>
         <li><strong>Adaptive:</strong> group sizes move between 0.6x and 1.4x with pressure, never in the final phase.</li>
@@ -151,9 +165,11 @@
   </section>
 
   <section id="world" aria-labelledby="world-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">05</p><h2 id="world-title">World, sound and picture</h2></div>
+      <div class="t"><p class="takeaway">No model, texture or audio files: the game generates all of it in code.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="world-title">World, sound and picture</h2>
-      <p class="takeaway">No model, texture or audio files: the game generates all of it in code.</p>
       <div class="grid">
         <article class="card"><h3>Procedural map</h3><p>A height function plus a planner for roads, fields, villages and pads.</p></article>
         <article class="card" id="sound"><h3>Synthesised sound</h3><p>Web Audio motors, wind, thunder and radio. Each warning has its own rhythm.</p></article>
@@ -162,14 +178,16 @@
     </div>
   </section>
 
-  <section id="testing" aria-labelledby="testing-title">
+  <section id="testing" class="dark" aria-labelledby="testing-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">06</p><h2 id="testing-title">Testing</h2></div>
+      <div class="t"><p class="takeaway">Three layers of automated checks, from fast rule tests to the whole game in a browser.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="testing-title">Testing</h2>
-      <p class="takeaway">Three layers of automated checks, from fast rule tests to the whole game in a browser.</p>
       <ol class="pyramid">
         <li style="--w:46%"><strong>1 browser harness</strong><span class="muted">The game's autopilot flies it headless. Fails on errors, stalls, failed launches or low frame rate.</span></li>
         <li style="--w:72%"><strong>7 pilots &times; 6 seeds</strong><span class="muted">Scripted test pilots fly the missions through the real controls, with reaction delay and aim noise.</span></li>
-        <li style="--w:100%"><strong>432 unit tests</strong><span class="muted">25 files in Node: flight, combat, enemies, missions, balance. Airframe stats fail if they drift 3%.</span></li>
+        <li style="--w:100%"><strong>439 unit tests</strong><span class="muted">27 files in Node: flight, combat, enemies, missions, balance. Airframe stats fail if they drift 3%.</span></li>
       </ol>
       <p class="muted">Then a structured review round: each criterion scored against a written rubric, backed by a screenshot, a measurement or a file and line.</p>
       <div class="callout"><p><strong>Honest limits.</strong> Scripted pilots are not people, so balance numbers are estimates.</p></div>
@@ -177,9 +195,11 @@
   </section>
 
   <section id="pipeline" aria-labelledby="pipeline-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">07</p><h2 id="pipeline-title">How a mission is made</h2></div>
+      <div class="t"><p class="takeaway">Six steps from idea to medal lines.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="pipeline-title">How a mission is made</h2>
-      <p class="takeaway">Six steps from idea to medal lines.</p>
       <ol class="flow">
         <li><h3>Brief</h3><p>One idea, a win, a loss, a length.</p></li>
         <li><h3>Data file</h3><p>Phases, spawns, radio lines, triggers.</p></li>
@@ -196,33 +216,48 @@
 
   <nav class="pager" aria-label="Pages">
     <div class="wrap">
-      <a class="btn pager-prev" href="assets.html" rel="prev"><span class="pager-dir">Previous</span>Field guide</a>
+      <a class="btn pager-prev" href="hangar.html" rel="prev"><span class="pager-dir">Previous</span>Hangar</a>
       <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
       <a class="btn pager-next" href="roadmap.html" rel="next"><span class="pager-dir">Next</span>Roadmap</a>
     </div>
-    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
   </nav>
 
 </main>
 
-<footer class="site-footer">
-  <div class="wrap">
-    <div>
-      <p class="brand"><span class="w-tin">Tin</span><span class="w-hawk">hawk</span></p>
-      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
-      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+<footer class="foot">
+  <div class="fg">
+    <div class="giant">
+      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+        <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
+          <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
+          <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
+          <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
+          <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
+        </g>
+        <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
+      </svg>
     </div>
-    <nav aria-label="Footer">
-      <ul>
-        <li><a href="./play/">Play</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-      </ul>
-    </nav>
+    <div class="cta">
+      <div>
+        <p class="label">Ready on the pad</p>
+        <h2>Launch.<br>Hunt.<br>Ram.</h2>
+        <a class="btn btn-play" href="./play/">Play in browser</a>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
+          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
+          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
+          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
+          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
+          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
+        </ul>
+      </nav>
+    </div>
   </div>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
+</div>
 <a class="to-top" href="#top">Top</a>
 <script>
 /* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */

@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How to play Tinhawk: arming, ramming, battery, medals</title>
-<meta name="description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes compared, challenge cards, the Long Watch wave timeline and the controls.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050605">
+<meta name="description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes, challenge cards, the Long Watch wave timeline and the controls.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/how-to-play.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tinhawk">
 <meta property="og:title" content="How to play Tinhawk: arming, ramming, battery, medals">
-<meta property="og:description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes compared, challenge cards, the Long Watch wave timeline and the controls.">
+<meta property="og:description" content="How to fly Tinhawk: lift-off, the ram rule on a speed scale, the battery and pit-stop loop, medals, the eight airframes, challenge cards, the Long Watch wave timeline and the controls.">
 <meta property="og:url" content="%SITE_URL%/how-to-play.html">
 <meta property="og:image" content="%SITE_URL%/img/hero.jpg">
 <meta property="og:image:width" content="1280">
@@ -28,36 +28,42 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<div class="gs-strip" id="top" aria-hidden="true">
-  <div class="wrap"><span>Ground station // How to play</span><span class="gs-rec">Rec</span></div>
-</div>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="index.html"><img class="brand-word" src="brand/tinhawk-wordmark.svg" width="150" height="32" alt="Tinhawk, home"></a>
-    <nav class="site-nav" aria-label="Main">
-      <ul>
-        <li><a href="index.html">Home</a></li>
-        <li><a href="how-to-play.html" aria-current="page">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-        <li><a class="nav-play" href="./play/">Play</a></li>
-      </ul>
-    </nav>
-  </div>
+<div class="sheet">
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 02 / 06</span><span>How to play</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<header class="top">
+  <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
+  <nav class="site-nav" aria-label="Main">
+    <ul>
+      <li><a href="how-to-play.html" aria-current="page">How to play</a></li>
+      <li><a href="assets.html">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
 
 <main id="main">
 
   <div class="page-head">
-    <div class="wrap">
-      <p class="label">Pilot's notes</p>
+    <div class="ph">
+      <p class="label"><span class="idx">Sheet 02</span> &middot; Pilot's notes</p>
       <h1>How to play</h1>
       <p class="lead">Fly fast, ram hard, land to refuel. The rest is detail.</p>
-      <div class="btn-row head-actions">
+      <div class="btn-row">
         <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
         <a class="btn" href="assets.html">Next: Field guide</a>
       </div>
+    </div>
+    <div class="panel dark">
+      <p class="label">At a glance</p>
+      <dl class="facts">
+        <div><dt>Clean ram</dt><dd class="hot">72<small>km/h</small></dd></div>
+        <div><dt>Warden pack</dt><dd>5.5<small>min</small></dd></div>
+        <div><dt>Pit stop</dt><dd>10<small>s</small></dd></div>
+        <div><dt>Medal parts</dt><dd>6</dd></div>
+      </dl>
     </div>
   </div>
 
@@ -80,9 +86,11 @@
   </nav>
 
   <section id="arming" aria-labelledby="arming-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">01</p><h2 id="arming-title">Lift-off</h2></div>
+      <div class="t"><p class="takeaway">Every mission starts cold on a pad: arm, climb, go.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="arming-title">Lift-off</h2>
-      <p class="takeaway">Every mission starts cold on a pad: arm, climb, go.</p>
       <ol class="flow">
         <li><h3>Arm</h3><p><kbd>E</kbd> with the drone level.</p></li>
         <li><h3>Climb</h3><p>Hold <kbd>Space</kbd>. It holds height when you let go.</p></li>
@@ -95,10 +103,12 @@
     </div>
   </section>
 
-  <section id="ram" aria-labelledby="ram-title">
+  <section id="ram" class="dark" aria-labelledby="ram-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">02</p><h2 id="ram-title">How a ram works</h2></div>
+      <div class="t"><p class="takeaway">Speed decides everything: fast is a kill, slow is a bump.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="ram-title">How a ram works</h2>
-      <p class="takeaway">Speed decides everything: fast is a kill, slow is a bump.</p>
       <ol class="cases">
         <li class="is-bad"><span class="when">Under 72 km/h</span><h3>Bump</h3><p>It hurts you, not them.</p></li>
         <li><span class="when">72 km/h and up</span><h3>Clean ram</h3><p>One damage, two on boost.</p></li>
@@ -120,9 +130,11 @@
   </section>
 
   <section id="battery" aria-labelledby="battery-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">03</p><h2 id="battery-title">The battery loop</h2></div>
+      <div class="t"><p class="takeaway">The pack runs down as you fly. Land on a pad to swap it and repair.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="battery-title">The battery loop</h2>
-      <p class="takeaway">The pack runs down as you fly. Land on a pad to swap it and repair.</p>
       <ol class="flow is-loop">
         <li><h3>Launch</h3><p>Full pack: 5.5 min flat out on the Warden.</p></li>
         <li><h3>Fight</h3><p>Boost and climbs drain fastest. Each kill gives back 5%.</p></li>
@@ -137,9 +149,11 @@
   </section>
 
   <section id="signal" aria-labelledby="signal-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">04</p><h2 id="signal-title">Boost, signal, weather</h2></div>
+      <div class="t"><p class="takeaway">Three things to watch besides the raiders.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="signal-title">Boost, signal, weather</h2>
-      <p class="takeaway">Three things to watch besides the raiders.</p>
       <div class="grid">
         <article class="card" id="boost">
           <h3>Boost</h3>
@@ -161,9 +175,11 @@
   </section>
 
   <section id="threats" aria-labelledby="threats-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">05</p><h2 id="threats-title">Know them by their lights</h2></div>
+      <div class="t"><p class="takeaway">Each raider type has its own running light.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="threats-title">Know them by their lights</h2>
-      <p class="takeaway">Each raider type has its own running light.</p>
       <ul class="chips">
         <li><a href="assets.html#scout"><span class="beacon" style="--c:#ffe000" aria-hidden="true"></span>Scout</a></li>
         <li><a href="assets.html#kamikaze"><span class="beacon" style="--c:#ff0000" aria-hidden="true"></span>Kamikaze</a></li>
@@ -183,9 +199,11 @@
   </section>
 
   <section id="medals" aria-labelledby="medals-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">06</p><h2 id="medals-title">Medals come from a rating</h2></div>
+      <div class="t"><p class="takeaway">Any win is bronze. Silver and gold need points from six parts, not just kills.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="medals-title">Medals come from a rating</h2>
-      <p class="takeaway">Any win is bronze. Silver and gold need points from six parts, not just kills.</p>
       <figure class="diagram">
         <div class="stack-bar" aria-hidden="true">
           <span style="--v:1000">Objectives</span><span style="--v:800">Bonus</span><span style="--v:1500">Sites</span><span style="--v:1000">Time</span><span style="--v:1200">Airframes</span><span style="--v:1200">Piloting</span>
@@ -209,78 +227,26 @@
   </section>
 
   <section id="hangar" aria-labelledby="hangar-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">07</p><h2 id="hangar-title">The hangar: eight airframes</h2></div>
+      <div class="t"><p class="takeaway">Each airframe trades one strength for another. The Warden flies from the start; the rest open after mission 01.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="hangar-title">The hangar: eight airframes</h2>
-      <p class="takeaway">Each airframe trades one strength for another. Amber: the Warden, the standard.</p>
-      <div class="chart-set">
-        <figure class="bars" style="--max:200">
-          <figcaption>Top speed<span>km/h, level flight</span></figcaption>
-          <ol>
-            <li class="is-ref" style="--v:136"><span class="b-name">Warden</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">136</span></li>
-            <li style="--v:147"><span class="b-name">Wisp</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">147</span></li>
-            <li style="--v:125"><span class="b-name">Anvil</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">125</span></li>
-            <li style="--v:132"><span class="b-name">Tern</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">132</span></li>
-            <li style="--v:197"><span class="b-name">Dart</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">197</span></li>
-            <li style="--v:152"><span class="b-name">Gannet</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">152</span></li>
-            <li style="--v:95"><span class="b-name">Midge</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">95</span></li>
-            <li style="--v:109"><span class="b-name">Drayman</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">109</span></li>
-          </ol>
-        </figure>
-        <figure class="bars" style="--max:200">
-          <figcaption>Hull<span>hit points</span></figcaption>
-          <ol>
-            <li class="is-ref" style="--v:100"><span class="b-name">Warden</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">100</span></li>
-            <li style="--v:70"><span class="b-name">Wisp</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">70</span></li>
-            <li style="--v:150"><span class="b-name">Anvil</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">150</span></li>
-            <li style="--v:100"><span class="b-name">Tern</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">100</span></li>
-            <li style="--v:60"><span class="b-name">Dart</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">60</span></li>
-            <li style="--v:90"><span class="b-name">Gannet</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">90</span></li>
-            <li style="--v:50"><span class="b-name">Midge</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">50</span></li>
-            <li style="--v:200"><span class="b-name">Drayman</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">200</span></li>
-          </ol>
-        </figure>
-        <figure class="bars" style="--max:16">
-          <figcaption>Flight time<span>minutes on one pack, flat out</span></figcaption>
-          <ol>
-            <li class="is-ref" style="--v:5.5"><span class="b-name">Warden</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">5.5</span></li>
-            <li style="--v:3.4"><span class="b-name">Wisp</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">3.4</span></li>
-            <li style="--v:5.1"><span class="b-name">Anvil</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">5.1</span></li>
-            <li style="--v:8.5"><span class="b-name">Tern</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">8.5</span></li>
-            <li style="--v:1.5"><span class="b-name">Dart</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">1.5</span></li>
-            <li style="--v:16"><span class="b-name">Gannet</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">16</span></li>
-            <li style="--v:11"><span class="b-name">Midge</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">11</span></li>
-            <li style="--v:4.4"><span class="b-name">Drayman</span><span class="b-bar" aria-hidden="true"></span><span class="b-val">4.4</span></li>
-          </ol>
-        </figure>
-      </div>
-      <details class="more">
-        <summary>Every airframe in full</summary>
-        <div class="more-body">
-          <div class="table-wrap" role="region" aria-label="Airframes compared" tabindex="0">
-            <table class="stack">
-              <thead><tr><th scope="col">Airframe</th><th scope="col">Speed / boost</th><th scope="col">Turn</th><th scope="col">Hull</th><th scope="col">Flight</th><th scope="col">Pit</th><th scope="col">Special</th></tr></thead>
-              <tbody>
-                <tr><th scope="row">Warden <small>standard</small></th><td data-h="Speed / boost">136 / 197 km/h</td><td data-h="Turn">3.6 g</td><td data-h="Hull">100</td><td data-h="Flight">5.5 min</td><td data-h="Pit">10 s</td><td data-h="Special">The reference</td></tr>
-                <tr><th scope="row">Wisp <small>light racer</small></th><td data-h="Speed / boost">147 / 211 km/h</td><td data-h="Turn">3.8 g</td><td data-h="Hull">70</td><td data-h="Flight">3.4 min</td><td data-h="Pit">10 s</td><td data-h="Special">Twitchy and quick off the line</td></tr>
-                <tr><th scope="row">Anvil <small>heavy rammer</small></th><td data-h="Speed / boost">125 / 181 km/h</td><td data-h="Turn">3.2 g</td><td data-h="Hull">150</td><td data-h="Flight">5.1 min</td><td data-h="Pit">10 s</td><td data-h="Special">Breaks armour at 129 km/h</td></tr>
-                <tr><th scope="row">Tern <small>long range</small></th><td data-h="Speed / boost">132 / 193 km/h</td><td data-h="Turn">3.6 g</td><td data-h="Hull">100</td><td data-h="Flight">8.5 min</td><td data-h="Pit">7 s</td><td data-h="Special">Big pack, quick pit stop</td></tr>
-                <tr><th scope="row">Dart <small>sprint</small></th><td data-h="Speed / boost">197 / 295 km/h</td><td data-h="Turn">4.8 g</td><td data-h="Hull">60</td><td data-h="Flight">1.5 min</td><td data-h="Pit">10 s</td><td data-h="Special">Any armour at 252 km/h; clumsy when slow</td></tr>
-                <tr><th scope="row">Gannet <small>tailsitter wing</small></th><td data-h="Speed / boost">152 / 207 km/h</td><td data-h="Turn">1.6 g</td><td data-h="Hull">90</td><td data-h="Flight">16 min</td><td data-h="Pit">10 s</td><td data-h="Special">Glides above 86 km/h; dive rams hit harder</td></tr>
-                <tr><th scope="row">Midge <small>ducted micro</small></th><td data-h="Speed / boost">95 / 142 km/h</td><td data-h="Turn">3.7 g</td><td data-h="Hull">50</td><td data-h="Flight">11 min</td><td data-h="Pit">10 s</td><td data-h="Special">Bounces off walls; small target; no armour</td></tr>
-                <tr><th scope="row">Drayman <small>hexacopter</small></th><td data-h="Speed / boost">109 / 158 km/h</td><td data-h="Turn">3.2 g</td><td data-h="Hull">200</td><td data-h="Flight">4.4 min</td><td data-h="Pit">10 s</td><td data-h="Special">Ram sweep 2.5x wide; limps on lost motors</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </details>
-      <p class="muted">The Warden flies from the start; the rest open after mission 01.</p>
+      <dl class="stats">
+        <div><dt>Airframes</dt><dd>8</dd></div>
+        <div><dt>Fastest boost, Dart</dt><dd>295</dd><dd class="sub">km/h</dd></div>
+        <div class="ink"><dt>Longest flight, Gannet</dt><dd>16</dd><dd class="sub">minutes</dd></div>
+      </dl>
+      <div class="btn-row"><a class="btn" href="hangar.html">Compare all eight in the hangar</a></div>
     </div>
   </section>
 
   <section id="challenges" aria-labelledby="challenges-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">08</p><h2 id="challenges-title">Challenge cards</h2></div>
+      <div class="t"><p class="takeaway">Eleven short runs, one rule each. Break it and the card ends.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="challenges-title">Challenge cards</h2>
-      <p class="takeaway">Eleven short runs, one rule each. Break it and the card ends.</p>
       <ol class="ladder">
         <li><article class="card"><p class="num">C01</p><h3>Clean Sweep</h3><p>Every ram must kill.</p></article></li>
         <li><article class="card"><p class="num">C02</p><h3>Easy on the Stick</h3><p>No boost at all.</p></article></li>
@@ -297,10 +263,12 @@
     </div>
   </section>
 
-  <section id="longwatch" aria-labelledby="longwatch-title">
+  <section id="longwatch" class="dark" aria-labelledby="longwatch-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">09</p><h2 id="longwatch-title">Long Watch: the wave timeline</h2></div>
+      <div class="t"><p class="takeaway">Endless waves. Ten set pieces add one enemy type after another, then the loops turn harder.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="longwatch-title">Long Watch: the wave timeline</h2>
-      <p class="takeaway">Endless waves. Ten set pieces add one enemy type after another, then the loops turn harder.</p>
       <ol class="timeline">
         <li><span class="w">W01</span><b>First Contact</b><span class="new">+ scout</span></li>
         <li><span class="w">W02</span><b>Dive Test</b><span class="new">+ kamikaze</span></li>
@@ -324,9 +292,11 @@
   </section>
 
   <section id="controls" aria-labelledby="controls-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">10</p><h2 id="controls-title">Controls</h2></div>
+      <div class="t"><p class="takeaway">Mouse to steer, keys for the rest. Every flight key can be rebound in the Controls menu.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="controls-title">Controls</h2>
-      <p class="takeaway">Mouse to steer, keys for the rest. Every flight key can be rebound in the Controls menu.</p>
       <div class="two-col">
         <figure class="kbd-map" aria-hidden="true">
           <div class="kb">
@@ -388,29 +358,44 @@
       <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
       <a class="btn pager-next" href="assets.html" rel="next"><span class="pager-dir">Next</span>Field guide</a>
     </div>
-    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
   </nav>
 
 </main>
 
-<footer class="site-footer">
-  <div class="wrap">
-    <div>
-      <p class="brand"><span class="w-tin">Tin</span><span class="w-hawk">hawk</span></p>
-      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
-      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+<footer class="foot">
+  <div class="fg">
+    <div class="giant">
+      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+        <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
+          <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
+          <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
+          <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
+          <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
+        </g>
+        <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
+      </svg>
     </div>
-    <nav aria-label="Footer">
-      <ul>
-        <li><a href="./play/">Play</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-      </ul>
-    </nav>
+    <div class="cta">
+      <div>
+        <p class="label">Ready on the pad</p>
+        <h2>Launch.<br>Hunt.<br>Ram.</h2>
+        <a class="btn btn-play" href="./play/">Play in browser</a>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
+          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
+          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
+          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
+          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
+          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
+        </ul>
+      </nav>
+    </div>
   </div>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
+</div>
 <a class="to-top" href="#top">Top</a>
 <script>
 /* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */

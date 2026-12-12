@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tinhawk: fly a first-person interceptor drone in your browser</title>
 <meta name="description" content="Tinhawk is a free browser game: launch a first-person interceptor drone from a pad, hunt hostile drones and ram them out of the sky to defend a fictional mountain valley.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050605">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/">
 <meta property="og:type" content="website">
@@ -28,48 +28,49 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<div class="gs-strip" id="top" aria-hidden="true">
-  <div class="wrap"><span>Ground station // Home</span><span class="gs-rec">Rec</span></div>
-</div>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="index.html"><img class="brand-word" src="brand/tinhawk-wordmark.svg" width="150" height="32" alt="Tinhawk, home"></a>
-    <nav class="site-nav" aria-label="Main">
-      <ul>
-        <li><a href="index.html" aria-current="page">Home</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-        <li><a class="nav-play" href="./play/">Play</a></li>
-      </ul>
-    </nav>
-  </div>
+<div class="sheet">
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 01 / 06</span><span>Home</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<header class="top">
+  <a class="brand" href="index.html" aria-current="page"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
+  <nav class="site-nav" aria-label="Main">
+    <ul>
+      <li><a href="how-to-play.html">How to play</a></li>
+      <li><a href="assets.html">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html">Roadmap</a></li>
+    </ul>
+  </nav>
+  <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
 
 <main id="main">
 
-  <section class="hero" aria-labelledby="hero-title">
-    <div class="wrap">
-      <div>
-        <p class="label">Browser game &middot; first-person drone</p>
-        <h1 id="hero-title">Tinhawk</h1>
-        <p class="lead">Launch from a pad, hunt the drones raiding your valley and ram them out of the sky. No guns: only speed.</p>
+  <section class="hero-block" aria-labelledby="hero-title">
+    <div class="hero">
+      <div class="hero-h">
+        <p class="label"><span class="idx">Tinhawk</span> &middot; first-person drone &middot; browser game</p>
+        <h1 id="hero-title"><span>Ram them</span> <span>out of</span> <span>the sky.</span></h1>
+        <p class="lead">Launch from a pad, hunt the drones raiding the valley and ram them down. No guns: only speed.</p>
         <div class="btn-row">
           <a class="btn btn-play" href="./play/">Play</a>
           <a class="btn" href="how-to-play.html">How to play</a>
         </div>
-        <p class="note">Desktop browser with WebGL. Keyboard and mouse, or a gamepad. Nothing to install.</p>
+        <p class="note">Desktop browser with WebGL &middot; nothing to install</p>
       </div>
-
-      <div class="osd">
-        <div class="osd-top" aria-hidden="true"><span class="osd-rec">Rec</span><span>Feed // M3 Iron Road</span><span>LQ 100</span></div>
-        <figure class="slot">
-          <img src="img/hero.jpg" width="1280" height="720" alt="In-flight view through the drone camera during Iron Road: a scout drone locked in the display a moment before a ram, over the fields beside the river" fetchpriority="high">
-        </figure>
-        <div class="osd-bot" aria-hidden="true"><span>Angl</span><span>Delivery 07:21</span><span>3.94V</span></div>
-      </div>
+      <figure class="photo mono reticle">
+        <span class="ftab" aria-hidden="true">Fig. 01 &middot; the valley</span>
+        <img src="img/valley-wide.jpg" width="1280" height="720" alt="The valley from above its south end: the river curves north past the village to the power station's cooling towers, with hills and haze beyond" fetchpriority="high">
+      </figure>
     </div>
+    <dl class="spec dark">
+      <div><dt>View</dt><dd>First person</dd></div>
+      <div><dt>Launch</dt><dd>From a pad</dd></div>
+      <div><dt>Weapon</dt><dd>None</dd></div>
+      <div><dt>Method</dt><dd class="hot">Ram</dd></div>
+      <div><dt>Maps</dt><dd>Valley, coast</dd></div>
+      <div><dt>Input</dt><dd>Mouse + keys, pad</dd></div>
+    </dl>
   </section>
 
   <nav class="quicknav" aria-label="Where to go">
@@ -77,8 +78,8 @@
       <ul>
         <li><a class="btn btn-play" href="./play/">Play</a></li>
         <li><a class="btn btn-big" href="how-to-play.html"><span class="qn-k">Learn</span>How to play</a></li>
-        <li><a class="btn btn-big" href="assets.html"><span class="qn-k">Enemies, map, missions</span>Field guide</a></li>
-        <li><a class="btn btn-big" href="how-to-play.html#hangar"><span class="qn-k">Eight airframes</span>Hangar</a></li>
+        <li><a class="btn btn-big" href="assets.html"><span class="qn-k">Enemies, maps, missions</span>Field guide</a></li>
+        <li><a class="btn btn-big" href="hangar.html"><span class="qn-k">Eight airframes</span>Hangar</a></li>
         <li><a class="btn btn-big" href="roadmap.html"><span class="qn-k">What comes next</span>Roadmap</a></li>
       </ul>
     </div>
@@ -98,24 +99,34 @@
   </nav>
 
   <section id="numbers" aria-labelledby="numbers-title">
-    <div class="wrap">
-      <p class="label">By the numbers</p>
-      <h2 id="numbers-title">In the game today</h2>
-      <dl class="stats">
-        <div><dt>Missions</dt><dd>14</dd></div>
-        <div><dt>Challenge cards</dt><dd>11</dd></div>
-        <div><dt>Enemy types</dt><dd>14</dd></div>
-        <div><dt>Airframes</dt><dd>8</dd></div>
-        <div><dt>Endless mode</dt><dd>1</dd></div>
-        <div><dt>Maps</dt><dd>2</dd><dd class="sub">the valley; the coast in progress</dd></div>
-      </dl>
+    <header class="sec-h">
+      <div class="h"><p class="idx">01 &middot; By the numbers</p><h2 id="numbers-title">In the game today</h2></div>
+      <div class="t"></div>
+    </header>
+    <div class="stats-row">
+      <div class="wrap">
+        <dl class="stats">
+          <div><dt>Missions</dt><dd>20</dd><dd class="sub">14 valley &middot; 6 coast</dd></div>
+          <div><dt>Challenge cards</dt><dd>11</dd></div>
+          <div><dt>Enemy types</dt><dd>14</dd></div>
+          <div><dt>Airframes</dt><dd>8</dd></div>
+          <div><dt>Maps</dt><dd>2</dd><dd class="sub">valley &middot; coast</dd></div>
+          <div class="ink"><dt>Endless mode</dt><dd>1</dd><dd class="sub">Long Watch, both maps</dd></div>
+        </dl>
+      </div>
+      <figure class="photo mono">
+        <span class="ftab" aria-hidden="true">Fig. 02 &middot; map 02, the coast</span>
+        <img src="img/coast.jpg" width="1280" height="720" alt="The coast map from above the breakwater: a walled harbour basin, a freighter at the container terminal and its cranes, the town on the slope behind, all in sea fog" loading="lazy">
+      </figure>
     </div>
   </section>
 
-  <section id="job" aria-labelledby="what-title">
+  <section id="job" class="dark" aria-labelledby="what-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">02 &middot; The job</p><h2 id="what-title">Four steps, every sortie</h2></div>
+      <div class="t"></div>
+    </header>
     <div class="wrap">
-      <p class="label">The job</p>
-      <h2 id="what-title">Four steps, every sortie</h2>
       <ol class="steps steps-link">
         <li>
           <h3><a class="card-link" href="how-to-play.html#arming">Launch</a></h3>
@@ -138,10 +149,11 @@
   </section>
 
   <section id="missions" aria-labelledby="missions-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">03 &middot; Mission ladder</p><h2 id="missions-title">Twenty missions, two maps</h2></div>
+      <div class="t"><p class="takeaway">The campaign opens one mission at a time. Pack 2 opens after mission 04. The six coast missions start from their own address for now.</p></div>
+    </header>
     <div class="wrap">
-      <p class="label">Mission ladder</p>
-      <h2 id="missions-title">Fourteen missions, two packs</h2>
-      <p class="takeaway">The campaign opens one mission at a time. Pack 2 opens after mission 04.</p>
       <p class="ladder-key">Bars: the mission's base enemy skill, from its mission file (0 to 1).</p>
 
       <h3 class="sub">Campaign</h3>
@@ -165,13 +177,25 @@
         <li><article class="card is-link"><p class="num">M13</p><h4><a class="card-link" href="assets.html#m13">Gauntlet</a></h4><p class="lvl"><span class="meter" style="--n:2" aria-hidden="true"></span>Skill 0.2</p><p class="meta"><span class="tag">Dawn</span><span class="tag">Time trial</span></p></article></li>
         <li><article class="card is-link"><p class="num">M14</p><h4><a class="card-link" href="assets.html#m14">Duel</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Clear</span><span class="tag">3 hunters</span></p></article></li>
       </ol>
+
+      <h3 class="sub">The coast</h3>
+      <ol class="ladder">
+        <li><article class="card is-link"><p class="num">K01</p><h4><a class="card-link" href="assets.html#k1">Harbour Lines</a></h4><p class="lvl"><span class="meter" style="--n:1.5" aria-hidden="true"></span>Skill 0.15</p><p class="meta"><span class="tag">Day</span><span class="tag">Breakwater</span></p></article></li>
+        <li><article class="card is-link"><p class="num">K02</p><h4><a class="card-link" href="assets.html#k2">Fog Watch</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Sea fog</span><span class="tag">Low water</span></p></article></li>
+        <li><article class="card is-link"><p class="num">K03</p><h4><a class="card-link" href="assets.html#k3">Unloading</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Day</span><span class="tag">Bombers</span></p></article></li>
+        <li><article class="card is-link"><p class="num">K04</p><h4><a class="card-link" href="assets.html#k4">Coast Road</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Overcast</span><span class="tag">Convoy</span></p></article></li>
+        <li><article class="card is-link"><p class="num">K05</p><h4><a class="card-link" href="assets.html#k5">Lights Out</a></h4><p class="lvl"><span class="meter" style="--n:4.5" aria-hidden="true"></span>Skill 0.45</p><p class="meta"><span class="tag">Night</span><span class="tag">Jammers</span></p></article></li>
+        <li><article class="card is-link"><p class="num">K06</p><h4><a class="card-link" href="assets.html#k6">Sea Carrier</a></h4><p class="lvl"><span class="meter" style="--n:5" aria-hidden="true"></span>Skill 0.5</p><p class="meta"><span class="tag">Overcast</span><span class="tag">Carrier</span></p></article></li>
+      </ol>
     </div>
   </section>
 
   <section id="modes" aria-labelledby="more-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">04 &middot; Beyond the campaign</p><h2 id="more-title">Three more ways to fly</h2></div>
+      <div class="t"></div>
+    </header>
     <div class="wrap">
-      <p class="label">Beyond the campaign</p>
-      <h2 id="more-title">Three more ways to fly</h2>
       <div class="grid grid-wide">
         <article class="card is-link">
           <p class="num">11 cards</p>
@@ -182,12 +206,12 @@
         <article class="card is-link">
           <p class="num">Endless</p>
           <h3><a class="card-link" href="how-to-play.html#longwatch">Long Watch</a></h3>
-          <p>Wave after wave. Every ten waves the loop turns harder.</p>
+          <p>Wave after wave, on the valley or the coast. Every ten waves the loop turns harder.</p>
           <p class="go" aria-hidden="true">The wave timeline</p>
         </article>
         <article class="card is-link">
           <p class="num">8 airframes</p>
-          <h3><a class="card-link" href="how-to-play.html#hangar">The hangar</a></h3>
+          <h3><a class="card-link" href="hangar.html">The hangar</a></h3>
           <p>Trade speed, hull and battery. Opens after mission 01.</p>
           <p class="go" aria-hidden="true">Compare the airframes</p>
         </article>
@@ -196,9 +220,11 @@
   </section>
 
   <section id="gallery" aria-labelledby="gallery-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">05 &middot; From the feed</p><h2 id="gallery-title">Gallery</h2></div>
+      <div class="t"></div>
+    </header>
     <div class="wrap">
-      <p class="label">From the feed</p>
-      <h2 id="gallery-title">Gallery</h2>
       <div class="gallery">
         <figure class="slot">
           <img src="img/gallery-1.jpg" width="1280" height="720" alt="Crosswind: scouts crossing the valley in a gale, bracketed in the drone's display, with the farm fields below" loading="lazy">
@@ -225,29 +251,44 @@
       <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
       <a class="btn pager-next" href="how-to-play.html" rel="next"><span class="pager-dir">Next</span>How to play</a>
     </div>
-    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
   </nav>
 
 </main>
 
-<footer class="site-footer">
-  <div class="wrap">
-    <div>
-      <p class="brand"><span class="w-tin">Tin</span><span class="w-hawk">hawk</span></p>
-      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
-      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+<footer class="foot">
+  <div class="fg">
+    <div class="giant">
+      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+        <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
+          <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
+          <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
+          <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
+          <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
+        </g>
+        <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
+      </svg>
     </div>
-    <nav aria-label="Footer">
-      <ul>
-        <li><a href="./play/">Play</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-      </ul>
-    </nav>
+    <div class="cta">
+      <div>
+        <p class="label">Ready on the pad</p>
+        <h2>Launch.<br>Hunt.<br>Ram.</h2>
+        <a class="btn btn-play" href="./play/">Play in browser</a>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
+          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
+          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
+          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
+          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
+          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
+        </ul>
+      </nav>
+    </div>
   </div>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
+</div>
 <a class="to-top" href="#top">Top</a>
 <script>
 /* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */

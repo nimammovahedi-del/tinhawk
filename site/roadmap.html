@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tinhawk roadmap: now, next and later</title>
 <meta name="description" content="What is in Tinhawk today, what is being built now, and what comes next and later. No dates: plans change as the game is played and tested.">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#050605">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#eeeae0">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="%SITE_URL%/roadmap.html">
 <meta property="og:type" content="website">
@@ -28,36 +28,42 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<div class="gs-strip" id="top" aria-hidden="true">
-  <div class="wrap"><span>Ground station // Roadmap</span><span class="gs-rec">Rec</span></div>
-</div>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="index.html"><img class="brand-word" src="brand/tinhawk-wordmark.svg" width="150" height="32" alt="Tinhawk, home"></a>
-    <nav class="site-nav" aria-label="Main">
-      <ul>
-        <li><a href="index.html">Home</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html" aria-current="page">Roadmap</a></li>
-        <li><a class="nav-play" href="./play/">Play</a></li>
-      </ul>
-    </nav>
-  </div>
+<div class="sheet">
+<div class="ruler" id="top" aria-hidden="true"><span>Sheet 06 / 06</span><span>Roadmap</span><span>Grid 12</span><span>Map 01 &middot; the valley</span><span>Map 02 &middot; the coast</span></div>
+<header class="top">
+  <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
+  <nav class="site-nav" aria-label="Main">
+    <ul>
+      <li><a href="how-to-play.html">How to play</a></li>
+      <li><a href="assets.html">Field guide</a></li>
+      <li><a href="hangar.html">Hangar</a></li>
+      <li><a href="development.html">Development</a></li>
+      <li><a href="roadmap.html" aria-current="page">Roadmap</a></li>
+    </ul>
+  </nav>
+  <a class="play-cell" href="./play/">Play <svg class="ico" viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="M2 9h12M9 3.5 14.5 9 9 14.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square"/></svg></a>
 </header>
 
 <main id="main">
 
   <div class="page-head">
-    <div class="wrap">
-      <p class="label">What comes next</p>
+    <div class="ph">
+      <p class="label"><span class="idx">Sheet 06</span> &middot; What comes next</p>
       <h1>Roadmap</h1>
       <p class="lead">Now, next, later. No dates: plans change as the game is played and tested.</p>
-      <div class="btn-row head-actions">
+      <div class="btn-row">
         <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
         <a class="btn" href="index.html">Back to home</a>
       </div>
+    </div>
+    <div class="panel dark">
+      <p class="label">At a glance</p>
+      <dl class="facts">
+        <div><dt>Now</dt><dd class="hot">3</dd></div>
+        <div><dt>Next</dt><dd>6</dd></div>
+        <div><dt>Later</dt><dd>6</dd></div>
+        <div><dt>Dates</dt><dd>0</dd></div>
+      </dl>
     </div>
   </div>
 
@@ -72,15 +78,17 @@
   </nav>
 
   <section id="board" aria-labelledby="board-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">01</p><h2 id="board-title">The board</h2></div>
+      <div class="t"><p class="takeaway">The coast is playable and being finished, more valley content next, wider reach later.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="board-title">The board</h2>
-      <p class="takeaway">One new map in progress, more valley content next, wider reach later.</p>
       <div class="board">
         <div class="board-col is-now">
           <h3>Now <small>building</small></h3>
           <ul>
-            <li id="maps"><b>Gullhaven Coast</b>A second map: harbour, breakwater, sea fog. Long Watch already runs on it.<br><span class="tag">In progress</span></li>
-            <li><b>Coast missions</b>Six missions on the coast, being written and tested.<br><span class="tag">In progress</span></li>
+            <li id="maps" class="is-hot"><b>Gullhaven Coast</b>The second map: harbour, breakwater, sea fog. Long Watch runs on it.<br><span class="tag">Playable</span></li>
+            <li><b>Coast missions</b>Six missions, K01 to K06. They start from their own address, such as <a href="./play/?mission=k1">play/?mission=k1</a>; a map menu is being built.<br><span class="tag">In progress</span></li>
             <li class="is-done"><b>Map loader</b>A map is now described as data and reuses the same builder.<br><span class="tag">Done</span></li>
           </ul>
         </div>
@@ -111,15 +119,18 @@
   </section>
 
   <section id="shipped" aria-labelledby="shipped-title">
+    <header class="sec-h">
+      <div class="h"><p class="idx">02</p><h2 id="shipped-title">Shipped</h2></div>
+      <div class="t"><p class="takeaway">Everything below is playable today.</p></div>
+    </header>
     <div class="wrap">
-      <h2 id="shipped-title">Shipped</h2>
-      <p class="takeaway">Everything below is playable today.</p>
       <dl class="stats">
-        <div><dt>Missions</dt><dd>14</dd></div>
+        <div><dt>Missions</dt><dd>20</dd><dd class="sub">14 valley &middot; 6 coast</dd></div>
+        <div><dt>Maps</dt><dd>2</dd></div>
         <div><dt>Challenge cards</dt><dd>11</dd></div>
         <div><dt>Enemy types</dt><dd>14</dd></div>
         <div><dt>Airframes</dt><dd>8</dd></div>
-        <div><dt>Weather conditions</dt><dd>10</dd></div>
+        <div class="ink"><dt>Weather conditions</dt><dd>11</dd></div>
       </dl>
       <div class="btn-row section-end">
         <a class="btn" href="assets.html">Field guide: all of it in detail</a>
@@ -133,29 +144,44 @@
       <a class="btn btn-play btn-play-sm" href="./play/">Play Tinhawk</a>
       <span class="pager-gap" aria-hidden="true"></span>
     </div>
-    <p class="wrap pager-top"><a class="btn btn-quiet" href="#top">Back to top</a></p>
   </nav>
 
 </main>
 
-<footer class="site-footer">
-  <div class="wrap">
-    <div>
-      <p class="brand"><span class="w-tin">Tin</span><span class="w-hawk">hawk</span></p>
-      <p>An original browser game. The valley, its places and its raiders are fictional.</p>
-      <p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p>
+<footer class="foot">
+  <div class="fg">
+    <div class="giant">
+      <svg viewBox="0 0 64 64" role="img" aria-label="Tinhawk mark">
+        <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
+          <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
+          <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
+          <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
+          <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
+        </g>
+        <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
+      </svg>
     </div>
-    <nav aria-label="Footer">
-      <ul>
-        <li><a href="./play/">Play</a></li>
-        <li><a href="how-to-play.html">How to play</a></li>
-        <li><a href="assets.html">Field guide</a></li>
-        <li><a href="development.html">Development</a></li>
-        <li><a href="roadmap.html">Roadmap</a></li>
-      </ul>
-    </nav>
+    <div class="cta">
+      <div>
+        <p class="label">Ready on the pad</p>
+        <h2>Launch.<br>Hunt.<br>Ram.</h2>
+        <a class="btn btn-play" href="./play/">Play in browser</a>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="index.html">Home <span class="n" aria-hidden="true">01</span></a></li>
+          <li><a href="how-to-play.html">How to play <span class="n" aria-hidden="true">02</span></a></li>
+          <li><a href="assets.html">Field guide <span class="n" aria-hidden="true">03</span></a></li>
+          <li><a href="hangar.html">Hangar <span class="n" aria-hidden="true">04</span></a></li>
+          <li><a href="development.html">Development <span class="n" aria-hidden="true">05</span></a></li>
+          <li><a href="roadmap.html">Roadmap <span class="n" aria-hidden="true">06</span></a></li>
+        </ul>
+      </nav>
+    </div>
   </div>
+  <div class="legal"><p>An original browser game. The valley, the coast and their raiders are fictional.</p><p>3D rendering by Three.js (MIT licence). Everything else, sound included, is generated by the game's own code.</p></div>
 </footer>
+</div>
 <a class="to-top" href="#top">Top</a>
 <script>
 /* optional: show the back-to-top button only once the page has been scrolled (it is always shown without script) */
