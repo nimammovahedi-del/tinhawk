@@ -92,6 +92,12 @@ export function createWorld(game, themeId) {
     world.sky.setMood(moodIndex, 0);
     game.events.emit('theme:changed', { theme: world.theme });
   };
+  // permanent repeaters a map declares (plan.signalSources, e.g. the coast's ridge masts): the mission director
+  // clears the signal sources and adds its own before it emits mission:start, so they are added back here
+  if (game.events?.on) game.events.on('mission:start', () => {
+    const sig = game.systems?.signal;
+    for (const s of world.plan?.signalSources || []) sig?.addSource?.({ x: s.x, y: s.y, z: s.z }, s.range, { name: s.name, height: s.height });
+  });
   /** Choose the pads the player may deploy from (ids, max 3). No argument = the three home pads. */
   world.setActivePads = ids => {
     const list = ids && ids.length ? ids.map(id => allPads.find(p => p.id === id)).filter(Boolean).slice(0, 3) : allPads.slice(0, 3);

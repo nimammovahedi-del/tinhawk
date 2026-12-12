@@ -619,12 +619,13 @@ export function createScenery(game, theme, mat, plan) {
           for (const sd of [-1, 1]) { const tg = new THREE.TorusGeometry(0.55, 0.22, 4, 8); body.add(tg, '#161616', px + nx * 0.95 * sd, d.top - 1.6, pz + nz * 0.95 * sd, 0, ry, 0); }
         }
       } else if (d.kind === 'seaArch') {      // coast map: the rock bridge between Corran Head and the stack
-        const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(-(bz - az), bx - ax), N = 9, rockC = mixHex(theme.rock, '#3a3530', 0.25);
-        for (let k = 0; k < N; k++) {
-          const t = (k + 0.5) / N, x = ax + (bx - ax) * t, z = az + (bz - az) * t, bot = d.under * Math.pow(Math.sin(Math.PI * t), 0.35) - (k === 0 || k === N - 1 ? 6 : 0), top = d.top + Math.sin(k * 2.1) * 1.6;
-          body.add(box(L / N + 2.4, top - bot, d.w * (0.9 + 0.2 * hash2(k, 3))), rockC, x, (top + bot) / 2, z, (hash2(k, 5) - 0.5) * 0.08, ry + (hash2(k, 7) - 0.5) * 0.15, 0, (px, py) => 0.7 + 0.35 * hash2(Math.round(px * 2 + k * 9), Math.round(py * 2)));
-          const lump = new THREE.IcosahedronGeometry(d.w * 0.45, 0); body.add(lump, mixHex(rockC, theme.fields?.[0] || rockC, 0.35), x, top, z, k, k * 0.7, 0);
-        }
+        // straight segments from plan (d.segs, shared with obstacles.js): no tilt, so nothing pokes into the passage
+        const [ax, az] = d.a, [bx, bz] = d.b, ry = Math.atan2(-(bz - az), bx - ax), rockC = mixHex(theme.rock, '#3a3530', 0.25);
+        d.segs.forEach((sg, k) => {
+          const len = sg.u1 - sg.u0, open = sg.bot > 0;
+          body.add(box(len + (open ? 0 : 0.8), sg.top - sg.bot, d.w * (0.92 + 0.12 * hash2(k, 3))), rockC, sg.x, (sg.top + sg.bot) / 2, sg.z, 0, ry, 0, (px, py) => 0.7 + 0.35 * hash2(Math.round(px * 2 + k * 9), Math.round(py * 2)));
+          const lump = new THREE.IcosahedronGeometry(d.w * 0.42, 0); body.add(lump, mixHex(rockC, theme.fields?.[0] || rockC, 0.35), sg.x, sg.top, sg.z, k, k * 0.7, 0);
+        });
       } else if (d.kind === 'gateSpan') {
         const [ax, az] = d.a, [bx, bz] = d.b, N = 30;
         const P = t => [ax + (bx - ax) * t, d.ya + (d.yb - d.ya) * t - Math.sin(t * Math.PI) * d.sag, az + (bz - az) * t];

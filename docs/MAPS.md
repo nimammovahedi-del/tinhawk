@@ -112,6 +112,18 @@ plane marks open water with `aFlow.z = -1` (basin `-0.6`): the water shader adds
 lines only there, and `aEdge.y` carries the surf band along the shore and round the breakwater. Targets: `lighthouse` (`dims: { r, h }`) in `props.js`, with a lamp that flashes
 every 6 s and a rotating beam pair at night or in fog.
 
+## Permanent repeaters and coast checks
+
+A map's plan may return `signalSources: [{ name, x, y, z, height, range }]`. `world.js` adds them to the signal
+system on every `mission:start` (after the director has cleared and re-added its own sources), so they hold in
+every mission, Long Watch included. The valley declares none. The coast has five (east ridge mast, turbine ridge,
+north-west knoll, creek end, breakwater light); `TINHAWK_MAP=coast node tools/signal-coverage.mjs` reports the
+coverage at 40 m over the ground (no line of sight).
+
+`TINHAWK_MAP=coast node tools/coast-checks.mjs` checks against the real obstacles and terrain: the clear height band
+through the sea-arch passage at each offset along the span, the clear gap under the middle span of Sallow Creek
+Bridge, and the convoy / east routes at road + 9 m and the river route at its own height.
+
 ## Adding a map
 
 1. Copy `src/world/maps/coast.js` and `coastPlan.js` to `<id>.js` / `<id>Plan.js`; give everything invented,

@@ -101,8 +101,12 @@ export function createObstacles(game, plan) {
         case 'pierLight': add('mast', d.x, d.z, d.r + 0.3, y - 1, y + d.h + 4.4); break;
         case 'buoy': add('buoy', d.x, d.z, 1.4, y - 1.5, y + 3.6); break;
         case 'seaArch': {       // the rock bridge over the gap; the passage under it stays open
-          const [ax, az] = d.a, [bx, bz] = d.b;
-          run('rock', ax, az, bx, bz, d.w / 2, t => [d.under * Math.pow(Math.sin(Math.PI * t), 0.35), d.top + 2], false, null, 3);
+          // the same segments scenery.js draws, filled with small cylinders kept inside each segment, so the
+          // collision ends where the drawn rock ends and the passage (segments with bot > 0) stays open below
+          const [ax, az] = d.a, [bx, bz] = d.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2, r = 1.6;
+          for (const sg of d.segs) for (let u = sg.u0 + r; u <= sg.u1 - r + 0.01; u += Math.max(0.5, (sg.u1 - sg.u0 - 2 * r) / 2)) for (let v = -d.w / 2 + r; v <= d.w / 2 - r + 0.01; v += (d.w - 2 * r) / 4) {
+            add('rock', mx + ux * u + uz * v, mz + uz * u - ux * v, r, sg.bot, sg.top + 2);
+          }
           break;
         }
         default: break;

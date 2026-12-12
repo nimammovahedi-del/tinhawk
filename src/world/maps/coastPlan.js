@@ -150,14 +150,23 @@ export function buildCoastPlan(targets, pads, kit, map) {
     const wx = B.x0 + 6, wz = 312; put('beaconMast', wx, wz, 0, { h: 9 }); beacons.push({ x: wx, z: wz, y: heightAt(wx, wz) + 9.4, kind: 'harbour', amber: true });
   }
   // the rock arch from Corran Head to the stack
-  put('seaArch', (F.ARCH.a[0] + F.ARCH.b[0]) / 2, (F.ARCH.a[1] + F.ARCH.b[1]) / 2, 0, { a: F.ARCH.a, b: F.ARCH.b, w: F.ARCH.w, under: F.ARCH.under, top: F.ARCH.top }).y = 0;
+  { // the rock arch: 16 straight segments along the span; the middle ones (|u| < open) leave a clear passage underneath,
+    // the outer ones reach down into the water. scenery.js draws and obstacles.js collides exactly these segments.
+    const A = F.ARCH, [ax, az] = A.a, [bx, bz] = A.b, L = Math.hypot(bx - ax, bz - az), N = 16, segs = [];
+    for (let k = 0; k < N; k++) {
+      const u0 = -L / 2 + k * L / N, u1 = u0 + L / N, t = (k + 0.5) / N, inOpen = Math.max(u0, -u1) < A.open - 0.01;
+      const far = Math.min(A.open, Math.max(Math.abs(u0), Math.abs(u1))), bot = inOpen ? A.under - 3 * (far / A.open) ** 2 : -8;
+      segs.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, u0, u1, bot, top: A.top + Math.sin(k * 2.1) * 1.4 });
+    }
+    put('seaArch', (ax + bx) / 2, (az + bz) / 2, 0, { a: A.a, b: A.b, w: A.w, under: A.under, top: A.top, open: A.open, segs }).y = 0;
+  }
   // terminal: floodlight masts (the searchlights), a gatehouse, workshops, trucks
   const searchlights = [[270, 40], [470, 40], [470, 300], [300, 316]].map(([x, z]) => ({ x, z, y: heightAt(x, z), h: 18 }));
   for (const s of searchlights) put('lightTower', s.x, s.z, 0, { h: s.h });
   put('gatehouse', 304, 18, 0, { w: 6, d: 5, h: 3.2 });
   put('workshop', 440, 220, Math.PI / 2, { w: 14, d: 10, h: 5.5 });
   for (const [x, z, ry, type] of [[300, 120, Math.PI / 2, 'truck'], [360, 150, 0, 'truck'], [410, 180, 0.2, 'truck'], [420, 280, -0.4, 'car'], [330, 60, 0, 'car'], [345, 60, 0, 'car']]) car(x, z, ry, type);
-  for (const [x, z] of [[290, 60], [290, 130], [290, 200], [290, 270], [-50, 74], [30, 74], [110, 74], [190, 74]]) lamps.push({ x, z, y: heightAt(x, z), h: 9, flood: x > 280 });
+  for (const [x, z] of [[290, 60], [290, 130], [290, 200], [290, 270], [-50, 106], [30, 106], [110, 106], [190, 106]]) lamps.push({ x, z, y: heightAt(x, z), h: 9, flood: x > 280 });
   windsocks.push({ x: 455, z: 300, y: heightAt(455, 300), h: 7 });
   flags.push({ x: 290, z: 14, y: heightAt(290, 14), h: 9, tint: 0 }, { x: 296, z: 14, y: heightAt(296, 14), h: 9, tint: 1 });
   const carPark = { corners: [[316, 46], [356, 46], [356, 70], [316, 70]] };
@@ -360,11 +369,35 @@ export function buildCoastPlan(targets, pads, kit, map) {
   function shoreZFor(x) { return F.inlandAt ? (() => { let z = 0; for (let k = 0; k < 60; k++) { if (F.inlandAt(x, z) < 0) break; z += 10; } return z; })() : 300; }
 
   vegInland(extra);
+  // clear corridors: the arch passage, the coast road at runner height, the river route
+  {
+    const inArch = (x, z, m = 0) => { const [u, v] = F.archUV(x, z); return Math.abs(u) < F.ARCH.open + 4 + m && Math.abs(v) < F.ARCH.w / 2 + 40 + m; };
+    const mainR = roads.find(r => r.name === 'main');
+    const nearMain = (x, z, r) => { for (let i = 0; i < mainR.pts.length; i += 1) { const p = mainR.pts[i]; if (Math.abs(p[0] - x) < r + 4 && Math.abs(p[1] - z) < r + 4 && Math.hypot(p[0] - x, p[1] - z) < r + mainR.width / 2) return true; } return false; };
+    const keep = (arr, ok) => { let j = 0; for (const o of arr) if (ok(o)) arr[j++] = o; arr.length = j; };
+    for (const k of ['outcrops', 'rocks', 'bushes', 'broadleaf', 'conifers']) keep(veg[k], o => !inArch(o[0], o[2], k === 'outcrops' ? (o[3] || 0) : 0));
+    // canopies over the coast road: nothing within canopy radius + 3 m of the carriageway
+    keep(veg.broadleaf, o => !nearMain(o[0], o[2], 3.9 * o[3] + 3));
+    keep(veg.conifers, o => !nearMain(o[0], o[2], 2.9 * o[3] + 3));
+    keep(veg.willows, o => !nearMain(o[0], o[2], 4.6 * o[3] + 3));
+    // street lamps stand beside the carriageway, never on it
+    keep(lamps, l => l.flood || roadDist(l.x, l.z) > 0.6);
+  }
   // ---------- routes and landmarks ----------
   const convoyRoute = mainPts.filter((p, i) => i % 2 === 0 || i === mainPts.length - 1).map(p => [p[0], p[1]]);
   const eastPts = mainPts.filter(p => p[0] > 470);
   const gorgeRoute = []; for (let s = 0; s <= Math.min(1150, GORGE[GORGE.length - 1][2]); s += 25) { const [x, z] = lineAt(GORGE, s); gorgeRoute.push([x, z, heightAt(x, z) + 14]); }
-  const riverRoute = []; for (let s = 300; s <= RIVER[RIVER.length - 1][2]; s += 20) { const [x, z] = lineAt(RIVER, s); riverRoute.push([x, z, Math.max(heightAt(x, z), WL) + 3.5]); }
+  // river route: only inside the creek trench (it fades out past r 1130), 4 m over the highest water or bank nearby
+  const riverRoute = [];
+  for (let s = 300; s <= RIVER[RIVER.length - 1][2]; s += 20) {
+    const [x, z, dx, dz] = lineAt(RIVER, s); if (Math.hypot(x, z) > 1100) continue;
+    let top = WL; for (const a of [-14, 0, 14]) for (const c of [-6, 0, 6]) top = Math.max(top, heightAt(x + dx * a - dz * c, z + dz * a + dx * c));
+    riverRoute.push([x, z, top + 4]);
+  }
+  { // and no crag or boulder within 25 m of it
+    const near = (x, z) => riverRoute.some(p => Math.abs(p[0] - x) < 25 && Math.abs(p[1] - z) < 25);
+    let j = 0; for (const o of veg.outcrops) if (!near(o[0], o[2])) veg.outcrops[j++] = o; veg.outcrops.length = j;
+  }
   riverRoute.push([700, 420, WL + 3.5]);
   // sea approach: from far out in the south-west, low over the swell, round the breakwater head into the basin
   const seaRoute = [[-300, 1250, 30], [-150, 900, 18], [0, 560, 10], [20, 380, 8], [80, 260, 9], [120, 170, 12]];
@@ -457,6 +490,18 @@ export function buildCoastPlan(targets, pads, kit, map) {
         if (k % 2 === 0) lamps.push({ x: b[0] - nx * 4.4, z: b[1] - nz * 4.4, y: heightAt(b[0] - nx * 4.4, b[1] - nz * 4.4), h: 6 });
       }
     }
+    // town street lamps: every ~16 m along the town lanes, alternating sides
+    for (const r of roads) {
+      if (r.kind !== 'lane' || r.name === 'headland' || r.name === 'wyke') continue;
+      let run = 0, side = 1;
+      for (let i = 1; i < r.pts.length; i++) {
+        const a = r.pts[i - 1], b = r.pts[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); run += L; if (run < 16) continue; run = 0; side = -side;
+        if (villageDist(b[0], b[1]) > V.radius + 75) continue;
+        const nx = -(b[1] - a[1]) / L * side, nz = (b[0] - a[0]) / L * side, o = r.width / 2 + 1.2, x = b[0] + nx * o, z = b[1] + nz * o;
+        if (solidClear(x, z) < 1.2 || lamps.some(l => Math.hypot(l.x - x, l.z - z) < 9) || decor.some(e => Math.hypot(e.x - x, e.z - z) < 3)) continue;
+        lamps.push({ x, z, y: heightAt(x, z), h: 6 });
+      }
+    }
     // terminal: more flood masts and lorries in the aisles
     for (const [x, z] of [[330, 100], [400, 96], [466, 150], [305, 140], [384, 224], [466, 240]]) if (solidClear(x, z) > 3) lamps.push({ x, z, y: heightAt(x, z), h: 18, flood: true });
     for (const [x, z, ry] of [[304, 92, Math.PI / 2], [304, 252, -Math.PI / 2], [458, 118, 0], [372, 140, 0.1], [440, 300, 2.8]]) if (solidClear(x, z) > 4 && !decor.some(e => e.kind === 'container' && Math.hypot(e.x - x, e.z - z) < 6)) car(x, z, ry, 'truck');
@@ -531,5 +576,15 @@ export function buildCoastPlan(targets, pads, kit, map) {
     tracks: { post: postTrack, gorge: gorgeTrack },
     routeData: { convoy: convoyRoute, gorge: gorgeRoute, river: riverRoute, east: eastPts.map(p => [p[0], p[1]]), extra: { sea: seaRoute, headland: roads.find(r => r.name === 'headland').pts.map(p => [p[0], p[1]]) } },
     landmarks, map: map.id, cranes, ship,
+    // permanent repeaters (world.js adds them to the signal system at every mission start, Long Watch included):
+    // the relay on Corran Head sits in the far south-west, so the east ridge mast and the ruin tower on the
+    // north-west knoll carry the link over the moor
+    signalSources: [
+      extra.radio && { name: 'East ridge repeater', x: extra.radio[0], z: extra.radio[1], y: heightAt(extra.radio[0], extra.radio[1]), height: 42, range: 1200 },
+      extra.turbineRow[2] && { name: 'Turbine ridge repeater', x: extra.turbineRow[2][0] + 30, z: extra.turbineRow[2][1] - 10, y: heightAt(extra.turbineRow[2][0] + 30, extra.turbineRow[2][1] - 10), height: 14, range: 1200 },
+      extra.ruin && { name: 'Knoll repeater', x: extra.ruin[0], z: extra.ruin[1], y: heightAt(extra.ruin[0], extra.ruin[1]), height: 16, range: 1200 },
+      { name: 'Creek end repeater', x: 818, z: 166, y: heightAt(818, 166), height: 14, range: 1000 },
+      { name: 'Breakwater light repeater', x: F.MOLE[3][0] - 12, z: F.MOLE[3][1] + 4, y: F.MOLE_Y, height: 15, range: 1100 },
+    ].filter(Boolean),
   };
 }

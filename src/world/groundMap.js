@@ -281,7 +281,7 @@ export function paintGroundMap(theme, plan, targets, pads, size = 4096, maxAniso
   {
     const P = plan.plant, A = plan.APRON;
     ctx.save(); ctx.translate(P.x, P.z); ctx.rotate(-P.rot);      // plant local coords
-    ctx.fillStyle = mixc(theme.road, dirtHex, 0.45, 0.98); roundRect(A.x0 - 5, A.z0 - 5, A.x1 - A.x0 + 10, A.z1 - A.z0 + 10, 12); ctx.fill();   // gravel verge
+    ctx.fillStyle = MAP.builder === 'valley' ? mixc(theme.road, dirtHex, 0.45, 0.98) : mixc(theme.concrete, theme.road, 0.5, 0.9); roundRect(A.x0 - 5, A.z0 - 5, A.x1 - A.x0 + 10, A.z1 - A.z0 + 10, 12); ctx.fill();   // gravel verge
     ctx.fillStyle = mixc(theme.concrete, theme.road, 0.35, 0.86); roundRect(A.x0, A.z0, A.x1 - A.x0, A.z1 - A.z0, 8); ctx.fill();
     // slab joints
     ctx.strokeStyle = `rgba(0,0,0,${0.1 * soft})`; ctx.lineWidth = 0.35; ctx.beginPath();

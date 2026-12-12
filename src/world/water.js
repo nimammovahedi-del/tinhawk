@@ -84,10 +84,14 @@ void main() {
   float swellCrest = 0.0;
   if (vFlow.z < -0.8) {
     vec2 sd = normalize(vec2(-0.45, -0.89));
-    float ph = dot(p, sd) * 0.055 + uTime * 0.75 + vn(p * 0.0035) * 7.0;
-    float damp = 0.35 + 0.65 * smoothstep(0.0, 80.0, shore);
-    slope += sd * cos(ph) * 0.09 * damp;
-    swellCrest = smoothstep(0.94, 1.0, sin(ph)) * (0.12 + 0.5 * (1.0 - smoothstep(10.0, 90.0, shore)));
+    float ph = dot(p, sd) * 0.055 + uTime * 0.75 + vn(p * 0.0035) * 7.0 + vn(p * 0.0011 + 4.0) * 16.0;
+    // a second, shorter swell from another angle and patchy amplitude, so far out it never reads as stripes
+    vec2 sd2 = normalize(vec2(-0.85, -0.53));
+    float ph2 = dot(p, sd2) * 0.083 + uTime * 0.95 + vn(p * 0.005 + 9.0) * 6.0;
+    float patchy = 0.35 + 0.65 * smoothstep(0.25, 0.75, vn(p * 0.0022 + 2.0));
+    float damp = (0.35 + 0.65 * smoothstep(0.0, 80.0, shore)) * patchy;
+    slope += (sd * cos(ph) * 0.07 + sd2 * cos(ph2) * 0.04) * damp;
+    swellCrest = smoothstep(0.94, 1.0, sin(ph)) * (0.06 + 0.5 * (1.0 - smoothstep(10.0, 90.0, shore))) * patchy;
   }
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec3 V = normalize(cameraPosition - vW);

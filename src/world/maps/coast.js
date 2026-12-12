@@ -61,7 +61,10 @@ const APRONS = [[-80, 70, 285, 116, 4.2], [262, 30, 480, 330, 4.2]];
 /** The sea stack off Corran Head, the arch's far pier. */
 const STACK = { x: -640, z: 745, r: 19, y: 38 };
 /** The rock arch from the headland tip to the stack: a span to thread under. */
-const ARCH = { a: [-604, 672], b: [-632, 732], w: 15, under: 24, top: 33 };
+const ARCH = { a: [-604, 672], b: [-632, 732], w: 15, under: 24, top: 33, open: 12.4 };
+/** Arch frame: u along the span from its midpoint (a -> b), v across it (the flying direction through the passage). */
+const archUV = (x, z) => { const [ax, az] = ARCH.a, [bx, bz] = ARCH.b, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+  return [(x - mx) * ux + (z - mz) * uz, (x - mx) * uz - (z - mz) * ux, L]; };
 const HEAD = { x: -600, z: 470, rx: 95, rz: 215 };       // Corran Head lobe
 /** Town streets stepping up the slope (the coast road is the lowest street); the last one climbs. */
 const STREETS = [[[-215, 8], [-110, 2], [5, -2]], [[-195, -52], [-100, -60], [0, -56]], [[-120, 60], [-112, 2], [-104, -58], [-96, -110]]];
@@ -148,9 +151,18 @@ function naturalHeight(x, z) {
   if (reach > 0 && rd < 150) {
     const hw = riverHalfAt(rs), bank = 16 + 0.5 * Math.max(0, h);
     const bed = WATER_LEVEL - 2.8 + 2.4 * smoothstep(hw * 0.3, hw, rd);
-    const cut = bed + (h - bed) * smoothstep(hw, hw + bank, rd);
+    // by the bridge the banks are short and steep, so the flyable gap under the deck is the channel itself
+    const nearBridge = smoothstep(90, 35, Math.abs(z - LAYOUT.bridge.z)) * smoothstep(110, 60, Math.abs(x - LAYOUT.bridge.x));
+    const bankB = bank + (5 - bank) * nearBridge;
+    const cut = bed + (h - bed) * smoothstep(hw, hw + bankB, rd);
     h = h + (Math.min(h, cut) - h) * reach;
   }
+  // the sea-arch passage: a clean channel under the span, at least 2 x ARCH.open wide, deep water below
+  { const [u, v] = archUV(x, z);
+    if (Math.abs(u) < ARCH.open + 12 && Math.abs(v) < ARCH.w / 2 + 45) {
+      const k = (1 - smoothstep(ARCH.open + 1, ARCH.open + 11, Math.abs(u))) * (1 - smoothstep(ARCH.w / 2 + 22, ARCH.w / 2 + 44, Math.abs(v)));
+      h = h + (Math.min(h, -7) - h) * k;
+    } }
   return h;
 }
 
@@ -241,7 +253,7 @@ export default {
   layout: LAYOUT,
   terrain: { waterLevel: WATER_LEVEL, river: RIVER, riverHalf: RIVER_HALF, riverHalfAt, lake: LAKE, lakeField, gorge: GORGE, gorgeHalf: GORGE_HALF, gorgeFloorAt, post: POST, rawHeight },
   // feature data the coast builder and the tests read
-  features: { QUARRY, STREETS, shoreZ, inlandAt, basinSd, moleDist, BASIN, MOLE, MOLE_HALF, MOLE_HEAD, MOLE_Y, APRONS, STACK, ARCH, HEAD, lowBand },
+  features: { archUV, QUARRY, STREETS, shoreZ, inlandAt, basinSd, moleDist, BASIN, MOLE, MOLE_HALF, MOLE_HEAD, MOLE_Y, APRONS, STACK, ARCH, HEAD, lowBand },
   water: { river: true, lake: false, sea: { level: WATER_LEVEL, extent: 9000 } },
   roles: { village: 'harbour town', plant: 'freight terminal and tank farm', relay: 'lighthouse headland' },
   routes: {
