@@ -11,7 +11,7 @@ pages also open straight from disk (`file://`), except the game itself, which ne
 | `index.html` | Home (sheet 01): hero with the PLAY button and the valley picture, the spec strip, quick links, number tiles, the four steps, the mission ladder (campaign, pack 2, coast), the three modes, gallery |
 | `how-to-play.html` | Sheet 02: lift-off, the ram speed scale, the battery loop, boost / signal / weather, running lights, the rating bar, a short hangar pointer, challenge cards, the Long Watch timeline, keyboard diagram and controls |
 | `assets.html` | Field guide (sheet 03): threat cards, the pinned valley map, the coast map, weather and the wind chart, every mission (M01 to M14, K01 to K06, Long Watch) |
-| `hangar.html` | Hangar (sheet 04): one card per airframe with the number it is best at, four bar charts (speed, boost, hull, flight time) and the full table |
+| `hangar.html` | Hangar (sheet 04): eight picture cards (each one link to its section), a section per airframe (`#warden` `#wisp` `#anvil` `#tern` `#dart` `#gannet` `#midge` `#drayman`: picture, best for, special rule, every stat against the Warden, previous / next), four bar charts and the full table |
 | `development.html` | Sheet 05: pillars, architecture diagram, flight and enemies, director, world and sound, test pyramid, mission pipeline |
 | `roadmap.html` | Sheet 06: now / next / later board and the shipped tiles (no dates) |
 | `404.html` | Not-found page ("signal lost"), served by the host for any unknown path; all its links are root-absolute |
@@ -33,7 +33,9 @@ then cropped inside the goggle frame and resized to 1280x720.
 - `img/valley-wide.jpg` 1280x720, no HUD (home hero)
 - `img/coast.jpg` 1280x720, no HUD (home numbers, field guide coast map)
 - `img/hangar.jpg` 1280x720: the game's hangar screen with all eight airframes (hangar page head)
-- `img/hero.jpg` 1280x720: social preview image only
+- `img/og.jpg` 1200x630: the link preview card on every page (the footer's mark, the wordmark plate and "Launch. Hunt. Ram." on orange), laid out as a small HTML page in the site's style and captured with `tools/shot.cjs`
+- `img/airframe-<id>.jpg` 800x600 for `warden wisp anvil tern dart gannet midge drayman`: each model from `src/player/droneModels.js` rendered with three.js on paper-2, same three-quarter angle and lighting as the game's hangar turntable, framed to fill (so sizes do not compare); used on the hangar page and in the airframe link rows on the home and how-to-play pages
+- `img/hero.jpg` 1280x720: no longer used (kept as a spare)
 - `img/gallery-1.jpg` to `gallery-3.jpg` 1280x720 (home gallery, with HUD)
 - `img/valley-map.jpg` 720x720 (field guide, the briefing map)
 - `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod decoy tether runner`
@@ -73,7 +75,7 @@ bars are drawn from custom properties (`--v` value and `--max` scale for bars, `
 meters and pips). To add an airframe, copy one `<li>` in each of the three hangar charts and one row of the
 table in "Every airframe in full". The figures come from the code; check them again when it changes:
 
-- airframes: `airframeStats(id)` in `src/systems/hangar.js` (top speed, hull, flight time, boost, turn, pit stop, special);
+- airframes: `airframeStats(id)`, `bestFor` and `description` in `src/systems/hangar.js`; the special-rule lines on the hangar page are written from each airframe's `traits` (see `src/player/traits.js`);
 - mission ladder meters: each mission's `skill` (base enemy skill) in `src/missions/missions.js`, `pack2.js` and `coast.js`;
 - coast places and pads: `src/world/maps/coast.js`; weather kinds: `src/world/theme.js`;
 - threat cards: `speed` (m/s x 3.6), `hp` and `threat` in `src/enemies/types.js`;
