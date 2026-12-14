@@ -147,7 +147,7 @@ or audio files (it generates them), and stores progress in the browser's localSt
 
 Deploys are automatic: every push to `main` on GitHub runs `.github/workflows/deploy.yml`, which runs the unit
 tests, builds `dist/` and uploads only that folder to the Cloudflare Pages project `tinhawk`. It needs the repository
-secrets `CLOUDFLARE_API_TOKEN` (permission: Account, Cloudflare Pages, Edit) and `CLOUDFLARE_ACCOUNT_ID`. Never run
+secret `CLOUDFLARE_API_TOKEN` (permission: Account, Cloudflare Pages, Edit). Never run
 wrangler from the project folder itself: it can upload the source.
 
 Check a build: `node tools/shot.cjs "dist/play/index.html" out.png --wait "window.__ready === true"`
