@@ -7,22 +7,24 @@
 <meta name="description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#eeeae0">
-<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.ico" sizes="48x48">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="canonical" href="%SITE_URL%/development.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Tinhawk">
 <meta property="og:title" content="How Tinhawk is built: plan, architecture and testing">
 <meta property="og:description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
 <meta property="og:url" content="%SITE_URL%/development.html">
-<meta property="og:image" content="%SITE_URL%/img/og.jpg">
+<meta property="og:image" content="%SITE_URL%/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Tinhawk: the hawk mark in black beside the words Launch. Hunt. Ram. on an orange card">
+<meta property="og:image:alt" content="Tinhawk logo: an orange hawk diving inside goggle corner brackets, beside the name">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="How Tinhawk is built: plan, architecture and testing">
 <meta name="twitter:description" content="How Tinhawk is planned and built: plain JavaScript modules around one game object and an event bus, a force-based flight model, a mission director, and testing with unit tests, scripted test pilots and headless browser runs.">
-<meta name="twitter:image" content="%SITE_URL%/img/og.jpg">
-<meta name="twitter:image:alt" content="Tinhawk: the hawk mark in black beside the words Launch. Hunt. Ram. on an orange card">
+<meta name="twitter:image" content="%SITE_URL%/og-image.png">
+<meta name="twitter:image:alt" content="Tinhawk logo: an orange hawk diving inside goggle corner brackets, beside the name">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -31,7 +33,7 @@
 <div class="sheet">
 <div class="ruler" id="top" aria-hidden="true"><span>Sheet 05 / 06</span><span>Development</span></div>
 <header class="top">
-  <a class="brand" href="index.html"><img src="brand/tinhawk-wordmark.svg" width="178" height="38" alt="Tinhawk, home"></a>
+  <a class="brand" href="index.html"><img src="brand/tinhawk-lockup-on-dark.svg" width="154" height="38" alt="Tinhawk, home"></a>
   <nav class="site-nav" aria-label="Main">
     <ul>
       <li><a href="how-to-play.html">How to play</a></li>
@@ -228,14 +230,8 @@
 
 <footer class="foot">
   <div class="fband">
-    <div class="fmark"><svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <g fill="currentColor" stroke="#f05a28" stroke-width="1.1" stroke-linejoin="miter">
-          <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26"/>
-          <polygon points="18,26 38,22 48,14 47,28 44,37 30,34"/>
-          <polygon points="6,31 18,26 30,34 44,37 37,58 10,58"/>
-          <polygon points="48,14 56,15 62,23 59,34 54,28 47,28"/>
-        </g>
-        <g fill="#f05a28"><polygon points="38,16 42,12 46,16 42,19"/><polygon points="35,21 40,21 35,37 30,34"/><circle cx="17" cy="48" r="2.8"/></g>
+    <div class="fmark"><svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+        <path d="M4 26V4H26M74 4H96V26M96 74V96H74M26 96H4V74" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="square"/><path d="M50 4 57 26 96 66 60 52 55 70 64 94 50 85 36 94 45 70 40 52 4 66 43 26Z" fill="currentColor" transform="translate(54.07 54.07) rotate(135) scale(.64) translate(-50 -49)"/>
       </svg></div>
     <div class="fcta"><p class="label">Ready on the pad</p><h2>Launch. Hunt. Ram.</h2></div>
     <a class="btn btn-play btn-big" href="./play/">Play</a>

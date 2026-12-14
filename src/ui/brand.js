@@ -1,17 +1,11 @@
-// Tinhawk brand mark as an inline SVG string (same geometry as brand/tinhawk-mark.svg): a kestrel head in
-// profile folded from flat sheet-metal facets, one rivet on the neck plate. `mono` draws it in currentColor
-// shades (for the one-colour OSD look); otherwise it uses the brand palette (see brand/README.md).
-const FACETS = [
-  ['6,31 12,14 26,7 40,8 48,14 38,22 18,26', '#ece8dd', 1],
-  ['18,26 38,22 48,14 47,28 44,37 30,34', '#c9c4b7', 0.78],
-  ['6,31 18,26 30,34 44,37 37,58 10,58', '#8f8b81', 0.55],
-  ['48,14 56,15 62,23 59,34 54,28 47,28', '#ffb238', 1],
-];
-const CUTS = ['38,16 42,12 46,16 42,19', '35,21 40,21 35,37 30,34'];
+// Tinhawk brand mark as an inline SVG string (same geometry as brand/tinhawk-mark-on-dark.svg): an orange
+// hawk diving inside goggle corner brackets. `mono` draws it in currentColor (for the one-colour OSD look);
+// otherwise it uses the brand palette (see brand/README.md).
+const BRACKETS = 'M4 26V4H26M74 4H96V26M96 74V96H74M26 96H4V74';
+const HAWK = 'M50 4 57 26 96 66 60 52 55 70 64 94 50 85 36 94 45 70 40 52 4 66 43 26Z';
 /** The mark as an SVG element string; `cls` goes on the svg, `mono` uses currentColor. */
 export function markSvg(cls = '', mono = false) {
-  let s = `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">`;
-  for (const [pts, col, a] of FACETS) s += mono ? `<polygon points="${pts}" fill="currentColor" fill-opacity="${a}"/>` : `<polygon points="${pts}" fill="${col}"/>`;
-  for (const pts of CUTS) s += `<polygon points="${pts}" fill="#0a0b0a"/>`;
-  return s + '<circle cx="17" cy="48" r="2.8" fill="#0a0b0a"/></svg>';
+  return `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true" focusable="false">`
+    + `<path d="${BRACKETS}" fill="none" stroke="${mono ? 'currentColor' : '#ece8de'}" stroke-width="8" stroke-linecap="square"/>`
+    + `<path d="${HAWK}" fill="${mono ? 'currentColor' : '#f05a24'}" transform="translate(54.07 54.07) rotate(135) scale(.64) translate(-50 -49)"/></svg>`;
 }

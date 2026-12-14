@@ -40,7 +40,6 @@ then cropped inside the goggle frame and resized to 1280x720.
 - `img/valley-wide.jpg` 1280x720, no HUD (home hero)
 - `img/coast.jpg` 1280x720, no HUD (home numbers, field guide coast map)
 - `img/hangar.jpg` 1280x720: the game's hangar screen with all eight airframes (hangar page head)
-- `img/og.jpg` 1200x630: the link preview card on every page (the footer's mark, the wordmark plate and "Launch. Hunt. Ram." on orange), laid out as a small HTML page in the site's style and captured with `tools/shot.cjs`
 - `img/airframe-<id>.jpg` 800x600 for `warden wisp anvil tern dart gannet midge drayman`: each model from `src/player/droneModels.js` rendered with three.js on paper-2, same three-quarter angle and lighting as the game's hangar turntable, framed to fill (so sizes do not compare); used on the hangar page and in the airframe link rows on the home and how-to-play pages
 - `img/gallery-terminal.jpg` 1280x720, `gallery-bridge.jpg` and `gallery-lighthouse.jpg` 960x540: home gallery, no HUD, in colour
 - `img/map-valley.jpg` and `img/map-coast.jpg` 900x900: plain relief rasters with no text, drawn from `heightAt` in `src/world/terrain.js` (extent ±1080 m, north up). Markers and labels are HTML over them (`.pinmap` with `.mk-site` squares, `.mk-pad` circles, `.mk-home` lettered pads and `.ml` labels), so text stays 13 px; on phones the map keeps 560 px and scrolls sideways inside its frame
@@ -97,9 +96,9 @@ Long reference tables sit in `<details class="more">` disclosures.
 
 ## Brand and social tags
 
-Each page uses `brand/favicon.svg` as its icon and shows `brand/tinhawk-mark.svg` beside the name in the
-header. Both live in the project's `brand/` folder, which the build copies to `dist/brand/` and `dist/play/brand/` (the game page loads it too; Markdown notes
-left out). Opened straight from `site/` the mark is missing: its `<img>` has an empty alt and the CSS hides
+The header shows `brand/tinhawk-lockup-on-dark.svg`; the icons and the link preview card (`favicon.ico`,
+`favicon.svg`, `apple-touch-icon.png`, `og-image.png`) are served from the site root. All of them live in the
+project's `brand/` folder, which the build copies (Markdown notes left out); see `brand/README.md`. Opened straight from `site/` the mark is missing: its `<img>` has an empty alt and the CSS hides
 any alt text, so only a small blank space shows, never a broken-image icon or text.
 
 Each page carries Open Graph and Twitter card tags. Their absolute URLs are written as `%SITE_URL%`, which
@@ -146,8 +145,10 @@ Nothing else in the project root is needed to play: `dev/`, `docs/`, `tests/`, `
 `node_modules/`, `test-output/`, `start.bat` and `package.json` stay out. The game has no image, model
 or audio files (it generates them), and stores progress in the browser's localStorage.
 
-On Cloudflare Pages: no build command; either run `node site/build.cjs` and upload `dist/`, or set the
-build command to `node site/build.cjs` and the output directory to `dist`.
+Deploys are automatic: every push to `main` on GitHub runs `.github/workflows/deploy.yml`, which runs the unit
+tests, builds `dist/` and uploads only that folder to the Cloudflare Pages project `tinhawk`. It needs the repository
+secrets `CLOUDFLARE_API_TOKEN` (permission: Account, Cloudflare Pages, Edit) and `CLOUDFLARE_ACCOUNT_ID`. Never run
+wrangler from the project folder itself: it can upload the source.
 
 Check a build: `node tools/shot.cjs "dist/play/index.html" out.png --wait "window.__ready === true"`
 loads the game from the deploy folder in a headless browser and reports any page error.

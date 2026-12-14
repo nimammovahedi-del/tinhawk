@@ -5,8 +5,8 @@
 //
 //   dist/                 the site pages: index.html, how-to-play.html, ... , 404.html, style.css, img/
 //   dist/play/            the game: index.html, src/, vendor/  (exactly what the game loads at runtime)
-//   dist/brand/           the logo files from brand/ (favicon and header mark), when that folder exists;
-//                         also copied to dist/play/brand/, which the game's index.html loads
+//   dist/brand/           the logo files from brand/; ROOT_ICONS are also copied to dist/ itself, where
+//                         browsers and link previews look for them, and GAME_BRAND to dist/play/brand/
 //
 // The site folder is copied whole except build.cjs and README.md. The game list below is everything the
 // game's index.html pulls in: ./src/main.js and its static and dynamic imports (all under src/, including
@@ -28,6 +28,8 @@ const SITE = __dirname;
 const OUT = path.resolve(ROOT, process.argv[2] || 'dist');
 
 const BRAND = path.join(ROOT, 'brand');               // logo files -> dist/brand/ (optional)
+const ROOT_ICONS = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'og-image.png'];
+const GAME_BRAND = ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'tinhawk-lockup-on-dark.svg'];  // what index.html loads
 const GAME = ['index.html', 'src', 'vendor'];          // relative to the project root -> dist/play/
 const SITE_SKIP = new Set(['build.cjs', 'README.md']);  // tooling and notes, not served
 
@@ -62,9 +64,10 @@ for (const name of fs.readdirSync(SITE)) {
 if (fs.existsSync(BRAND)) {
   for (const name of fs.readdirSync(BRAND)) {
     if (/\.md$/i.test(name)) continue;
-    copy(path.join(BRAND, name), path.join(OUT, 'brand', name));          // the site pages' icon and mark
-    copy(path.join(BRAND, name), path.join(OUT, 'play', 'brand', name));  // the game page loads ./brand/ too
+    copy(path.join(BRAND, name), path.join(OUT, 'brand', name));          // the header logo and the rest of the kit
   }
+  for (const name of ROOT_ICONS) copy(path.join(BRAND, name), path.join(OUT, name));
+  for (const name of GAME_BRAND) copy(path.join(BRAND, name), path.join(OUT, 'play', 'brand', name));
 } else console.warn('build: no brand/ folder, the pages will have no favicon or header mark');
 for (const g of GAME) {
   const src = path.join(ROOT, g);

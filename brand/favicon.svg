@@ -1,14 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <title>Tinhawk</title>
-  <rect x="0" y="0" width="64" height="64" rx="10" fill="#0a0b0a"/>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="8" fill="none" stroke="#ffb238" stroke-width="3"/>
-  <g transform="translate(3 3) scale(0.9)">
-    <polygon points="6,31 12,14 26,7 40,8 48,14 38,22 18,26" fill="#ece8dd"/>
-    <polygon points="18,26 38,22 48,14 47,28 44,37 30,34" fill="#c9c4b7"/>
-    <polygon points="6,31 18,26 30,34 44,37 37,58 10,58" fill="#8f8b81"/>
-    <polygon points="48,14 56,15 62,23 59,34 54,28 47,28" fill="#ffb238"/>
-    <polygon points="38,16 42,12 46,16 42,19" fill="#0a0b0a"/>
-    <polygon points="35,21 40,21 35,37 30,34" fill="#0a0b0a"/>
-    <circle cx="17" cy="48" r="2.8" fill="#0a0b0a"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title>Tinhawk</title><rect width="100" height="100" rx="18" fill="#151515"/><g transform="translate(12 12) scale(0.76)"><path d="M4 26V4H26M74 4H96V26M96 74V96H74M26 96H4V74" fill="none" stroke="#ece8de" stroke-width="10" stroke-linecap="square"/><path d="M50 4 L57 26 L96 66 L60 52 L55 70 L64 94 L50 85 L36 94 L45 70 L40 52 L4 66 L43 26 Z" fill="#f05a24" transform="translate(54.45 54.45) rotate(135) scale(0.7) translate(-50 -49)"/></g></svg>
