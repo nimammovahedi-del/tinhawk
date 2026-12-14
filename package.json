@@ -4,7 +4,7 @@
   "description": "Original browser 3D game: ram incoming drones to defend a fictional valley.",
   "scripts": {
     "start": "node tools/serve.cjs 8080 --open",
-    "test": "node --test tests/unit/",
+    "test": "node --test \"tests/unit/*.test.js\"",
     "shot": "node tools/shot.cjs",
     "bot": "node tests/bot.cjs"
   },
