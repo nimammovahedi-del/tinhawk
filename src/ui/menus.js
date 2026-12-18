@@ -146,6 +146,9 @@ export function createMenus(game) {
   let packSel = 1, lwPlace = 0, lwPlaceT = 0;
   if (game.events) game.events.on('longwatch:record', p => { lwPlace = (p && p.place) || 0; lwPlaceT = performance.now(); });
   const isChallenge = id => { const d = missionById(id); return !!d && d.kind === 'challenge'; };
+  /** Races and arcade modes: always open, judged on their own measure (a time, points), briefed like a card. */
+  const isFree = id => { const d = missionById(id); return !!d && (d.kind === 'race' || d.kind === 'arcade'); };
+  const CARD_KINDS = { challenge: { tab: 'chal', word: 'Challenge', letter: 'C', list: 'Challenges' }, race: { tab: 'race', word: 'Race', letter: 'R', list: 'Races' }, arcade: { tab: 'arc', word: 'Arcade', letter: 'A', list: 'Arcade' } };
   const packOf = id => { const d = missionById(id); return d && d.pack != null ? d.pack : 1; };
   // ---- maps (game.maps; the active map is fixed per page load, another map is a reload)
   const activeMap = () => (game.maps && game.maps.active) || (ACTIVE_MAP && ACTIVE_MAP.id) || 'valley';
@@ -196,6 +199,11 @@ export function createMenus(game) {
   let mapSel = null;
   function packList() { try { return game.campaign && game.campaign.packs ? game.campaign.packs() : null; } catch (e) { return null; } }
   function challengeList() { try { return game.campaign && game.campaign.challenges ? game.campaign.challenges() || [] : []; } catch (e) { return []; } }
+  function raceList() { try { return game.campaign && game.campaign.races ? game.campaign.races() || [] : []; } catch (e) { return []; } }
+  function arcadeList() { try { return game.campaign && game.campaign.arcade ? game.campaign.arcade() || [] : []; } catch (e) { return []; } }
+  const racesFor = mapId => raceList().filter(c => (c.map || 'valley') === mapId);
+  const arcadeFor = mapId => arcadeList().filter(c => (c.map || 'valley') === mapId);
+  const cardRowOf = id => raceList().concat(arcadeList()).find(x => x.id === id) || {};
   function lwBests() { try { const sc = game.systems && game.systems.score; return sc && sc.longWatchBests ? sc.longWatchBests() || [] : []; } catch (e) { return []; } }
   function bestsTable(rows, hi) {
     if (!rows.length) return '<p class="fm-sub fm-empty">No watches flown yet. Your five best appear here.</p>';
@@ -340,6 +348,7 @@ export function createMenus(game) {
 
   /** The unlock rule in words when `id` (mission, pack 2 mission or challenge) cannot be launched yet, else null. */
   function lockRule(id) {
+    if (isFree(id)) return null;
     if (isChallenge(id)) { const c = challengeList().find(x => x.id === id); return c && !c.unlocked ? 'Locked: ' + (c.lockText || 'not open yet') : null; }
     const pack = packOf(id), m = campaignList(pack).find(x => x.id === id);
     if (!m || m.unlocked) return null;
@@ -356,27 +365,31 @@ export function createMenus(game) {
 
   /** Compact briefing for a challenge card: the one rule in large type, then the short brief and the medal lines. */
   function challengeBrief(id, d) {
-    const c = challengeList().find(x => x.id === id) || {};
+    const K = CARD_KINDS[d.kind] || CARD_KINDS.challenge, free = d.kind === 'race' || d.kind === 'arcade';
+    const c = free ? cardRowOf(id) : challengeList().find(x => x.id === id) || {};
     const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
     const brief = (d.briefing || []).filter(p => p && !/^Win: /.test(p)).map(p => `<p>${esc(nb(p))}</p>`).join('');
     const rl = d.rules || {};
     let objH = '';
     for (const o of d.objectives || []) if (!o.hidden) objH += `<li class="${o.kind === 'bonus' ? 'fm-bonus' : ''}">${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(nb(o.text))}</li>`;
-    return `${header('CHALLENGE // C' + esc(d.index || ''), esc(cond[0]).toUpperCase())}
+    const ml = d.medalLines;
+    const medalsH = free ? (ml ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => ml[k] != null ? `<b>${medal(k)} ${esc(ml[k])}</b>` : '').join('')}</div>` : '')
+      : d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : '';
+    return `${header(K.word.toUpperCase() + ' // ' + K.letter + esc(d.index || ''), esc(cond[0]).toUpperCase())}
       <div class="fm-panel fm-narrow fm-cbrief" style="width:min(900px,94vw)">
-        <p class="fm-kicker">Challenge ${esc(d.index || '')}${rl.length ? ' // ' + esc(rl.length) : ''}</p>
+        <p class="fm-kicker">${K.word} ${esc(d.index || '')}${rl.length ? ' // ' + esc(rl.length) : ''}</p>
         <h1 class="fm-big">${esc(d.name || id)}</h1>
         ${d.tagline ? `<p class="fm-tagline">${esc(d.tagline)}</p>` : ''}
-        <div class="fm-rulebox fm-rulebig"><span class="fm-rulelab">The rule</span><b>${esc(nb(d.rule || ''))}</b></div>
+        <div class="fm-rulebox fm-rulebig"><span class="fm-rulelab">${d.kind === 'race' ? 'The course' : d.kind === 'arcade' ? 'How it works' : 'The rule'}</span><b>${esc(nb(d.rule || ''))}</b></div>
         <div class="fm-btext">${brief}</div>
         ${objH ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objH}</ul>` : ''}
         <table class="fm-facts">
           ${rl.lose ? `<tr><td>Ends if</td><td>${esc(nb((rl.lose || []).map(cap).join('; ')))}</td></tr>` : ''}
           <tr><td>Conditions</td><td>${esc(cond[0])}${cond[1] ? ` <small>${esc(cond[1])}</small>` : ''}</td></tr>
-          <tr><td>Spare drones</td><td>${esc(d.airframes != null ? d.airframes : 1)}</td></tr>
+          <tr><td>${free ? 'Drones' : 'Spare drones'}</td><td>${esc(d.airframes == null ? 1 : Number.isFinite(d.airframes) ? d.airframes : 'Unlimited')}</td></tr>
           ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
         </table>
-        ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
+        ${medalsH}
         <div class="fm-row">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(touchOn() ? touchGround('On the ground') : rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
       </div>${hints('back')}`;
   }
@@ -408,6 +421,23 @@ export function createMenus(game) {
     return `<p class="fm-sub">Short runs of two to three minutes, one airframe, one rule. Break the rule and the card ends at once.</p>
         ${allLocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(list[0].lockText || 'not open yet')}</p>` : ''}
         <div class="fm-cards">${cards}</div>`;
+  }
+
+  /** Race and arcade cards: always open; the foot shows your medal and best (a time, points, catches). */
+  function freeCards(list, kind) {
+    let cards = '';
+    for (const c of list) {
+      cards += `<button class="fm-card fm-chal fm-nav${c.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(c.id)}">
+          <span class="fm-num">${kind === 'race' ? 'R' : 'A'}${esc(c.index || '')}</span>
+          <span class="fm-cname">${esc(c.name)}</span>
+          <span class="fm-crule">${kind === 'race' && c.medalLines ? `Gold ${esc(c.medalLines.gold)} // silver ${esc(c.medalLines.silver)}` : esc(nb(c.rule || ''))}</span>
+          <span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>
+          <span class="fm-cfoot">${medal(c.medal)}<span class="fm-cbest">${c.bestStat ? 'BEST ' + esc(c.bestStat) : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}</span>
+        </button>`;
+    }
+    const sub = kind === 'race' ? 'Ring courses against the clock. The clock starts at ring 1; your best run flies beside you as a ghost next time. Medals are times.'
+      : 'Modes built for a quick run: chase points, runners or hunters, or just fly. Always open.';
+    return `<p class="fm-sub">${sub}</p><div class="fm-cards">${cards}</div>`;
   }
 
   function failText(r) {
@@ -445,6 +475,7 @@ export function createMenus(game) {
             : btn(`Play <small>${maps.length} maps - ${allDone}/${allTotal} missions done${next && !next.done ? ' - next: ' + esc(next.name) : ''}</small>`, 'play', 'data-primary')}
           ${btn(`Long Watch <small>endless waves on ${esc(am.name)}</small>`, 'longwatch')}
           ${ch.length ? btn(`Challenges <small>${chOpen ? `${chDone}/${ch.length} cleared, one rule each` : esc((ch[0] && ch[0].lockText) || 'locked')}</small>`, 'challenges') : ''}
+          ${btn(`Races and arcade <small>ring courses, Blitz, Pursuit, Duel, free flight</small>`, 'races')}
           ${game.hangar ? btn(`Hangar <small>airframe: ${esc(frameName())}</small>`, 'hangar') : ''}
           ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
           ${btn(`Controls <small>${touchOn() ? 'touch, keyboard and gamepad' : 'keyboard and gamepad'}</small>`, 'controls')}
@@ -497,18 +528,20 @@ export function createMenus(game) {
       if (data && data.tab != null) packSel = data.tab;
       const maps = mapsList(); if (!mapSel || !maps.some(m => m.id === mapSel)) mapSel = activeMap();
       const mp = mapInfo(mapSel), here = mapSel === activeMap();
-      const packs = packsFor(mapSel), chs = challengesFor(mapSel);
-      const ids = packs.map(p => p.id).concat(['lw'], chs.length ? ['chal'] : []);
+      const packs = packsFor(mapSel), chs = challengesFor(mapSel), rcs = racesFor(mapSel), arcs = arcadeFor(mapSel);
+      const ids = packs.map(p => p.id).concat(['lw'], chs.length ? ['chal'] : [], rcs.length ? ['race'] : [], arcs.length ? ['arc'] : []);
       if (!ids.some(x => String(x) === String(packSel))) packSel = packs.length ? packs[0].id : 'lw';
       else packSel = ids.find(x => String(x) === String(packSel));
       const pk = packs.find(p => p.id === packSel);
       const list = pk ? campaignList(packSel) : [];
       const tab = (label, sub, id, on, locked) => btn(`${esc(label)} <small>${sub}</small>`, 'pack', `data-id="${esc(id)}" role="tab" aria-selected="${on}"${on ? ' data-on' : ''}${locked ? ' data-lockedtab' : ''}`);
       const lwB = lwBestsFor(mapSel), lwWave = lwB.reduce((a, r) => Math.max(a, r.wave || 0), 0);
-      const tabs = `<div class="fm-tabs" role="tablist">${packs.map(p => tab(p.name, p.unlocked ? p.done + '/' + p.total + ' done' : 'Locked: view only', p.id, p.id === packSel, !p.unlocked)).join('')}${tab('Long Watch', lwWave ? 'best wave ' + lwWave : 'endless waves', 'lw', packSel === 'lw')}${chs.length ? tab('Challenges', chs.filter(c => c.done).length + '/' + chs.length + ' cleared', 'chal', packSel === 'chal', chs.every(c => !c.unlocked)) : ''}</div>`;
+      const tabs = `<div class="fm-tabs" role="tablist">${packs.map(p => tab(p.name, p.unlocked ? p.done + '/' + p.total + ' done' : 'Locked: view only', p.id, p.id === packSel, !p.unlocked)).join('')}${tab('Long Watch', lwWave ? 'best wave ' + lwWave : 'endless waves', 'lw', packSel === 'lw')}${chs.length ? tab('Challenges', chs.filter(c => c.done).length + '/' + chs.length + ' cleared', 'chal', packSel === 'chal', chs.every(c => !c.unlocked)) : ''}${rcs.length ? tab('Races', rcs.length + ' ring courses', 'race', packSel === 'race') : ''}${arcs.length ? tab('Arcade', arcs.length + ' modes', 'arc', packSel === 'arc') : ''}</div>`;
       let body = '';
       if (packSel === 'lw') body = lwSection(mapSel, lwB);
       else if (packSel === 'chal') body = chalCards(chs);
+      else if (packSel === 'race') body = freeCards(rcs, 'race');
+      else if (packSel === 'arc') body = freeCards(arcs, 'arcade');
       else {
       let cards = '';
       for (let li = 0; li < list.length; li++) {
@@ -529,7 +562,7 @@ export function createMenus(game) {
       body = `${pk && !pk.unlocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(pk.lockText || 'not open yet')}. Every mission can be read; none can be launched yet.</p>` : ''}
         <div class="fm-cards">${cards}</div>`;
       }
-      const tabName = packSel === 'lw' ? 'LONG WATCH' : packSel === 'chal' ? 'CHALLENGES' : packs.length > 1 ? String((pk && pk.name) || 'Campaign').toUpperCase() + ' // SELECT MISSION' : 'SELECT MISSION';
+      const tabName = packSel === 'lw' ? 'LONG WATCH' : packSel === 'chal' ? 'CHALLENGES' : packSel === 'race' ? 'RACES' : packSel === 'arc' ? 'ARCADE' : packs.length > 1 ? String((pk && pk.name) || 'Campaign').toUpperCase() + ' // SELECT MISSION' : 'SELECT MISSION';
       return `${header(esc(mp.name).toUpperCase() + ' // ' + esc(tabName), here ? 'MAP LOADED' : 'LOADS ON LAUNCH')}
       <div class="fm-panel fm-wide fm-mapview">
         ${tabs}
@@ -542,7 +575,7 @@ export function createMenus(game) {
       const id = (data && data.id) || 'm1';
       const d = missionById(id) || {};
       mapSel = missionMapOf(id) || activeMap();
-      if (d.kind === 'challenge') { packSel = 'chal'; return challengeBrief(id, d); }
+      if (d.kind === 'challenge' || d.kind === 'race' || d.kind === 'arcade') { packSel = CARD_KINDS[d.kind].tab; return challengeBrief(id, d); }
       packSel = d.pack != null ? d.pack : 1;
       const launch = padById((d.pads || [])[0]);
       const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
@@ -599,7 +632,7 @@ export function createMenus(game) {
         if (!o || o.state === 'hidden') continue;
         objs += `<li class="fm-o-${esc(o.state)}${o.kind === 'bonus' ? ' fm-bonus' : ''}"><span class="fm-ostate">${o.state === 'done' ? 'DONE' : o.state === 'failed' ? 'FAILED' : o.count ? esc(o.count) : o.progress != null ? pct(o.progress) + '%' : ''}</span>${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(o.text)}</li>`;
       }
-      return `${header('LINK ON HOLD', camp ? 'M' + esc(d.index) + ' ' + esc(d.name).toUpperCase() : 'LONG WATCH')}
+      return `${header('LINK ON HOLD', camp ? ({ challenge: 'C', race: 'R', arcade: 'A' }[d.kind] || 'M') + esc(d.index) + ' ' + esc(d.name).toUpperCase() : 'LONG WATCH')}
       <div class="fm-panel fm-narrow">
         <p class="fm-kicker">${camp ? esc(d.name) : 'Long Watch'}${m && m.phase && m.phase.name ? ' // ' + esc(m.phase.name) : ''}</p>
         <h1 class="fm-big">Paused</h1>
@@ -650,10 +683,12 @@ export function createMenus(game) {
       for (const p of r.ratingParts || []) rating += `<span><i>${esc(p.label)}</i>${fmt(p.points)}</span>`;
       const rv = r.rating != null ? r.rating : r.score || 0;
       const medalNext = d.medals ? MEDALS.find(k => d.medals[k] != null && rv < d.medals[k]) : null;
-      const chal = d.kind === 'challenge' || r.kind === 'challenge', broken = chal && r.reason === 'rule';
-      const word = chal ? 'Challenge' : 'Mission';
-      const ruleBox = chal && d.rule ? `<div class="fm-rulebox${broken ? ' fm-broken' : ''}"><span class="fm-rulelab">The rule</span><b>${esc(nb(d.rule))}</b><span class="fm-rulestate">${broken ? 'Broken' : ok ? 'Kept' : 'Kept, but the card was lost'}</span></div>` : '';
-      return `${header('DEBRIEF // ' + (chal ? 'CHALLENGE C' + esc(d.index || '') : 'MISSION ' + String(d.index || '').padStart(2, '0')), ok ? word.toUpperCase() + ' COMPLETE' : broken ? 'RULE BROKEN' : word.toUpperCase() + ' FAILED')}
+      const kind = d.kind || r.kind, free = kind === 'race' || kind === 'arcade';
+      const chal = kind === 'challenge' || free, broken = kind === 'challenge' && r.reason === 'rule';
+      const K = CARD_KINDS[kind] || CARD_KINDS.challenge;
+      const word = free ? (kind === 'race' ? 'Race' : 'Run') : chal ? 'Challenge' : 'Mission';
+      const ruleBox = kind === 'challenge' && d.rule ? `<div class="fm-rulebox${broken ? ' fm-broken' : ''}"><span class="fm-rulelab">The rule</span><b>${esc(nb(d.rule))}</b><span class="fm-rulestate">${broken ? 'Broken' : ok ? 'Kept' : 'Kept, but the card was lost'}</span></div>` : '';
+      return `${header('DEBRIEF // ' + (chal ? K.word.toUpperCase() + ' ' + K.letter + esc(d.index || '') : 'MISSION ' + String(d.index || '').padStart(2, '0')), ok ? word.toUpperCase() + ' COMPLETE' : broken ? 'RULE BROKEN' : word.toUpperCase() + ' FAILED')}
       <div class="fm-panel fm-wide fm-debrief">
         <div class="fm-dhead">
           ${medal(r.medal, true)}
@@ -661,10 +696,10 @@ export function createMenus(game) {
             <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
             <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? word + ' complete' : broken ? 'Rule broken' : word + ' failed'}</h1>
             ${assist ? '<span class="fm-tagbox">Reduced threat</span>' : ''}
-            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : 'No medal this time') + (medalNext && d.medals ? ` - ${medalNext} at ${fmt(d.medals[medalNext])} (you: ${fmt(r.rating != null ? r.rating : r.score || 0)})` : '') : esc(reason)}</p>
+            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : d.medalLines ? 'No medal this time' : 'Flight logged') + (free ? (d.medalLines ? ' - medals ' + MEDALS.map(k => d.medalLines[k] != null ? esc(d.medalLines[k]) : '').filter(Boolean).join(' / ') : '') : '') + (!free && medalNext && d.medals ? ` - ${medalNext} at ${fmt(d.medals[medalNext])} (you: ${fmt(r.rating != null ? r.rating : r.score || 0)})` : '') : esc(reason)}</p>
             ${r.tip ? `<p class="fm-tip">${esc(r.tip)}</p>` : ''}
             ${!ok && assistOffered(r.missionId) ? '<p class="fm-tip">Struggling? Switch Reduced threat on below, then Retry.</p>' : ''}
-            ${missed.length && ok ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
+            ${missed.length && ok && !free ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
           </div>
         </div>
         ${ruleBox}
@@ -679,7 +714,7 @@ export function createMenus(game) {
         <div class="fm-dcols">
           <div>${objs ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objs}</ul>` : ''}</div>
           <div>${integ ? `<h3 class="fm-h3">Site integrity</h3>${integ}` : ''}
-            ${rating && ok ? `<h3 class="fm-h3">Rating ${fmt(r.rating)}${d.medals ? ' <small>medals ' + MEDALS.map(k => d.medals[k] != null ? fmt(d.medals[k]) : '').filter(Boolean).join(' / ') + '</small>' : ''}</h3><div class="fm-rating">${rating}</div>` : ''}
+            ${rating && ok && !free ? `<h3 class="fm-h3">Rating ${fmt(r.rating)}${d.medals ? ' <small>medals ' + MEDALS.map(k => d.medals[k] != null ? fmt(d.medals[k]) : '').filter(Boolean).join(' / ') + '</small>' : ''}</h3><div class="fm-rating">${rating}</div>` : ''}
             ${skills ? `<h3 class="fm-h3">Skill bonuses</h3><div class="fm-kills">${skills}</div>` : ''}
             ${kills ? `<h3 class="fm-h3">Kills</h3><div class="fm-kills">${kills}</div>` : ''}</div>
         </div>
@@ -689,9 +724,9 @@ export function createMenus(game) {
           ${data && data.next && !cc ? btn('Next mission', 'next', 'data-primary') : ''}
           ${btn('Retry', 'retry', (data && data.next) || cc ? '' : 'data-primary')}
           ${!ok && !cc && assistOffered(r.missionId) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}
-          ${cc ? '' : chal ? btn('Challenges', 'abortc', 'data-back') : btn('Missions', 'abort', 'data-back')}
+          ${cc ? '' : chal ? btn(K.list, 'abortc', 'data-back data-tab="' + K.tab + '"') : btn('Missions', 'abort', 'data-back')}
         </div>
-      </div>${hints(chal ? 'challenges' : 'missions')}`;
+      </div>${hints(chal ? K.list.toLowerCase() : 'missions')}`;
     },
 
     gameover(data) {
@@ -1301,7 +1336,8 @@ export function createMenus(game) {
       case 'endless': emit('ui:start'); break;
       case 'longwatch': show('missions', { map: activeMap(), tab: 'lw' }); break;
       case 'challenges': show('missions', { map: 'valley', tab: 'chal' }); break;
-      case 'abortc': mapSel = 'valley'; packSel = 'chal'; emit('ui:menu', { menu: 'missions' }); break;
+      case 'abortc': { const mm = game.mission && game.mission.def && game.mission.def.map; mapSel = mm || activeMap(); packSel = el.dataset.tab || 'chal'; emit('ui:menu', { menu: 'missions' }); break; }
+      case 'races': show('missions', { map: activeMap(), tab: 'race' }); break;
       case 'pack': { const v = el.dataset.id; packSel = /^\d+$/.test(v) ? +v : v; api.data = { map: mapSel, tab: packSel }; show('missions'); focusEl(root.querySelector('[data-act="pack"][data-on]')); break; }
       case 'packlocked': case 'chlocked': {
         const m = root.querySelector('[data-msg]');

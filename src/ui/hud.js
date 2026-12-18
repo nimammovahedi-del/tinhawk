@@ -257,7 +257,7 @@ export function createHud(game) {
   function misHead(d) {
     if (d !== mhDef) {
       mhDef = d;
-      const L = d.kind === 'challenge' ? 'C' : d.pack === 'coast' || d.map === 'coast' ? 'K' : 'M';
+      const L = d.kind === 'challenge' ? 'C' : d.kind === 'race' ? 'R' : d.kind === 'arcade' ? 'A' : d.pack === 'coast' || d.map === 'coast' ? 'K' : 'M';
       mhStr = L + (d.index || '') + ' ' + upper(d.name || ''); mhStr2 = L + (d.index || '') + '  ' + upper(d.name || '');
     }
     return mhStr;
@@ -830,7 +830,7 @@ export function createHud(game) {
     if (!t || t.seconds == null) return drawTimeLeft(y, px);
     if (drawTimeLeft(y + px * 1.3, Math.round(px * 0.85))) { /* both clocks */ }
     const warn = t.warn === true || (typeof t.warn === 'number' && t.seconds <= t.warn);
-    const s = Math.max(0, t.seconds), str = (t.label ? upper(t.label) + ' ' : '') + mmss(Math.ceil(s));
+    const s = Math.max(0, t.seconds), str = t.text ? upper(t.text) : (t.label ? upper(t.label) + ' ' : '') + mmss(Math.ceil(s));
     if (warn && !blinkOn(2)) ga(0.45);
     tx(H.osd ? str : str, cx, y, warn ? H.wrn : H.col, 'center', px);
     ga(1);

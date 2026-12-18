@@ -40,7 +40,9 @@ async function launch() {
     executablePath: BROWSER, headless: true,
     args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl', '--mute-audio',
       '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
-      '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
+      '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+      // Linux CI and containers run as root, where Chrome refuses to start with its sandbox on
+      ...(process.getuid && process.getuid() === 0 ? ['--no-sandbox'] : [])],
   });
 }
 

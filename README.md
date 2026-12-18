@@ -58,6 +58,20 @@ Eight missions and an endless mode, each starting from a cold launch on a pad:
 | 8 | Carrier Down | A three-act fight against a shielded carrier and its escort |
 | | Long Watch | Endless waves over all three sites, with time of day moving on |
 
+### Races and arcade
+
+Always open, on both maps: pick a map in **Play**, then the **Races** or **Arcade** tab.
+
+- **Races** (R1 to R4 on each map): ring courses built from the map's own routes. River run, gorge climb
+  (up, a hairpin at the top, back down), road rally, and a two-lap circuit round the sites. The clock starts
+  at ring 1; the display shows your split against your best at every ring; medals are times. Your best run is
+  kept in the browser and flies beside you as a pale ghost next time.
+- **Arcade** (A1 to A4 on each map): **Blitz** (three minutes of raiders, kills inside 5 s chain up to x5),
+  **Pursuit** (runners break along the routes, each catch adds 25 s, three escapes end it), **Duel** (hunters
+  one at a time, each sharper, four minutes) and **Free Flight** (no enemies, no clock; land on a pad to finish).
+
+`?mission=rv1` to `rv4` and `rc1` to `rc4` start a race, `av1` to `av4` and `ac1` to `ac4` an arcade mode.
+
 Missions are seeded, so attack directions, routes and emitter positions change between tries, and
 the director adjusts pressure to how you are doing. Each mission ends in a debrief with a rating,
 a bronze, silver or gold medal and what was missing for the next one. After three failed tries the

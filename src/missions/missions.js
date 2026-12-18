@@ -1527,6 +1527,9 @@ export const PACK2 = [];
 export const CHALLENGES = [];
 /** The Coast pack (k1..k6, map: 'coast'), registered by coast.js. */
 export const COAST = [];
+/** Race courses (kind 'race') and arcade modes (kind 'arcade') on both maps, registered by modes.js. */
+export const RACES = [];
+export const ARCADE = [];
 /** Add definitions to a list (PACK2 or CHALLENGES); each is prepared (rating max, medal lines) once. */
 export function registerMissions(list, defs) { for (const d of defs) if (!list.includes(d)) list.push(prepareMission(d)); return list; }
 
@@ -1563,4 +1566,4 @@ export const ENDLESS = {
   },
 };
 
-export function missionById(id) { return id === 'endless' ? ENDLESS : MISSIONS.find(m => m.id === id) || PACK2.find(m => m.id === id) || CHALLENGES.find(m => m.id === id) || COAST.find(m => m.id === id) || null; }
+export function missionById(id) { return id === 'endless' ? ENDLESS : MISSIONS.find(m => m.id === id) || PACK2.find(m => m.id === id) || CHALLENGES.find(m => m.id === id) || COAST.find(m => m.id === id) || RACES.find(m => m.id === id) || ARCADE.find(m => m.id === id) || null; }

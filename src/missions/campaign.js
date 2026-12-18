@@ -6,7 +6,7 @@
 // retry can be flown with "Reduced threat": set campaign.assist = true before starting it (the director
 // reads it at mission start: enemy counts x0.75, site damage x0.75, medal capped at silver, stated in the
 // result as result.assist / result.assistText). record() clears assist after each run.
-import { MISSIONS, PACK2, CHALLENGES, COAST } from './missions.js';
+import { MISSIONS, PACK2, CHALLENGES, COAST, RACES, ARCADE } from './missions.js';
 import { betterMedal } from '../systems/score.js';
 import { unlockAllForTesting } from '../core/testing.js';
 
@@ -31,7 +31,8 @@ export function createCampaign(opts = {}) {
   const entry = id => (data[id] && typeof data[id] === 'object' ? data[id] : null);
   const indexOf = id => MISSIONS.findIndex(m => m.id === id);
   const inPack2 = id => PACK2.some(m => m.id === id), isChallenge = id => CHALLENGES.some(m => m.id === id), inCoast = id => COAST.some(m => m.id === id);
-  const known = id => indexOf(id) >= 0 || inPack2(id) || isChallenge(id) || inCoast(id);
+  const isCard = id => RACES.some(m => m.id === id) || ARCADE.some(m => m.id === id);
+  const known = id => indexOf(id) >= 0 || inPack2(id) || isChallenge(id) || inCoast(id) || isCard(id);
   const doneOf = id => !!entry(id)?.done;
   // pack 2 opens once Static (M4) is completed, every mission of it at once; challenges once First Light (M1) is
   // the testing switch (src/core/testing.js) opens everything for play; the real rules still decide ruleLocked and
@@ -59,6 +60,12 @@ export function createCampaign(opts = {}) {
     const d = entry(m.id) || {};
     return { id: m.id, index: m.index, name: m.name, tagline: m.tagline, map: m.map === undefined ? 'valley' : m.map, unlocked: isUnlocked(m.id), ruleLocked: !ruleUnlocked(m.id), medal: d.medal || null, best: d.best || 0,
       bestRating: d.bestRating || 0, done: !!d.done, attempts: d.attempts || 0, fails: d.fails || 0, assistOffered: offerAssist(m.id), bestTime: d.bestTime ?? null, medals: m.medals, conditions: m.conditions, pack };
+  }
+  function cardRow(m) {
+    const d = entry(m.id) || {};
+    return { id: m.id, index: m.index, name: m.name, rule: m.rule, tagline: m.tagline, map: m.map || 'valley', kind: m.kind, length: m.rules?.length || null,
+      unlocked: true, ruleLocked: false, lockText: null, medal: d.medal || null, medalLines: m.medalLines || null, best: d.best || 0,
+      bestValue: d.bestValue ?? null, bestStat: d.bestStat ?? null, attempts: d.attempts || 0, done: !!d.done };
   }
   const offerAssist = id => { const d = entry(id); return !!d && !d.done && (d.fails || 0) >= NET; };
 
@@ -90,6 +97,13 @@ export function createCampaign(opts = {}) {
         lockText: challengesRule() ? null : 'Complete First Light (M1) to open', medal: d.medal || null, medals: m.medals,
         best: d.best || 0, bestRating: d.bestRating || 0, bestTime: d.bestTime ?? null, bestStat: d.bestStat ?? null, attempts: d.attempts || 0, done: !!d.done };
     }),
+    /**
+     * Race courses and arcade modes (always open): [{ id, index, name, rule, tagline, map, kind, length, unlocked, medal,
+     * medalLines, best, bestValue, bestStat, attempts, done }]. bestValue is the run's own measure (a race time in seconds,
+     * points, catches), bestStat its headline ("1:04.2").
+     */
+    races: () => RACES.map(m => cardRow(m)),
+    arcade: () => ARCADE.map(m => cardRow(m)),
     isUnlocked,
     /** True while the testing switch opens everything (src/core/testing.js; ?locks=on applies the real rules). */
     testUnlock: testOpen,
@@ -114,11 +128,16 @@ export function createCampaign(opts = {}) {
       if (r.success) {
         d.done = true;
         d.medal = betterMedal(d.medal || null, r.medal || null);
-        if ((r.rating || 0) >= (d.bestRating || 0) && r.stat != null) d.bestStat = r.stat;
+        if (!r.best && (r.rating || 0) >= (d.bestRating || 0) && r.stat != null) d.bestStat = r.stat;
         d.bestRating = Math.max(d.bestRating || 0, r.rating || 0);
         if (r.time != null) d.bestTime = d.bestTime == null ? r.time : Math.min(d.bestTime, r.time);
       }
       d.best = Math.max(d.best || 0, r.score || 0);
+      // a race or arcade run keeps its own best (a time: lower is better; points or catches: higher)
+      if (r.success && r.best && typeof r.best.value === 'number' && Number.isFinite(r.best.value)) {
+        const better = d.bestValue == null || (r.best.low ? r.best.value < d.bestValue : r.best.value > d.bestValue);
+        if (better) { d.bestValue = r.best.value; if (r.stat != null) d.bestStat = r.stat; }
+      }
       save();
       return { ...d };
     },

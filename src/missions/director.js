@@ -14,6 +14,7 @@ import { missionById, ENDLESS, CONTROL, PILOT, RATING, MISSIONS } from './missio
 import './pack2.js';            // registers mission pack 2 (m9..m14)
 import './coast.js';            // registers the Coast pack (k1..k6, map 'coast')
 import './challenges.js';       // registers the challenge cards
+import './modes.js';            // registers the race courses and the arcade modes
 import { mulberry32, clamp, clamp01, damp } from '../core/math.js';
 import { LAYOUT } from '../world/layout.js';
 import { heightAt } from '../world/terrain.js';
@@ -113,6 +114,8 @@ export function createMissionDirector(game) {
     active: {},           // dynamic events currently running { gustfront: secondsLeft, powercut: ..., jamming: ... }
     nextSeed: null,
     start, update, reset, skipPhase,
+    /** The run's rings: [{ id, pos, radius, yaw, index, ordered, passed }] (tests, debug views). */
+    get gates() { return R ? R.gates : []; },
   };
   let R = null;           // per-run state
 
@@ -180,6 +183,10 @@ export function createMissionDirector(game) {
     unmark(id) { const i = mission.markers.findIndex(m => m.id === id); if (i >= 0) mission.markers.splice(i, 1); },
     timer(label, seconds, o = {}) { R.timer = { onExpire: o.onExpire || null, warnAt: o.warn ?? 30 }; mission.timer = { label, seconds, warn: seconds <= (o.warn ?? 30) }; },
     clearTimer() { R.timer = null; mission.timer = null; },
+    /** A clock line the mission writes itself (a race clock, a score): shown where the mission timer goes, never counts down. */
+    stopwatch(text) { if (!R) return; R.timer = null; if (mission.timer && mission.timer.watch) mission.timer.text = text; else mission.timer = { label: '', seconds: 0, text, warn: false, watch: true }; },
+    /** A three.js object that lives for this run only (a race ghost): added to the scene, removed when the run is reset. */
+    own(obj) { if (!R || !obj) return null; if (game.scene) game.scene.add(obj); R.owned.push(obj); return obj; },
     event(id, payload = {}) { mission.events.push({ id, t: +mission.time.toFixed(1) }); E.emit('mission:event', { id, ...payload }); },
     win: reason => finish(true, reason || 'complete'),
     fail: (reason, text) => finish(false, reason || 'failed', text),
@@ -841,7 +848,7 @@ export function createMissionDirector(game) {
       takeoffAt: null, sawTakeoffEvent: false, sawLanded: false, lastLanded: -99, lastUnder: -99, landHold: 0,
       deathBy: {}, siteBy: {}, killEMA: 0, spawnEMA: 0, lossEMA: 0, lastReinforce: -999, reinforcements: 0, dyn: [],
       objectivePoints: 0, localScore: 0, ended: false, startScore: 0, driven: [], armedAt: null, hot: false, scrambled: false, scramble: null,
-      later: [], escN: 0, lastEsc: 0, escMark: 0, forced: false,
+      later: [], owned: [], escN: 0, lastEsc: 0, escMark: 0, forced: false,
       fewFor: 0, lastCalled: false, eliteN: 0, eliteHot: 0, lastElite: -999, breather: false, thin: false, lastProg: 0, limitSaid: false,
       assist: def !== ENDLESS && !!(game.campaign?.assist),
     };
@@ -1039,7 +1046,8 @@ export function createMissionDirector(game) {
     const total = Math.max(0, score() - R.startScore);
     const sc = game.systems?.score;
     const rating = rate(def, success);
-    let medal = success ? (medalFor(rating.total, def.medals) || 'bronze') : null;     // bronze is finishing
+    // races and arcade modes judge medals on their own measure (a time, points, catches): def.medalOf(M)
+    let medal = !success ? null : def.medalOf ? (() => { try { return def.medalOf(M) || null; } catch { return null; } })() : (medalFor(rating.total, def.medals) || 'bronze');     // bronze is finishing
     if (R.assist && medal === 'gold') medal = 'silver';
     if (R.skipped) medal = null;                 // a run walked with skipPhase earns no medal
     const result = {
@@ -1047,6 +1055,8 @@ export function createMissionDirector(game) {
       score: total, rating: rating.total, ratingParts: rating.parts, medal, medals: def.medals, par: def.par,
       assist: R.assist, assistText: R.assist ? ASSIST.text : null, skipped: !!R.skipped, kind: def.kind || 'mission',
       stat: (() => { try { return def.stat ? def.stat(M, success) : null; } catch { return null; } })(),
+      // what the menus keep as "your best" for a race or an arcade mode: { value, low } (low = smaller is better)
+      best: (() => { try { return def.bestOf ? def.bestOf(M, success) || null : null; } catch { return null; } })(),
       missed: missedFor(def, rating, medal, success), nextMedal: null,
       tip: success ? null : tipFor(def, reason),
       adapt: mission.adaptLog.slice(),
@@ -1058,7 +1068,7 @@ export function createMissionDirector(game) {
       stats: { ...(sc?.stats || {}), kills: sc?.kills ?? R.kills, skill: game.systems?.skill?.stats || {} },
       campaignComplete: null,
     };
-    result.nextMedal = nextMedalFor(def, rating.total, medal, success);
+    result.nextMedal = def.medalOf ? null : nextMedalFor(def, rating.total, medal, success);
     if (success && def === MISSIONS[MISSIONS.length - 1]) result.campaignComplete = campaignSummary(result);
     mission.result = result;
     mission.state = success ? 'complete' : 'failed';
@@ -1153,6 +1163,9 @@ export function createMissionDirector(game) {
     if (R) {
       for (const t of R.addedTargets) game.systems?.defense?.removeTarget?.(t);
       for (const a of R.actors) { try { game.world?.actors?.remove?.(a); } catch { /* gone */ } }
+      for (const o of R.owned) {
+        try { o.parent?.remove(o); o.traverse?.(c => { c.geometry?.dispose?.(); if (c.material && !Array.isArray(c.material)) c.material.dispose?.(); }); } catch { /* gone */ }
+      }
       R.ended = true;
     }
     R = null;
