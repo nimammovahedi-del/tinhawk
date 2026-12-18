@@ -453,7 +453,7 @@ export function createPlayer(game, flight) {
           wHeldT += dt;
           if (wHeldT >= T.launchHintDelay && !hintShown) {
             hintShown = true;
-            player.launchHint = c.device === 'gamepad' ? 'HOLD A TO LIFT OFF' : 'HOLD SPACE TO LIFT OFF';
+            player.launchHint = c.device === 'gamepad' ? 'HOLD A TO LIFT OFF' : c.device === 'touch' ? 'HOLD CLIMB TO LIFT OFF' : 'HOLD SPACE TO LIFT OFF';
             emit('player:hint', { text: player.launchHint });
           }
         } else wHeldT = 0;

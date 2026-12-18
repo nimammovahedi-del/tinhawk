@@ -481,13 +481,16 @@ export function createHud(game) {
   }
 
   // ---- sizing ----
+  let touchSized = false;
   function resize() {
+    touchSized = !!(game.touchUi && game.touchUi.enabled);
     W = window.innerWidth || 1280; Hh = window.innerHeight || 720;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(Hh * dpr);
     hudScale = clamp((game.settings && +game.settings.hudScale) || 1, 0.6, 1.6);
     // narrow windows shrink the layout, but not below the point where 12 px text stops fitting its rows
-    u = clamp(Math.min(Hh / 720, W / 1100), 0.88, 2.4) * hudScale;
+    // on a phone (touch controls on) the readouts shrink further, so the thumbs and the feed keep their room
+    u = clamp(Math.min(Hh / 720, W / 1100), game.touchUi && game.touchUi.enabled ? 0.62 : 0.88, 2.4) * hudScale;
     cx = W / 2; cy = Hh / 2; fs = Math.max(11, Math.round(16 * u));
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     flashRed = edgeGradient('255,40,30'); flashWhite = edgeGradient('255,255,255'); flashWarm = 4;
@@ -638,7 +641,7 @@ export function createHud(game) {
       return;
     }
     api.wasHidden = false;
-    if (canvas.width !== Math.round(W * dpr) || (window.innerHeight || 0) !== Hh || ((game.settings && +game.settings.hudScale) || 1) !== hudScale) resize();
+    if (canvas.width !== Math.round(W * dpr) || (window.innerHeight || 0) !== Hh || ((game.settings && +game.settings.hudScale) || 1) !== hudScale || !!(game.touchUi && game.touchUi.enabled) !== touchSized) resize();
     readTheme();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, Hh);
@@ -674,7 +677,7 @@ export function createHud(game) {
     collectSites(sys);
     reserveFixed();
     const lay = (game.settings && game.settings.hudLayout) || 'full';
-    showGame = lay !== 'osd'; showObj = tabHeld || lay === 'full';
+    showGame = lay !== 'osd'; showObj = tabHeld || (game.touchUi && game.touchUi.enabled ? !!game.touchUi.objOpen : lay === 'full');
     { const ac = game.mission && game.mission.active; rdDown = !!(ac && ac.radarDown > 0); }
 
     // the first frames draw both edge flashes almost invisibly, so the browser builds their gradient fill now and not on the first ram
@@ -1093,10 +1096,12 @@ export function createHud(game) {
 
   // ---- pre-flight (ready) and landed panels
   function deployHint(n) {
+    if (deviceIsTouch()) return n === 1 ? 'TAP PAD 1 TO DEPLOY' : 'TAP A PAD BUTTON TO DEPLOY';
     if (deviceIsPad()) return n === 1 ? 'D-PAD LEFT TO DEPLOY' : n === 2 ? 'D-PAD LEFT / UP TO DEPLOY' : 'D-PAD LEFT / UP / RIGHT TO DEPLOY';
     return n === 1 ? 'PRESS 1 TO DEPLOY' : n === 2 ? 'PRESS 1 OR 2 TO DEPLOY' : 'PRESS 1  2  3 TO DEPLOY';
   }
   function deviceIsPad() { const c = game.input && game.input.controls; return !!c && c.device === 'gamepad'; }
+  function deviceIsTouch() { const c = game.input && game.input.controls; return !!c && c.device === 'touch'; }
   function padName(pl) {
     const p = pl.onPad || (game.world && game.world.pads && game.world.pads[pl.lastPad || 0]);
     if (!p) return '';
@@ -1128,16 +1133,18 @@ export function createHud(game) {
   }
   function liftHint(fl, pad) {
     const rate = rateLayout(fl);
+    if (deviceIsTouch()) return rate ? 'RAISE THE LEFT STICK TO LIFT OFF' : 'HOLD  CLIMB  TO LIFT OFF';
     if (pad) return rate ? (game.settings && game.settings.throttleMode === 'stick' ? 'LEFT STICK UP TO LIFT OFF' : 'SQUEEZE  RT  TO LIFT OFF') : 'HOLD  A  TO LIFT OFF';
     return rate ? ks('lr', () => 'RAISE THROTTLE  (' + kn('forward') + ')') : ks('la', () => 'HOLD  ' + kn('up') + '  TO LIFT OFF');
   }
   function liftSub(fl, pad) {
     const rate = rateLayout(fl);
-    if (pad) return rate ? 'RIGHT STICK ROLL / PITCH  -  LEFT STICK YAW' : 'LEFT STICK MOVES  -  RIGHT STICK AIMS';
+    if (pad || deviceIsTouch()) return rate ? 'RIGHT STICK ROLL / PITCH  -  LEFT STICK YAW' : 'LEFT STICK MOVES  -  RIGHT STICK AIMS';
     return rate ? ks('sr', () => kn('left') + ' / ' + kn('right') + ' ROLL  -  ' + (kn('pitchU') === 'UP' && kn('yawL') === 'LEFT' ? 'ARROWS' : kn('pitchU') + ' ' + kn('pitchD') + ' ' + kn('yawL') + ' ' + kn('yawR')) + ' PITCH AND YAW') : ks('sa', () => kn('forward') + ' FORWARD  -  MOUSE STEERS');
   }
   function armHint(fl, pad) {
     const rate = rateLayout(fl);
+    if (deviceIsTouch()) return rate ? 'TAP  ARM  TO ARM' : 'TAP  CLIMB  OR  ARM  TO ARM';
     if (pad) return rate ? 'PRESS  BACK  TO ARM' : 'PRESS  A  TO ARM';
     return rate ? ks('ar', () => 'PRESS  ' + kn('arm') + '  TO ARM') : ks('aa', () => kn('arm') === 'SPACE' ? 'PRESS  SPACE  TO ARM' : 'PRESS  ' + kn('arm') + '  OR  SPACE  TO ARM');
   }
@@ -1148,8 +1155,8 @@ export function createHud(game) {
     if (!H.osd) { plain(); ctx.fillStyle = H.panel; ctx.fillRect(cx - 250 * u, yS - 30 * u, 500 * u, 162 * u); ctx.beginPath(); ctx.rect(cx - 250 * u, yS - 30 * u, 500 * u, 162 * u); stk(H.col, lwu()); }
     if (pstate === 'flipped') {
       if (blinkOn(1.5)) tx('TURTLE', cx, yS, H.hot, 'center', big);
-      promptLine(pad ? 'HOLD  BACK  TO FLIP OVER' : ks('fl', () => 'HOLD  ' + kn('arm') + '  TO FLIP OVER'), promptY());
-      tx(pad ? 'OR HOLD  Y  TO SELF-DESTRUCT' : ks('sd', () => 'OR HOLD  ' + kn('selfDestruct') + '  TO SELF-DESTRUCT'), cx, promptY() + 30 * u, H.hi, 'center', Math.max(13, sm));
+      promptLine(deviceIsTouch() ? 'HOLD  ARM  TO FLIP OVER' : pad ? 'HOLD  BACK  TO FLIP OVER' : ks('fl', () => 'HOLD  ' + kn('arm') + '  TO FLIP OVER'), promptY());
+      tx(deviceIsTouch() ? 'OR HOLD  SPARE  FOR A NEW AIRFRAME' : pad ? 'OR HOLD  Y  TO SELF-DESTRUCT' : ks('sd', () => 'OR HOLD  ' + kn('selfDestruct') + '  TO SELF-DESTRUCT'), cx, promptY() + 30 * u, H.hi, 'center', Math.max(13, sm));
       return;
     }
     if (pstate === 'ready') {
@@ -1708,7 +1715,7 @@ export function createHud(game) {
     ga(0.6); tx('LAND ON THE REPEATERS', rx, ry + h * 0.5 + px * 0.9, H.osd ? H.col : H.dim, 'center', Math.max(12, Math.round(px * 0.78))); ga(1);
   }
   function drawRadar(pl, sys) {
-    const R = 64 * u, rx = W - R - 26 * u, ry = Hh - R - 26 * u;
+    const R = 64 * u, rx = W - R - 26 * u, ry = touchSized ? 150 * u + R : Hh - R - 26 * u;
     if (rdDown) { radarDownTag(rx, ry, R); return; }
     const pp = pl && pl.pos; if (!pp) return;
     const rightX = -fwdZ, rightZ = fwdX;
@@ -2083,7 +2090,7 @@ export function createHud(game) {
       for (let i = 0; i < pads.length; i++) {
         const pp = pads[i] && (pads[i].pos || pads[i]); if (!pp) continue;
         const dh = Math.hypot(plh.pos.x - pp.x, plh.pos.z - pp.z), up = plh.pos.y - (pp.y || 0);
-        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { promptLine(deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : ks('dl', () => 'HOLD  ' + kn('down') + '  TO DESCEND AND LAND'), promptY()); break; }
+        if (dh < 40 && up > 2.5 && up < 60 && sp < 16) { promptLine(deviceIsTouch() ? 'HOLD  DESC  TO DESCEND AND LAND' : deviceIsPad() ? 'HOLD  B  TO DESCEND AND LAND' : ks('dl', () => 'HOLD  ' + kn('down') + '  TO DESCEND AND LAND'), promptY()); break; }
       }
     }
   }
@@ -2110,7 +2117,7 @@ export function createHud(game) {
   const etaStr = n => 'HUNTER RUN ' + (n / 10).toFixed(1) + 'S';
   function captureHint() {
     const inp = game.input;
-    if (game.state !== 'playing' || game.bot || !inp || inp.hasPointerLock !== false || deviceIsPad()) return;
+    if (game.state !== 'playing' || game.bot || !inp || inp.hasPointerLock !== false || deviceIsPad() || deviceIsTouch() || (game.touchUi && game.touchUi.enabled)) return;
     ga(0.6 + 0.4 * Math.abs(Math.sin(clock * 2.5)));
     const ps = game.player && game.player.state, gnd = ps === 'ready' || ps === 'landed' || ps === 'flipped';
     tx('CLICK TO CAPTURE MOUSE', cx, gnd ? cy + 208 * u : cy + 30 * u, H.col, 'center', Math.max(12, Math.round(fs * 0.85)));
@@ -2587,7 +2594,8 @@ export function createHud(game) {
   // ---- bottom-right: minimal scope
   function osdScope(pl, sys) {
     const pp = pl && pl.pos; if (!pp) return;
-    const R = 54 * u, rx = W - R - 32 * u, ry = Hh - R - 34 * u, sm = Math.round(fs * 0.62);
+    // touch controls own the bottom-right corner (thumb buttons): the scope moves up under the battery block
+    const R = 54 * u, rx = W - R - 32 * u, ry = touchSized ? 120 * u + R : Hh - R - 34 * u, sm = Math.round(fs * 0.62);
     if (rdDown) { radarDownTag(rx, ry, R); return; }
     const rightX = -fwdZ, rightZ = fwdX;
     plain(); ctx.beginPath(); ctx.arc(rx, ry, R, 0, 6.2832); ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.fill();
@@ -2738,7 +2746,7 @@ export function createHud(game) {
     let y = Hh * 0.36;
     if (lastCause) ot('SELECT LAUNCH PAD', x0, y - 6 * u, H.col, 'left', md);
     y += 18 * u;
-    ot(deviceIsPad() ? 'D-PAD' : 'KEY', x0, y, OSD_DIM, 'left', sm); ot('PAD', x0 + 50 * u, y, OSD_DIM, 'left', sm);
+    ot(deviceIsPad() ? 'D-PAD' : deviceIsTouch() ? 'TAP' : 'KEY', x0, y, OSD_DIM, 'left', sm); ot('PAD', x0 + 50 * u, y, OSD_DIM, 'left', sm);
     ot('COVERS', x0 + 196 * u, y, OSD_DIM, 'left', sm); ot('NEAREST SITE', x0 + 340 * u, y, OSD_DIM, 'left', sm);
     ctx.beginPath(); ctx.moveTo(x0, y + 10 * u); ctx.lineTo(x0 + 600 * u, y + 10 * u); ga(0.6); ol(H.col, Math.max(1, u)); ga(1);
     y += 10 * u;

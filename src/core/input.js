@@ -26,7 +26,7 @@
 //   padSelect                0 or 1..3 on the frame pressed
 //   selfDestruct             true once after holding R / gamepad Y for selfDestructHold seconds
 //   pause, debug, confirm, arm, modeToggle    edge-triggered
-//   device                   'keyboard' | 'gamepad' (last used)
+//   device                   'keyboard' | 'gamepad' | 'touch' (last used)
 // Extensions: selfDestructProgress (0..1 while holding), armHeld (arm key held: turtle flip), lockLost.
 //
 // Radios and non-standard gamepads: settings.padMap = { roll, pitch, yaw, throttle: { axis, invert },
@@ -38,6 +38,12 @@
 //   With a padMap: rate layout = roll / pitch / yaw rates and absolute throttle; angle layout = pitch stick
 //   aims up / down (stick forward = nose down), roll stick (or yaw when roll is centred) aims left / right,
 //   throttle 0..1 drives forward (low = hold position), climb / descend on buttons (A / B or LB).
+// Touch (phones, tablets): ui/touch.js draws two thumb sticks and buttons and calls core.setTouch(state) every
+//   frame (null when the overlay is off). state = { lx, ly, rx, ry (-1..1, up and right are +), throttle (0..1, the
+//   rate layout's left stick, which stays where it is left), up, down, boost, arm, pause, selfDestruct, pad (0..3), fresh (set when the overlay appears) }.
+//   Angle layout mirrors the gamepad: left stick moves, right stick aims, CLIMB / DESCEND buttons (CLIMB also arms).
+//   Rate layout is mode 2: left stick throttle (Y) and yaw (X), right stick roll and pitch (forward = nose down).
+//   controls.device is 'touch' while the overlay is in use.
 // input.requireRelease(): Space / Enter / E (pad A, BACK, RS, START) held now count as up until released
 //   (called at mission start and resume so a key held from a menu cannot arm or lift off).
 import { registerTuning, TUNING } from '../config.js';
@@ -189,6 +195,8 @@ export function createInputCore(opts = {}) {
   let device = 'keyboard';
   let holdTime = 0, holdFired = false;
   let lockLost = false, padPrevThr = null;
+  let touch = null;            // the touch overlay's state (see setTouch) or null
+  const touchPrev = { up: false, arm: false, pause: false, pad: 0 };
   const controls = emptyControls();
   const o = { flightMode: 'angle', rigidCam: false, sensitivity: 1, invertY: null, expo: null, throttleMode: 'trigger', fov: 0, padMap: null };
   let detect = null;           // { cb, base: number[] } while waiting for an axis to move
@@ -253,6 +261,11 @@ export function createInputCore(opts = {}) {
       pad = snapshot;
     },
     pointerLockLost() { lockLost = true; },
+    /** Touch overlay state for this frame (see the header), or null when the overlay is off. */
+    setTouch(state) {
+      if (!state && touch && device === 'touch') device = 'keyboard';
+      touch = state || null;
+    },
     /** Raw axes of the active pad (a reused array; empty when none). */
     padAxes() { const a = pad?.axes || []; axesOut.length = a.length; for (let i = 0; i < a.length; i++) axesOut[i] = a[i] || 0; return axesOut; },
     /** Calls cb({ axis, delta }) once, for the axis moved furthest (> 0.5) from where it was at this call. */
@@ -389,6 +402,41 @@ export function createInputCore(opts = {}) {
       } else padPrev.length = 0;
       if (!pad || !M) padPrevThr = null;
 
+      // ---- touch overlay (phones): the sticks take over while a thumb is on them
+      if (touch) {
+        const t = touch;
+        const on = v => !!v, edge = k => on(t[k]) && !touchPrev[k];
+        const tl = Math.hypot(t.lx || 0, t.ly || 0) > 0.02, tr = Math.hypot(t.rx || 0, t.ry || 0) > 0.02;
+        if (tl || tr || t.up || t.down || t.boost || t.arm || t.pause || t.selfDestruct || t.pad || t.fresh) device = 'touch';
+        t.fresh = false;                                             // the overlay just appeared: prompts switch to touch
+        if (device === 'touch') {
+          const pick = (k, g) => (Math.abs(g) > Math.abs(k) ? g : k);
+          const lx = clamp(t.lx || 0, -1, 1), ly = clamp(t.ly || 0, -1, 1);
+          const rx = expo(clamp(t.rx || 0, -1, 1), ex), ry = expo(clamp(t.ry || 0, -1, 1), ex);
+          if (rate) {
+            throttle = clamp(typeof t.throttle === 'number' ? t.throttle : 0, 0, 1);
+            yawRate = pick(yawRate, expo(lx, ex));
+            rollRate = pick(rollRate, rx);
+            pitchRate = pick(pitchRate, invert ? ry : -ry);          // stick forward = nose down
+          } else {
+            forward = pick(forward, ly);
+            strafe = pick(strafe, lx);
+            yawRate = pick(yawRate, rx);
+            pitchRate = pick(pitchRate, invert ? -ry : ry);          // stick up = nose up unless inverted
+          }
+          const tv = (on(t.up) ? 1 : 0) - (on(t.down) ? 1 : 0);
+          vertical = pick(vertical, tv);
+          boost = boost || on(t.boost);
+          confirm = confirm || edge('up');
+          arm = arm || edge('arm');
+          armHeld = armHeld || on(t.arm);
+          pause = pause || edge('pause');
+          sdHeld = sdHeld || on(t.selfDestruct);
+          if (!padSelect && t.pad && t.pad !== touchPrev.pad) padSelect = t.pad | 0;
+        }
+        touchPrev.up = on(t.up); touchPrev.arm = on(t.arm); touchPrev.pause = on(t.pause); touchPrev.pad = t.pad | 0;
+      } else { touchPrev.up = touchPrev.arm = touchPrev.pause = false; touchPrev.pad = 0; }
+
       // ---- self destruct: hold, fires once per hold
       if (sdHeld) {
         holdTime += dt;
@@ -439,11 +487,16 @@ export function createInput(domElement, opts = {}) {
     core.keyDown(e.code, e.repeat);
   };
   const onKeyUp = (e) => { core.keyUp(e.code); };
+  // a tap also fires compatibility mouse events: those must not flip the device back to the keyboard
+  let lastTouch = -1e9;
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const fromTouch = () => now() - lastTouch < 1500;
+  const onTouch = () => { lastTouch = now(); };
   const onMouseMove = (e) => {
-    if (!locked || isInputSuppressed()) return;
+    if (!locked || isInputSuppressed() || fromTouch()) return;
     core.mouseMove(e.movementX || 0, e.movementY || 0);
   };
-  const onMouseDown = () => { if (!isInputSuppressed()) core.mouseButton(); };
+  const onMouseDown = () => { if (!isInputSuppressed() && !fromTouch()) core.mouseButton(); };
   const onBlur = () => core.releaseAll();
   const onVisibility = () => { if (doc && doc.hidden) core.releaseAll(); };
   const onLockChange = () => {
@@ -460,6 +513,8 @@ export function createInput(domElement, opts = {}) {
     hasPointerLock: false,
     setOptions(s) { core.setOptions(s); },
     setFov(fov) { core.setFov(fov); },
+    /** Touch overlay state (ui/touch.js), or null when it is off. */
+    setTouch(state) { core.setTouch(state); },
     get options() { return core.options; },
     isHeld: code => core.isHeld(code),
     padAxes: () => core.padAxes(),
@@ -482,7 +537,7 @@ export function createInput(domElement, opts = {}) {
       if (!win) return;
       win.removeEventListener('keydown', onKeyDown); win.removeEventListener('keyup', onKeyUp);
       win.removeEventListener('mousemove', onMouseMove); win.removeEventListener('mousedown', onMouseDown);
-      win.removeEventListener('blur', onBlur);
+      win.removeEventListener('blur', onBlur); win.removeEventListener('touchstart', onTouch, true);
       doc.removeEventListener('visibilitychange', onVisibility);
       doc.removeEventListener('pointerlockchange', onLockChange);
       suppressListeners.delete(onSuppress);
@@ -512,6 +567,7 @@ export function createInput(domElement, opts = {}) {
     win.addEventListener('mousemove', onMouseMove);
     win.addEventListener('mousedown', onMouseDown);
     win.addEventListener('blur', onBlur);
+    win.addEventListener('touchstart', onTouch, { capture: true, passive: true });
     doc.addEventListener('visibilitychange', onVisibility);
     doc.addEventListener('pointerlockchange', onLockChange);
     suppressListeners.add(onSuppress);

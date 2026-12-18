@@ -19,28 +19,28 @@ The game must be served over http (browsers block ES modules from `file://`), wh
 
 ### Controls (default "angle" mode)
 
-| Action | Keyboard + mouse | Gamepad |
-|---|---|---|
-| Arm / disarm | E or Space (Enter also arms) | A (or Back / R3) |
-| Lift off / climb | hold Space | hold A |
-| Mute sound | N | (pause menu) |
-| Forward / brake | W / S | RT / LT, left stick |
-| Steer | mouse | right stick |
-| Strafe | A / D | left stick X |
-| Boost | Shift | X or RB |
-| Descend / land | C or Q | B or LB |
-| Angle / acro mode | M | L3 |
-| Pick a launch pad | 1 / 2 / 3 | d-pad |
-| Flip back over after a bad landing | hold E | hold Back |
-| Self-destruct and take a spare airframe | hold R | hold Y |
-| Pause | Esc or P | Start |
+| Action | Keyboard + mouse | Gamepad | Touch |
+|---|---|---|---|
+| Arm / disarm | E or Space (Enter also arms) | A (or Back / R3) | tap CLIMB or ARM |
+| Lift off / climb | hold Space | hold A | hold CLIMB |
+| Mute sound | N | (pause menu) | pause menu |
+| Forward / brake | W / S | RT / LT, left stick | left stick |
+| Steer | mouse | right stick | right stick |
+| Strafe | A / D | left stick X | left stick X |
+| Boost | Shift | X or RB | hold BOOST |
+| Descend / land | C or Q | B or LB | hold DESC |
+| Angle / acro mode | M | L3 | Settings |
+| Pick a launch pad | 1 / 2 / 3 | d-pad | PAD buttons |
+| Flip back over after a bad landing | hold E | hold Back | hold ARM |
+| Self-destruct and take a spare airframe | hold R | hold Y | hold SPARE |
+| Pause | Esc or P | Start | II button |
 
 In **angle** mode the drone holds its height and levels itself; the mouse points where you want to
 go and a small diamond on the display shows your aim when it leads the nose. **Acro** mode is rate
 control like a real FPV quad: W / S (or the trigger) is throttle, A / D roll, the mouse or arrows
 pitch and yaw, and arming is its own press (E or Enter). Settings has camera uptilt, rates, expo,
 a rigid camera, mouse-roll for acro, and a setup page that maps the sticks of a gamepad or a radio
-plugged in over USB. The full tables for your mode are under **Controls** in the title and pause menus.
+plugged in over USB. On a phone or tablet (held sideways) thumb sticks appear wherever your thumbs land, with CLIMB, DESC, BOOST and ARM buttons on the right; Settings > Touch controls turns them on or off. The full tables for your mode are under **Controls** in the title and pause menus.
 
 ### The campaign
 

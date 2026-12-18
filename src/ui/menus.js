@@ -221,7 +221,10 @@ export function createMenus(game) {
   function header(left, right) {
     return `<div class="fm-bar"><span>${left}</span><span>${right || ''}</span></div>`;
   }
+  const touchOn = () => !!(game.touchUi && game.touchUi.enabled);
+  const touchGround = lead => (rateMode() ? `${lead}: tap ARM, then raise the left stick (throttle).` : `${lead}: tap CLIMB to arm, then hold it to lift off.`);
   function hints(back) {
+    if (game.touchUi && game.touchUi.enabled) return '<div class="fm-hints"><span><b>TAP</b> to select</span></div>';
     return `<div class="fm-hints"><span><b>&uarr;&darr;&larr;&rarr;</b> move</span><span><b>ENTER</b> / <b>A</b> select</span>${back ? `<span><b>ESC</b> / <b>B</b> ${back}</span>` : ''}</div>`;
   }
   // ---- key rebinding: settings.keys = { action: [codes] } for every rebindable action (validated in input.js)
@@ -315,6 +318,14 @@ export function createMenus(game) {
   const rateMode = () => setting('flightMode', 'angle') === 'acro' || !!setting('rigidCam', false);
   const ctlRows = () => (rateMode() ? KEYS_ACRO : KEYS_ANGLE);
   let ctlFull = false;
+  /** Touch controls (phones and tablets), for the controls page while the on-screen sticks are on. */
+  function touchTable() {
+    const rows = rateMode()
+      ? [['Left stick', 'Throttle (up / down, stays where you leave it) and yaw'], ['Right stick', 'Roll and pitch (push forward to nose down)'], ['ARM', 'Arm / disarm; hold to flip back over'], ['CLIMB / DESC', 'Not used in acro: the throttle does it'], ['BOOST', 'Hold for boost']]
+      : [['Left stick', 'Move: forward, brake, strafe'], ['Right stick', 'Aim: where the drone flies'], ['CLIMB', 'Tap to arm, hold to lift off and climb'], ['DESC', 'Hold to descend and land'], ['BOOST', 'Hold for boost'], ['ARM', 'Arm / disarm; hold to flip back over']];
+    rows.push(['II', 'Pause'], ['OBJ', 'Show or hide the objectives'], ['SPARE', 'Hold: self-destruct and take a spare airframe'], ['PAD 1-3', 'Pick a launch pad after losing a drone']);
+    return `<table class="fm-controls"><caption>Touch screen</caption>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>`;
+  }
   function controlsTable(kind, rows = ctlRows()) {
     let h = `<table class="fm-controls"><caption>${kind === 'pad' ? 'Gamepad' : 'Keyboard + mouse'}</caption>`;
     for (const r of rows) h += `<tr><td>${r[0]}</td><td>${kind === 'pad' ? esc(r[2]) : kbCell(r[1])}</td></tr>`;
@@ -366,7 +377,7 @@ export function createMenus(game) {
           ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
         </table>
         ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
-        <div class="fm-row">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
+        <div class="fm-row">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(touchOn() ? touchGround('On the ground') : rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
       </div>${hints('back')}`;
   }
 
@@ -436,7 +447,7 @@ export function createMenus(game) {
           ${ch.length ? btn(`Challenges <small>${chOpen ? `${chDone}/${ch.length} cleared, one rule each` : esc((ch[0] && ch[0].lockText) || 'locked')}</small>`, 'challenges') : ''}
           ${game.hangar ? btn(`Hangar <small>airframe: ${esc(frameName())}</small>`, 'hangar') : ''}
           ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
-          ${btn('Controls <small>keyboard and gamepad</small>', 'controls')}
+          ${btn(`Controls <small>${touchOn() ? 'touch, keyboard and gamepad' : 'keyboard and gamepad'}</small>`, 'controls')}
           <div class="fm-foot fm-navstats">
             <div class="fm-best"><b>${fmt(bestScore())}</b><span>Long Watch best</span></div>
             <div class="fm-best"><b>${medals}/${list.length}</b><span>Medals</span></div>
@@ -577,7 +588,7 @@ export function createMenus(game) {
           <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>${ACTIVE_MAP && ACTIVE_MAP.water && ACTIVE_MAP.water.sea ? 'Sea / creek' : 'River / lake'}</span>${lg}</div>
           ${controlsCompact(ctl)}
         </div></div>
-        <div class="fm-row fm-span">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')), game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : '')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">&uarr;&darr; / right stick: scroll</span></div>
+        <div class="fm-row fm-span">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')), game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : '')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(touchOn() ? touchGround('You start on the ground') : rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">${touchOn() ? 'swipe to scroll' : '&uarr;&darr; / right stick: scroll'}</span></div>
       </div>${hints('back')}`;
     },
 
@@ -781,8 +792,8 @@ export function createMenus(game) {
       return `${header('CONTROLS', rateMode() ? 'ACRO MODE' : 'ANGLE MODE')}
       <div class="fm-panel fm-narrow fm-settings" style="width:min(940px,96vw)">
         <h1 class="fm-big">Controls</h1>
-        <p class="fm-sub">Select an action and press a key to rebind it. A key already in use swaps over. Pause, mute and confirm keys and all gamepad buttons are fixed. ${rateMode() ? 'Acro layout: arming is its own press.' : 'Angle layout: the mouse or right stick steers.'}</p>
-        <div class="fm-setlist"><div class="fm-cols fm-ctlpage"><div class="fm-binds"><div class="fm-cap">Keyboard + mouse</div>${kb}</div><table class="fm-controls"><caption>Gamepad (fixed)</caption>${pad}</table></div></div>
+        <p class="fm-sub">${touchOn() ? 'Touch: thumb sticks appear wherever your thumbs land on each half of the screen. Keyboard: ' : ''}Select an action and press a key to rebind it. A key already in use swaps over. Pause, mute and confirm keys and all gamepad buttons are fixed. ${rateMode() ? 'Acro layout: arming is its own press.' : 'Angle layout: the mouse or right stick steers.'}</p>
+        <div class="fm-setlist">${touchOn() ? touchTable() : ''}<div class="fm-cols fm-ctlpage"><div class="fm-binds"><div class="fm-cap">Keyboard + mouse</div>${kb}</div><table class="fm-controls"><caption>Gamepad (fixed)</caption>${pad}</table></div></div>
         <p class="fm-sub fm-sethelp" data-bindmsg>${esc(bindMsg)}</p>
         <div class="fm-row">${btn('Back', 'back', 'data-back data-primary')}${btn('Reset to defaults', 'keyreset')}</div>
       </div>${hints('back')}`;
@@ -877,6 +888,7 @@ export function createMenus(game) {
     { key: 'assist', label: 'Aim assist', min: 0, max: 1, step: 0.1, def: 1, show: v => Math.round(v * 100) + '%', help: 'Nudges you toward the target you are lined up on.' },
     { key: 'acroMouseRoll', label: 'Acro mouse', opts: [[false, 'Yaw'], [true, 'Roll']], help: 'In acro, sideways mouse movement yaws the drone or rolls it.' },
     { key: 'throttleMode', label: 'Gamepad throttle', opts: [['trigger', 'Trigger'], ['stick', 'Stick']], help: 'Acro on a gamepad: throttle on RT, or on the left stick with centre = hover.' },
+    { key: 'touchControls', label: 'Touch controls', opts: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], def: 'auto', help: 'On-screen thumb sticks and buttons for phones and tablets. Auto shows them on a touch screen.' },
     { key: 'hudLayout', label: 'HUD layout', opts: [['full', 'Full'], ['objectives', 'Lean'], ['osd', 'OSD only']], help: 'Full: everything. Lean: objectives only while you hold Tab. OSD only: just the goggle readouts and targets (hold Tab for objectives).' },
     { key: 'hudLadder', label: 'HUD pitch ladder', opts: [[false, 'Off'], [true, 'On']], help: 'Off: a plain goggle horizon line and numbers. On: pitch ladder and speed / altitude tapes.' },
     { key: 'shake', group: 'Comfort', label: 'Screen shake', opts: [[0, '0%'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']], def: 1, help: 'How much the camera shakes on hits, wind and boost.' },
@@ -1201,7 +1213,7 @@ export function createMenus(game) {
       const upd = () => {
         let any = false;
         for (const c of cols) { const more = c.scrollHeight - c.clientHeight - c.scrollTop > 6; c.classList.toggle('fm-more', more); any = any || more; }
-        if (hint) { hint.classList.toggle('fm-morecue', any); hint.textContent = any ? 'More below: \u2191\u2193 / right stick' : '\u2191\u2193 / right stick: scroll'; }
+        if (hint) { hint.classList.toggle('fm-morecue', any); hint.textContent = touchOn() ? (any ? 'More below: swipe up' : 'Swipe to scroll') : any ? 'More below: \u2191\u2193 / right stick' : '\u2191\u2193 / right stick: scroll'; }
       };
       for (const c of cols) c.addEventListener('scroll', upd, { passive: true });
       requestAnimationFrame(upd); upd();
@@ -1211,7 +1223,7 @@ export function createMenus(game) {
     let cue = row.querySelector('.fm-morecue');
     const upd = () => {
       const more = pn.scrollHeight - pn.clientHeight - pn.scrollTop > 6;
-      if (more && !cue) { cue = document.createElement('span'); cue.className = 'fm-morecue'; cue.textContent = 'More below: scroll or arrow keys'; row.appendChild(cue); }
+      if (more && !cue) { cue = document.createElement('span'); cue.className = 'fm-morecue'; cue.textContent = touchOn() ? 'More below: swipe up' : 'More below: scroll or arrow keys'; row.appendChild(cue); }
       if (cue) cue.hidden = !more;
     };
     pn.addEventListener('scroll', upd, { passive: true });

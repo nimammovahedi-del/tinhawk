@@ -28,6 +28,7 @@ import { createAudio } from './audio/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenus } from './ui/menus.js';
 import { createDebugPanel } from './ui/debugPanel.js';
+import { createTouchControls } from './ui/touch.js';
 
 const Q = new URLSearchParams(location.search);
 const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
@@ -66,12 +67,13 @@ const game = {
   // player options (persisted). Read them live: game.settings.flightMode etc.
   settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false,
     shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1,     // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
+    touchControls: 'auto',   // on-screen sticks: auto (touch screens) | on | off
     airframe: 'standard' },   // hangar selection (validated by systems/hangar.js; ?airframe=<id> picks one for this page only)
 };
 // every setting is checked against its default's type and a range or list, so a bad saved or URL value cannot break a frame
 const SETTING_DEFAULTS = { ...game.settings };
 const SETTING_RANGE = { sensitivity: [0.1, 5], volume: [0, 1], assist: [0, 1], uptilt: [0, 60], expo: [0, 1], rates: [0.3, 3], shake: [0, 1], hudScale: [0.6, 1.6], fov: [60, 120] };
-const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'] };
+const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'] };
 function saneSetting(k, v) {
   const d = SETTING_DEFAULTS[k];
   if (SETTING_ENUM[k]) return SETTING_ENUM[k].includes(v) ? v : d;
@@ -128,6 +130,7 @@ game.audio.setVolume?.(game.settings.volume);          // the saved volume appli
 game.hud = createHud(game);
 game.menus = createMenus(game);
 game.debugPanel = createDebugPanel(game);
+game.touchUi = createTouchControls(game);       // phones and tablets: thumb sticks and buttons over the feed
 
 // The interceptor's own rotors peek into the top corners of the frame, like a real FPV camera.
 const rotorMat = new THREE.MeshBasicMaterial({ color: '#101216', transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
@@ -196,7 +199,7 @@ function startMission(id = lastMissionId) {
   game.mission.start(lastMissionId);                       // sets weather, active pads, extra sites, objectives
   game.player.beginRun({ select: world.pads.length > 1 && game.mode === 'endless' });
   game.fx.prewarm?.();                                     // compile every effect, enemy and wreck material now, not at the first explosion
-  if (!game.bot) game.input.requestPointerLock();
+  if (!game.bot && !game.touchUi.enabled) game.input.requestPointerLock();
 }
 const startRun = () => startMission('endless');
 function pause() {
@@ -206,7 +209,7 @@ function pause() {
 function resume() {
   if (game.state !== 'paused') return;
   game.state = 'playing'; game.menus.hide(); E.emit('game:resume', {});
-  if (!game.bot) game.input.requestPointerLock();
+  if (!game.bot && !game.touchUi.enabled) game.input.requestPointerLock();
 }
 let pendingRebuild = false;
 function toMenu(which = 'title', data) {
@@ -277,7 +280,7 @@ E.on('mission:failed', p => endMission(p?.result));
 E.on('wave:countdown', p => { if (game.mode === 'endless' && p && p.index > 1) world.setMood(p.index - 1, Math.min(10, p.seconds || 8)); });
 E.on('target:destroyed', p => { if (p?.target && p.target.kind !== 'house') E.emit('ui:toast', { text: `${p.target.name} destroyed`, kind: 'bad' }); });
 
-canvas.addEventListener('click', () => { game.audio.unlock(); if (game.state === 'playing' && !game.input.hasPointerLock && !game.bot) game.input.requestPointerLock(); });
+canvas.addEventListener('click', () => { game.audio.unlock(); if (game.state === 'playing' && !game.input.hasPointerLock && !game.bot && !game.touchUi.enabled) game.input.requestPointerLock(); });
 addEventListener('keydown', () => game.audio.unlock(), { once: true });
 addEventListener('blur', () => { if (!game.bot) pause(); });
 

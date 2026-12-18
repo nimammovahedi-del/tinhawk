@@ -664,3 +664,27 @@ small, .fm-hint, .fm-tag, .fm-sub, .fm-sethelp, .fm-legend, .fm-controls td:firs
 /* a briefing column with more below fades out at its foot (the pinned row's hint turns into the "more below" cue) */
 .fm-bcol.fm-more, .fm-cbrief.fm-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), rgba(0, 0, 0, .15)); mask-image: linear-gradient(#000 calc(100% - 44px), rgba(0, 0, 0, .15)); }
 .fm-scrollhint.fm-morecue { opacity: 1; }
+/* phones held sideways (short screens): tighter frame and smaller type so a menu fits without much scrolling.
+   The panel scrolls with a finger (touch-action pan-y) and every button is at least a thumb high. */
+@media (max-height: 520px) {
+  .fm-bar { padding: 6px 14px; font-size: .62rem; letter-spacing: .16em; }
+  .fm-hints { padding: 5px 14px; font-size: .62rem; gap: 18px; }
+  .fm-panel { max-height: calc(100vh - 54px); padding: 12px 18px; width: min(960px, 96vw); }
+  .fm-wide { width: min(1180px, 98vw); }
+  .fm-panel::before, .fm-panel::after { width: 14px; height: 14px; }
+  .fm-h1 { font-size: clamp(1.6rem, 10vh, 2.6rem); }
+  .fm-big { font-size: clamp(1.3rem, 8vh, 2rem); }
+  .fm-kicker { font-size: .66rem; margin-bottom: 3px; }
+  .fm-premise { font-size: .8rem; margin-top: 6px; line-height: 1.35; }
+  .fm-sub { font-size: .78rem; margin-top: 5px; line-height: 1.35; }
+  .fm-h3 { margin: 10px 0 4px; font-size: .68rem; }
+  .fm-menu { margin-top: 10px; gap: 6px; }
+  .fm-menu .fm-btn, .fm-btn { font-size: .86rem; padding: .55em 1em; min-height: 42px; }
+  .fm-row { margin-top: 10px; gap: 8px 12px; }
+  .fm-card { padding: 8px 10px; }
+}
+@media (max-height: 520px) and (max-width: 1000px) {
+  .fm-cards { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+}
+.tc-touch .fm-panel, .tc-touch .fm-bcol, .tc-touch .fm-cbrief { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.tc-touch #game { touch-action: none; }
