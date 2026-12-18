@@ -47,6 +47,7 @@ const KEYS_ANGLE = [
   ['Strafe', '{left} / {right}', 'Left stick X', 0],
   ['Aim with keys', '{yawL} {yawR} {pitchU} {pitchD}', '-', 0],
   ['Angle / acro', '{modeToggle}', 'L3', 0],
+  ['Camera view', '{camera}', 'D-pad down', 0],
   ['Pick a pad', '{pad1!} {pad2!} {pad3!}', 'D-pad L / U / R', 0],
   ['Flip back over', 'hold {arm!}', 'hold Back', 0],
   ['Self-destruct', 'hold {selfDestruct}', 'hold Y', 0],
@@ -61,6 +62,7 @@ const KEYS_ACRO = [
   ['Boost', '{boost}', 'X or RB', 1],
   ['Descend / land', 'lower throttle', 'ease off RT', 1],
   ['Angle / acro', '{modeToggle}', 'L3', 0],
+  ['Camera view', '{camera}', 'D-pad down', 0],
   ['Pick a pad', '{pad1!} {pad2!} {pad3!}', 'D-pad L / U / R', 0],
   ['Flip back over', 'hold {arm!}', 'hold Back', 0],
   ['Self-destruct', 'hold {selfDestruct}', 'hold Y', 0],
@@ -71,7 +73,7 @@ const KEYS_ACRO = [
 const ACTION_NAMES = {
   forward: 'Forward (acro: throttle up)', back: 'Brake / back (acro: throttle down)', left: 'Strafe left (acro: roll left)', right: 'Strafe right (acro: roll right)',
   up: 'Lift off / climb', down: 'Descend / land', yawL: 'Yaw left', yawR: 'Yaw right', pitchU: 'Pitch up / aim up', pitchD: 'Pitch down / aim down',
-  boost: 'Boost', arm: 'Arm / disarm (hold: flip over)', selfDestruct: 'Self-destruct (hold)', modeToggle: 'Angle / acro', pad1: 'Pad 1', pad2: 'Pad 2', pad3: 'Pad 3',
+  boost: 'Boost', arm: 'Arm / disarm (hold: flip over)', selfDestruct: 'Self-destruct (hold)', modeToggle: 'Angle / acro', camera: 'Camera view', pad1: 'Pad 1', pad2: 'Pad 2', pad3: 'Pad 3',
 };
 /** No orphan wraps: a single trailing letter or number ("PAD A", "STAGE 2") stays with the word before it. */
 const nb = t => String(t == null ? '' : t).replace(/ ([A-Za-z0-9])(?=$|[\s.,;:!?)])/g, '\u00a0$1');
@@ -331,7 +333,7 @@ export function createMenus(game) {
     const rows = rateMode()
       ? [['Left stick', 'Throttle (up / down, stays where you leave it) and yaw'], ['Right stick', 'Roll and pitch (push forward to nose down)'], ['ARM', 'Arm / disarm; hold to flip back over'], ['CLIMB / DESC', 'Not used in acro: the throttle does it'], ['BOOST', 'Hold for boost']]
       : [['Left stick', 'Move: forward, brake, strafe'], ['Right stick', 'Aim: where the drone flies'], ['CLIMB', 'Tap to arm, hold to lift off and climb'], ['DESC', 'Hold to descend and land'], ['BOOST', 'Hold for boost'], ['ARM', 'Arm / disarm; hold to flip back over']];
-    rows.push(['II', 'Pause'], ['OBJ', 'Show or hide the objectives'], ['SPARE', 'Hold: self-destruct and take a spare airframe'], ['PAD 1-3', 'Pick a launch pad after losing a drone']);
+    rows.push(['II', 'Pause'], ['CAM', 'Next camera view: FPV, chase, high chase, cinematic, top-down'], ['OBJ', 'Show or hide the objectives'], ['SPARE', 'Hold: self-destruct and take a spare airframe'], ['PAD 1-3', 'Pick a launch pad after losing a drone']);
     return `<table class="fm-controls"><caption>Touch screen</caption>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>`;
   }
   function controlsTable(kind, rows = ctlRows()) {
@@ -919,6 +921,7 @@ export function createMenus(game) {
     { key: 'rates', label: 'Rates', min: 0.5, max: 2, step: 0.1, def: 1, show: v => v.toFixed(1) + 'x', help: 'Maximum rotation rate in acro mode.' },
     { key: 'expo', label: 'Stick expo', min: 0, max: 1, step: 0.05, def: 0.3, show: v => Math.round(v * 100) + '%', help: 'Softens the sticks around centre for fine aiming.' },
     { key: 'uptilt', label: 'Camera uptilt', min: 0, max: 45, step: 1, def: 25, show: v => Math.round(v) + '°', help: 'Camera angle on the airframe: more uptilt suits fast forward flight.' },
+    { key: 'camView', label: 'Camera view', opts: [['fpv', 'FPV'], ['chase', 'Chase'], ['far', 'High chase'], ['cine', 'Cinematic'], ['top', 'Top-down']], def: 'fpv', help: 'FPV: the goggle feed. Chase and High chase: behind the drone. Cinematic: a camera on the ground that follows you. Top-down: from above. Switch in flight with V, d-pad down or CAM.' },
     { key: 'rigidCam', label: 'Camera mount', opts: [[false, 'Soft'], [true, 'Rigid']], help: 'Rigid: the view is locked to the airframe, like a real hard-mounted FPV camera.' },
     { key: 'assist', label: 'Aim assist', min: 0, max: 1, step: 0.1, def: 1, show: v => Math.round(v * 100) + '%', help: 'Nudges you toward the target you are lined up on.' },
     { key: 'acroMouseRoll', label: 'Acro mouse', opts: [[false, 'Yaw'], [true, 'Roll']], help: 'In acro, sideways mouse movement yaws the drone or rolls it.' },

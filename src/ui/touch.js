@@ -6,7 +6,8 @@
 //                where it is left, like a radio's throttle stick) and yaw (X).
 //   right thumb  floating stick on the right half. Angle: aim. Acro: roll and pitch.
 //   right edge   CLIMB (tap arms, hold lifts off), DESC, BOOST and ARM (tap arms / disarms, hold flips a turtled drone).
-//   edges        pause, OBJ (objectives on / off) and SPARE (hold: self-destruct and take a spare airframe).
+//   edges        pause, CAM (next camera view), OBJ (objectives on / off) and SPARE (hold: self-destruct and take a
+//                spare airframe).
 //   launch pads  PAD buttons appear while picking where to deploy.
 // The overlay is on when settings.touchControls is 'on', or 'auto' on a touch screen (a coarse pointer, or the first
 // touch seen). It requests fullscreen and a landscape lock when a mission starts, where the browser allows it, and
@@ -68,7 +69,7 @@ export function stickValue(dx, dy, radius, dead = 0.08) {
 }
 
 export function createTouchControls(game) {
-  const state = { lx: 0, ly: 0, rx: 0, ry: 0, throttle: 0, up: false, down: false, boost: false, arm: false, pause: false, selfDestruct: false, pad: 0, fresh: false };
+  const state = { lx: 0, ly: 0, rx: 0, ry: 0, throttle: 0, up: false, down: false, boost: false, arm: false, pause: false, cam: false, selfDestruct: false, pad: 0, fresh: false };
   const api = { enabled: false, visible: false, objOpen: false, state, refresh };
   if (typeof document === 'undefined') return api;
 
@@ -118,6 +119,7 @@ export function createTouchControls(game) {
   mkBtn('boost', 'BOOST', { '--s': '62px', right: sa('right', 96), bottom: sa('bottom', 150) });
   mkBtn('arm', 'ARM', { '--s': '52px', right: sa('right', 104), bottom: sa('bottom', 222) });
   mkBtn('pause', 'II', { '--s': '44px', right: sa('right', 14), bottom: sa('bottom', 190) }, { sq: true });
+  mkBtn('cam', 'CAM', { '--s': '44px', left: sa('left', 64), top: '36%' }, { sq: true });
   mkBtn('obj', 'OBJ', { '--s': '44px', left: sa('left', 12), top: '36%' }, { sq: true, toggle: () => { api.objOpen = !api.objOpen; } });
   mkBtn('selfDestruct', 'SPARE<small>HOLD</small>', { '--s': '48px', left: sa('left', 12), top: 'calc(36% + 54px)' }, { sq: true });
   buttons.selfDestruct.el.classList.add('tc-hot');

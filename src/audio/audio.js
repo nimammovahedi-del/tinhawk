@@ -295,7 +295,9 @@ export function createAudio(game, options = {}) {
 
   function listener() {
     const cam = game.camera, pl = game.player;
-    if (cam && cam.position) _lp.copy(cam.position); else if (pl && pl.pos) _lp.copy(pl.pos); else _lp.set(0, 0, 0);
+    // outside camera views: hear the world from the drone (a top-down camera 50 m up would hear nothing), facing the camera's way
+    if (game.view && game.view !== 'fpv' && pl && pl.alive && pl.pos) _lp.copy(pl.pos);
+    else if (cam && cam.position) _lp.copy(cam.position); else if (pl && pl.pos) _lp.copy(pl.pos); else _lp.set(0, 0, 0);
     const q = (cam && cam.quaternion) || (pl && pl.flight && pl.flight.quat);
     if (q) _q.copy(q).invert(); else _q.identity();
   }
