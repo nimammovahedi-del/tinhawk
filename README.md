@@ -30,6 +30,7 @@ The game must be served over http (browsers block ES modules from `file://`), wh
 | Boost | Shift | X or RB | hold BOOST |
 | Descend / land | C or Q | B or LB | hold DESC |
 | Angle / acro mode | M | L3 | Settings |
+| Camera view (FPV, chase, high chase, cinematic, top-down) | V | d-pad down | CAM |
 | Pick a launch pad | 1 / 2 / 3 | d-pad | PAD buttons |
 | Flip back over after a bad landing | hold E | hold Back | hold ARM |
 | Self-destruct and take a spare airframe | hold R | hold Y | hold SPARE |

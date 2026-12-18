@@ -1206,7 +1206,41 @@ export function createHud(game) {
   }
 
   // ---------------------------------------------------------------- reticle
+  /** Outside camera views (chase, cinematic, top-down): the crosshair sits where the nose points, not at screen centre. */
+  let rcx = 0, rcy = 0;
+  function reticleSpot(pl) {
+    rcx = cx; rcy = cy;
+    if (!game.view || game.view === 'fpv') return true;
+    const fl = pl && pl.flight, p = pl && (pl.pos || (fl && fl.pos)), f = fl && fl.forward;
+    if (!M || !p || !f) return false;
+    view(p.x + f.x * 120, p.y + f.y * 120, p.z + f.z * 120);
+    if (vz > -0.5) return false;
+    toScreen();
+    if (sx < 0 || sx > W || sy < 0 || sy > Hh) return false;
+    rcx = sx; rcy = sy; return true;
+  }
+  /** Outside views seen from afar (high chase, cinematic, top-down): a ring round the drone with a tick on its heading,
+   *  so it can be found at a glance over busy ground. */
+  function selfMarker(pl) {
+    const v = game.view; if (!v || v === 'fpv' || v === 'chase' || !M) return;
+    const fl = pl && pl.flight, p = pl && (pl.pos || (fl && fl.pos)), f = fl && fl.forward;
+    if (!p || !pl.alive) return;
+    view(p.x, p.y, p.z); if (vz > -0.5) return; toScreen();
+    const x0 = sx, y0 = sy; if (x0 < 0 || x0 > W || y0 < 0 || y0 > Hh) return;
+    let hx = 0, hy = -1;
+    if (f) { view(p.x + f.x * 4, p.y + f.y * 4, p.z + f.z * 4); if (vz < -0.5) { toScreen(); const l = Math.hypot(sx - x0, sy - y0); if (l > 0.5) { hx = (sx - x0) / l; hy = (sy - y0) / l; } } }
+    const r = 17 * u, c = H.osd ? H.col : H.hi;
+    ga(0.85);
+    ctx.beginPath(); ctx.arc(x0, y0, r, 0, 6.2832);
+    if (H.osd) ol(c, Math.max(1.2, 1.4 * u)); else stk(c, Math.max(1.2, 1.4 * u));
+    ctx.beginPath(); ctx.moveTo(x0 + hx * (r + 9 * u), y0 + hy * (r + 9 * u)); ctx.lineTo(x0 + hx * r - hy * 5 * u, y0 + hy * r + hx * 5 * u); ctx.lineTo(x0 + hx * r + hy * 5 * u, y0 + hy * r - hx * 5 * u); ctx.closePath();
+    fill(c);
+    ga(1); plain();
+  }
   function drawReticle() {
+    selfMarker(game.player);
+    if (!reticleSpot(game.player)) return;
+    const cx = rcx, cy = rcy;
     const r = 15 * u;
     ctx.beginPath();
     if (H.osd) {
@@ -2014,7 +2048,7 @@ export function createHud(game) {
     lblAdd(0, 0, 280 * u, objBottom + 6 * u);       // top-left block (link, mission, score, objectives) from last frame
     lblAdd(0, Hh - 150 * u, 380 * u, 150 * u);       // radio + site bars
     lblAdd(W - 140 * u, Hh - 150 * u, 140 * u, 150 * u); // scope
-    if (live && M) { osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); drawEdges(); layer(1); if (piloting) drawFlightPath(); }
+    if (live && M) { if (!game.view || game.view === 'fpv') osdAttitude(pl); layer(0.75); drawEnemies(); drawMarkers(); drawEdges(); layer(1); if (piloting) drawFlightPath(); }
     if (live) { osdCross(); aimPoint(pl); }
     captureHint(); centreCaptions(); breakCue(); ramPopup();
     const yObj = osdLinkBlock(pl, sys, mx, my, hasPl);
@@ -2124,6 +2158,9 @@ export function createHud(game) {
     ga(1);
   }
   function osdCross() {
+    selfMarker(game.player);
+    if (!reticleSpot(game.player)) return;
+    const cx = rcx, cy = rcy;
     const a = 4 * u, b = 12 * u;
     ctx.beginPath();
     ctx.moveTo(cx - b, cy); ctx.lineTo(cx - a, cy); ctx.moveTo(cx + a, cy); ctx.lineTo(cx + b, cy);

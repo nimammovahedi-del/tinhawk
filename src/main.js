@@ -8,6 +8,8 @@ import { listMaps, getMap, ACTIVE_MAP_ID, mapUrl, missionMap, missionFitsActiveM
 import { DEFAULT_THEME, THEMES } from './world/theme.js';
 import { createFlight } from './player/flight.js';
 import { createCameraRig } from './player/camera.js';
+import { createViews, nextView, viewName, modelScaleFor, VIEW_IDS } from './player/views.js';
+import { buildDroneModel } from './player/droneModels.js';
 import { createPlayer } from './player/player.js';
 import { createAutopilot } from './player/autopilot.js';
 import { createEnemyManager } from './enemies/manager.js';
@@ -68,12 +70,13 @@ const game = {
   settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false,
     shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1,     // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
     touchControls: 'auto',   // on-screen sticks: auto (touch screens) | on | off
+    camView: 'fpv',          // camera view: fpv | chase | far | cine | top (player/views.js)
     airframe: 'standard' },   // hangar selection (validated by systems/hangar.js; ?airframe=<id> picks one for this page only)
 };
 // every setting is checked against its default's type and a range or list, so a bad saved or URL value cannot break a frame
 const SETTING_DEFAULTS = { ...game.settings };
 const SETTING_RANGE = { sensitivity: [0.1, 5], volume: [0, 1], assist: [0, 1], uptilt: [0, 60], expo: [0, 1], rates: [0.3, 3], shake: [0, 1], hudScale: [0.6, 1.6], fov: [60, 120] };
-const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'] };
+const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'], camView: VIEW_IDS };
 function saneSetting(k, v) {
   const d = SETTING_DEFAULTS[k];
   if (SETTING_ENUM[k]) return SETTING_ENUM[k].includes(v) ? v : d;
@@ -121,6 +124,7 @@ game.mission = createMissionDirector(game);      // not in game.systems: it is s
 game.fx = createFx(game);
 game.post = createPost(game);
 const rig = createCameraRig(camera);
+const views = createViews(camera, { heightAt: world.surfaceAt });
 game.input = createInput(canvas);
 game.input.setOptions?.(game.settings);
 game.autopilot = createAutopilot(game);
@@ -163,6 +167,34 @@ function placeRotors() {
 }
 camera.add(rotors);
 
+// The drone as others see it: shown in the outside camera views (chase, cinematic, top-down), never in FPV.
+let droneModel = null, droneModelId = '';
+function buildPlayerModel() {
+  const a = game.hangar.current?.() || {}, id = a.id || 'standard';
+  if (droneModel && droneModelId === id) return;
+  if (droneModel) { scene.remove(droneModel); droneModel.userData.dispose?.(); }
+  droneModel = buildDroneModel(id, a.look || {}); droneModelId = id;
+  droneModel.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  droneModel.visible = false; scene.add(droneModel);
+}
+function placePlayerModel(show, dt) {
+  if (!droneModel) return;
+  droneModel.visible = show;
+  if (!show) return;
+  droneModel.position.copy(flight.pos);
+  droneModel.quaternion.copy(flight.bodyQuat);
+  droneModel.scale.setScalar(modelScaleFor(game.view));
+  const spin = flight.armed ? 40 + 140 * Math.min(1, (flight.spool ?? 1)) : 0;
+  for (const pr of droneModel.userData.props || []) pr.obj.rotation.y += (pr.dir || 1) * spin * dt;
+}
+/** Cycle the camera view (V / d-pad down / CAM) and save it like any other setting. */
+function cycleView(dir = 1) {
+  const v = nextView(game.settings.camView, dir);
+  E.emit('ui:setting', { key: 'camView', value: v });
+  E.emit('ui:toast', { text: 'CAMERA: ' + viewName(v), kind: 'info' });
+}
+game.cycleView = cycleView;
+
 // ------------------------------------------------------------ sizing
 function resize() {
   const qpr = Number(Q.get('pr'));
@@ -186,7 +218,7 @@ function startMission(id = lastMissionId) {
   if (pendingRebuild) { pendingRebuild = false; world.rebuild(); applyComfort(); }
   game.mode = lastMissionId === 'endless' ? 'endless' : 'campaign';
   game.hangar.apply(game);                                 // the selected airframe's multipliers, before the pack and hull are filled
-  applyAirframeLook();
+  applyAirframeLook(); buildPlayerModel(); views.reset();
   world.reset();
   game.enemies.clear(); game.combat.reset?.();
   for (const s of Object.values(game.systems)) s.reset?.();
@@ -305,6 +337,7 @@ function frame(nowMs) {
   if (game.autopilot.enabled) game.autopilot.apply(controls, real);
   if (game.scriptControls) game.scriptControls(controls, real);        // test / judge hook: a function that edits the controls each frame
   if (controls.debug) game.debugPanel.toggle();
+  if (controls.viewCycle && game.state === 'playing') cycleView(1);
   // the pause key resumes only from the pause menu itself: on a page opened from it (Controls, Settings) Esc goes back, and it never fires while a key is being rebound
   if (controls.pause) { if (game.state === 'playing') pause(); else if (game.state === 'paused' && game.menus.current === 'pause' && !game.menus.keyHeldAt) resume(); }
   if (game.menus.keyHeldAt && nowMs - game.menus.keyHeldAt > 250) game.menus.keyHeldAt = 0;
@@ -335,14 +368,22 @@ function frame(nowMs) {
     const c = game.freeCam;
     camera.position.set(c.x ?? 0, c.y ?? 60, c.z ?? 0); camera.rotation.set(c.pitch ?? 0, c.yaw ?? 0, c.roll ?? 0, 'YXZ');
     if (Math.abs(camera.fov - (c.fov ?? 82)) > 0.01) { camera.fov = c.fov ?? 82; camera.updateProjectionMatrix(); }
-    rotors.visible = false;
+    rotors.visible = false; placePlayerModel(false, 0);
   } else if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
     camera.up.set(0, 1, 0);
-    rig.update(real, flight, { shake: game.fx.trauma * (game.settings.shake ?? 1), fovPunch: game.fx.fovPunch * (0.4 + 0.6 * (game.settings.shake ?? 1)) });
-    rotors.visible = p.alive; placeRotors();
+    const shake = game.fx.trauma * (game.settings.shake ?? 1);
+    const outside = game.settings.camView !== 'fpv' && !game.bot;
+    if (!outside || p.alive) {
+      rig.update(real, flight, { shake, fovPunch: game.fx.fovPunch * (0.4 + 0.6 * (game.settings.shake ?? 1)) });
+      // the outside views take over the camera the rig just placed (the rig still runs: FOV, ground state)
+      if (outside) views.update(real, flight, { view: game.settings.camView, shake, boostSpeed: TUNING.flight?.boostSpeed });
+    }
+    game.view = outside ? game.settings.camView : 'fpv';
+    rotors.visible = p.alive && !outside; placeRotors();
     rotorMat.opacity = 0.28 + 0.16 * Math.sin(game.time.real * 90);
+    placePlayerModel(outside && p.alive, game.state === 'paused' ? 0 : real);
   } else {
-    rotors.visible = false;
+    rotors.visible = false; game.view = 'fpv'; placePlayerModel(false, 0);
     overviewCamera(real, game.state === 'menu');
   }
   camera.updateMatrixWorld();
