@@ -10,6 +10,8 @@ import { createFlight } from './player/flight.js';
 import { createCameraRig } from './player/camera.js';
 import { createViews, nextView, viewName, modelScaleFor, VIEW_IDS } from './player/views.js';
 import { buildDroneModel } from './player/droneModels.js';
+import { createFpvFrame, FRAME_MODES } from './player/fpvFrame.js';
+import { fpvProfile } from './player/fpvProfiles.js';
 import { createPlayer } from './player/player.js';
 import { createAutopilot } from './player/autopilot.js';
 import { createEnemyManager } from './enemies/manager.js';
@@ -71,12 +73,13 @@ const game = {
     shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1,     // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
     touchControls: 'auto',   // on-screen sticks: auto (touch screens) | on | off
     camView: 'fpv',          // camera view: fpv | chase | far | cine | top (player/views.js)
+    frameView: 'full',       // the drone's own frame in the FPV picture: full | minimal (props only) | off (player/fpvFrame.js)
     airframe: 'standard' },   // hangar selection (validated by systems/hangar.js; ?airframe=<id> picks one for this page only)
 };
 // every setting is checked against its default's type and a range or list, so a bad saved or URL value cannot break a frame
 const SETTING_DEFAULTS = { ...game.settings };
 const SETTING_RANGE = { sensitivity: [0.1, 5], volume: [0, 1], assist: [0, 1], uptilt: [0, 60], expo: [0, 1], rates: [0.3, 3], shake: [0, 1], hudScale: [0.6, 1.6], fov: [60, 120] };
-const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'], camView: VIEW_IDS };
+const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'], camView: VIEW_IDS, frameView: FRAME_MODES };
 function saneSetting(k, v) {
   const d = SETTING_DEFAULTS[k];
   if (SETTING_ENUM[k]) return SETTING_ENUM[k].includes(v) ? v : d;
@@ -136,36 +139,20 @@ game.menus = createMenus(game);
 game.debugPanel = createDebugPanel(game);
 game.touchUi = createTouchControls(game);       // phones and tablets: thumb sticks and buttons over the feed
 
-// The interceptor's own rotors peek into the top corners of the frame, like a real FPV camera.
-const rotorMat = new THREE.MeshBasicMaterial({ color: '#101216', transparent: true, opacity: 0.4, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
-const rotors = new THREE.Group();
-// Each airframe tints its discs and, apart from the standard one, shows a coloured prop-guard ring (hangar look).
-const guardMat = new THREE.MeshBasicMaterial({ color: '#888888', transparent: true, opacity: 0.85, depthTest: false, depthWrite: false, fog: false, side: THREE.DoubleSide });
-const ROTOR_COLOR = '#101216';
-let rotorSize = 1;
-for (const s of [-1, 1]) {
-  const d = new THREE.Mesh(new THREE.CircleGeometry(1, 24), rotorMat);
-  d.userData.side = s; d.renderOrder = 999; rotors.add(d);
-  const g = new THREE.Mesh(new THREE.RingGeometry(0.97, 1.2, 32), guardMat);
-  g.renderOrder = 1000; g.visible = false; d.add(g);
-}
+// The interceptor's own frame in the FPV picture (props, guards, cage, nose cone, wing...), different per airframe,
+// and its camera profile (FOV, uptilt, lens, vibration): player/fpvFrame.js and player/fpvProfiles.js.
+const fpvFrame = createFpvFrame(camera);
+game.fpvFrame = fpvFrame;
+let fpvProf = fpvProfile('standard');
+game.fpvLens = null;              // the selected airframe's lens multipliers for the feed (post.js), FPV view only
 function applyAirframeLook() {
-  const look = game.hangar.current()?.look || {};
-  rotorMat.color.set(look.rotor || ROTOR_COLOR);
-  rotorSize = look.size || 1;
-  if (look.guard) guardMat.color.set(look.guard);
-  for (const d of rotors.children) d.children[0].visible = !!look.guard;
+  const a = game.hangar.current() || {}, id = a.id || 'standard';
+  fpvFrame.setAirframe(id, a.look || {});
+  fpvFrame.setMode(game.settings.frameView);
+  fpvProf = fpvProfile(id);
+  rig.profile = fpvProf; rig.reset();
+  game.fpvLens = fpvProf.lens;
 }
-function placeRotors() {
-  // keep the discs glued to the top corners whatever the FOV; they dip into view as speed builds
-  const dist = 0.5, halfH = Math.tan(camera.fov * Math.PI / 360) * dist, k = Math.min(1, game.player.speed / 62);
-  for (const d of rotors.children) {
-    const s = d.userData.side, r = halfH * 0.42 * rotorSize;
-    d.position.set(s * halfH * camera.aspect * 0.86, halfH * (1.1 - 0.1 * k), -dist);
-    d.rotation.set(-1.25, 0, s * 0.3); d.scale.setScalar(r);
-  }
-}
-camera.add(rotors);
 
 // The drone as others see it: shown in the outside camera views (chase, cinematic, top-down), never in FPV.
 let droneModel = null, droneModelId = '';
@@ -273,6 +260,7 @@ function applyComfort() {
 }
 E.on('settings:changed', p => {
   game.input.setOptions?.(game.settings); applyComfort();
+  fpvFrame.setMode(game.settings.frameView);
   // quality and shadows need the world rebuilt: at once in the menus, otherwise before the next mission
   if (p && (p.key === 'quality' || p.key === 'shadows')) { if (game.state === 'menu') { world.rebuild(); applyComfort(); } else pendingRebuild = true; }
 });
@@ -368,7 +356,7 @@ function frame(nowMs) {
     const c = game.freeCam;
     camera.position.set(c.x ?? 0, c.y ?? 60, c.z ?? 0); camera.rotation.set(c.pitch ?? 0, c.yaw ?? 0, c.roll ?? 0, 'YXZ');
     if (Math.abs(camera.fov - (c.fov ?? 82)) > 0.01) { camera.fov = c.fov ?? 82; camera.updateProjectionMatrix(); }
-    rotors.visible = false; placePlayerModel(false, 0);
+    fpvFrame.update(real, { visible: false }); placePlayerModel(false, 0);
   } else if (game.state !== 'menu' && (p.alive || p.state === 'dead')) {
     camera.up.set(0, 1, 0);
     const shake = game.fx.trauma * (game.settings.shake ?? 1);
@@ -379,11 +367,10 @@ function frame(nowMs) {
       if (outside) views.update(real, flight, { view: game.settings.camView, shake, boostSpeed: TUNING.flight?.boostSpeed });
     }
     game.view = outside ? game.settings.camView : 'fpv';
-    rotors.visible = p.alive && !outside; placeRotors();
-    rotorMat.opacity = 0.28 + 0.16 * Math.sin(game.time.real * 90);
+    fpvFrame.update(game.state === 'paused' ? 0 : real, { visible: p.alive && !outside, armed: flight.armed, spool: flight.spool ?? 1, trauma: Math.min(1, shake), rattle: fpvProf.vib.rattle });
     placePlayerModel(outside && p.alive, game.state === 'paused' ? 0 : real);
   } else {
-    rotors.visible = false; game.view = 'fpv'; placePlayerModel(false, 0);
+    fpvFrame.update(real, { visible: false }); game.view = 'fpv'; placePlayerModel(false, 0);
     overviewCamera(real, game.state === 'menu');
   }
   camera.updateMatrixWorld();

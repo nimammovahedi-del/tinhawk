@@ -922,6 +922,7 @@ export function createMenus(game) {
     { key: 'expo', label: 'Stick expo', min: 0, max: 1, step: 0.05, def: 0.3, show: v => Math.round(v * 100) + '%', help: 'Softens the sticks around centre for fine aiming.' },
     { key: 'uptilt', label: 'Camera uptilt', min: 0, max: 45, step: 1, def: 25, show: v => Math.round(v) + '°', help: 'Camera angle on the airframe: more uptilt suits fast forward flight.' },
     { key: 'camView', label: 'Camera view', opts: [['fpv', 'FPV'], ['chase', 'Chase'], ['far', 'High chase'], ['cine', 'Cinematic'], ['top', 'Top-down']], def: 'fpv', help: 'FPV: the goggle feed. Chase and High chase: behind the drone. Cinematic: a camera on the ground that follows you. Top-down: from above. Switch in flight with V, d-pad down or CAM.' },
+    { key: 'frameView', label: 'Frame in view', opts: [['full', 'Full'], ['minimal', 'Props only'], ['off', 'Off']], def: 'full', help: 'Your drone\'s own props, guards, cage or nose in the FPV picture. Each airframe shows its own. Off gives a clean picture.' },
     { key: 'rigidCam', label: 'Camera mount', opts: [[false, 'Soft'], [true, 'Rigid']], help: 'Rigid: the view is locked to the airframe, like a real hard-mounted FPV camera.' },
     { key: 'assist', label: 'Aim assist', min: 0, max: 1, step: 0.1, def: 1, show: v => Math.round(v * 100) + '%', help: 'Nudges you toward the target you are lined up on.' },
     { key: 'acroMouseRoll', label: 'Acro mouse', opts: [[false, 'Yaw'], [true, 'Roll']], help: 'In acro, sideways mouse movement yaws the drone or rolls it.' },

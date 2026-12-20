@@ -16,6 +16,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { registerTuning } from '../config.js';
 import { damp, clamp } from '../core/math.js';
 
+const NO_LENS = Object.freeze({ barrel: 1, ca: 1, grain: 1, vignette: 1 });
 const T = registerTuning('post', {
   enabled: true, bloom: true, bloomScale: 1, staticScale: 1, grainScale: 1, distortionScale: 1, lensRain: 1, feedFx: 1, flashScale: 1,
 }, { bloomScale: { min: 0, max: 3, step: 0.05 }, staticScale: { min: 0, max: 2, step: 0.05 }, grainScale: { min: 0, max: 3, step: 0.05 }, distortionScale: { min: 0, max: 3, step: 0.05 },
@@ -259,9 +260,11 @@ export function createPost(game) {
     U.jam.value = post.jam; U.roll.value = post.roll; U.tear.value = tear * K; U.glitch.value = glitch * K; U.white.value = white * (T.flashScale ?? 1); U.zap.value = zap * K; U.bonus.value = bonus;
     U.rain.value = post.rain; U.wet.value = Math.min(1, post.wet * 1.2); U.flowK.value = clamp((speed - 8) / 30, 0, 1); U.brown.value = post.brown;
     U.lensK.value = 1;
-    U.grain.value = (P.grain ?? 0.03) * T.grainScale; U.scan.value = P.scan ?? 0;
-    U.ca.value = (P.ca ?? 0.0006) * T.distortionScale; U.barrel.value = (P.barrel ?? 0.04) * T.distortionScale;
-    U.vignette.value = P.vignette ?? 0.3; U.sat.value = P.sat ?? 1;
+    // the airframe's own camera (FPV view only): a tiny fisheye bends and grains more, a nose cone darkens the edges
+    const L = (game.view === 'fpv' && playing && game.fpvLens) || NO_LENS;
+    U.grain.value = (P.grain ?? 0.03) * T.grainScale * L.grain; U.scan.value = P.scan ?? 0;
+    U.ca.value = (P.ca ?? 0.0006) * T.distortionScale * L.ca; U.barrel.value = (P.barrel ?? 0.04) * T.distortionScale * L.barrel;
+    U.vignette.value = (P.vignette ?? 0.3) * L.vignette; U.sat.value = P.sat ?? 1;
     U.flash.value = post.flash * (T.flashScale ?? 1); U.hurt.value = Math.min(0.8, post.hurt); U.dead.value = player && player.state === 'dead' ? 1 : post.dead * 0.6;
     composer.render(dtReal);
   };
