@@ -51,10 +51,51 @@ export function createHangarView({ airframes = [] } = {}) {
     camera.position.set(0, Math.sin(el) * dist, Math.cos(el) * dist);
     camera.lookAt(0, -0.02, 0);
   }
+  // What the model sweeps in a full turn, props spinning: for each slice of height, the furthest reach from the turn axis.
+  function sweepOf(m) {
+    const v = new THREE.Vector3(), rows = new Map(), spin = m.userData.props.map(p => p.obj.rotation.y);
+    for (let k = 0; k < 8; k++) {
+      for (const p of m.userData.props) p.obj.rotation.y = k * Math.PI / 4;
+      m.updateWorldMatrix(true, true);
+      const inv = pivot.matrixWorld.clone().invert();
+      m.traverse(o => {
+        if (!o.isMesh) return;
+        const P = o.geometry.attributes.position, M = inv.clone().multiply(o.matrixWorld);
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(M);
+          const y = Math.round(v.y * 100) / 100, reach = Math.hypot(v.x, v.z);
+          if (!(rows.get(y) >= reach)) rows.set(y, reach);
+        }
+      });
+    }
+    m.userData.props.forEach((p, i) => { p.obj.rotation.y = spin[i]; });
+    return [...rows];
+  }
+  const ROOM = 0.9;                                            // the sweep fills at most this much of the frame
+  /** Same view of every craft, so sizes compare, but a large one gets the distance its whole turn needs. */
+  function frameTurn(w, h, el = 0.42) {
+    frameCamera(w, h);
+    const sweep = current && (current.userData.sweep ||= sweepOf(current));
+    if (!sweep) return;
+    const tv = Math.tan(camera.fov * Math.PI / 360) * ROOM, th = tv * camera.aspect, c = Math.cos(el), s = Math.sin(el);
+    let dist = Infinity, aim = 0;
+    for (let ty = -0.15; ty <= 0.15; ty += 0.01) {             // the aim height that lets the camera stay closest
+      let need = 0;
+      for (const [y, reach] of sweep) for (let a = 0; a < Math.PI * 2; a += Math.PI / 24) {
+        const x = Math.sin(a) * reach, z = Math.cos(a) * reach, near = (y - ty) * s + z * c, up = (y - ty) * c - z * s;
+        need = Math.max(need, near + Math.abs(x) / th, near + Math.abs(up) / tv);
+      }
+      if (need < dist) { dist = need; aim = ty; }
+    }
+    dist = Math.max(dist, camera.position.length());
+    camera.position.set(0, aim + s * dist, c * dist); camera.lookAt(0, aim, 0);
+  }
+  let framed = '';
   function size() {
     const r = canvas.getBoundingClientRect(), w = Math.max(2, Math.round(r.width)), h = Math.max(2, Math.round(r.height));
     if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) renderer.setSize(w, h, false);
-    frameCamera(w, h);
+    const k = w + 'x' + h + (current ? current.uuid : '');
+    if (k !== framed) { framed = k; frameTurn(w, h); }
   }
   function show(id) {
     const m = model(id);
@@ -82,7 +123,7 @@ export function createHangarView({ airframes = [] } = {}) {
   canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
 
   function thumbs() {
-    const out = {};
+    const out = {}; framed = '';
     const need = airframes.filter(a => !thumbCache[a.id]);
     if (need.length) {
       const prev = current, py = pivot.rotation.y, pw = canvas.width, ph = canvas.height, pr = renderer.getPixelRatio();
