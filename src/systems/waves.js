@@ -1,6 +1,7 @@
-// Wave director (Long Watch / endless mode): authored waves 1..10, then endless looping with scaling counts.
-// The campaign's enemy types join from wave 6 on (heavy raiders, hunters that go for the pilot, jammers),
-// and every loop adds a hunter pair and a heavy so late loops keep changing. Missing types fall back
+// Wave director (Long Watch / endless mode): authored waves 1..12, then endless looping with scaling counts.
+// The campaign's enemy types join from wave 7 on (heavy raiders, hunters that go for the pilot, jammers),
+// and every loop adds a hunter pair and a heavy so late loops keep changing. Wave 3 is a formation of one-way
+// attack drones, wave 9 the whole long-range wave (deltas, jets, a loiterer, a spotter and a stand-off bomber). Missing types fall back
 // to stand-ins (see missions/spawn.js) so the mode runs while the enemy module is mid-update.
 import * as THREE from 'three';
 import { registerTuning } from '../config.js';
@@ -20,12 +21,13 @@ const T = registerTuning('waves', {
   breather: 12,           // s between waves (from wave:clear)
   clearHold: 2,           // s the state reads 'clear' before 'countdown'
   safetyTimeout: 150,     // s after the last spawn before leftovers are despawned
-  loopScale: 0.3,         // extra count fraction per full loop of 10 waves
+  loopScale: 0.3,         // extra count fraction per full loop of the authored waves
   seed: 7141,
   minJitter: 6,           // m, spacing jitter for multi-enemy groups
   clearRepair: 0.5,       // max fraction of max hp each standing building gets back when a wave is cleared,
                           // scaled by the share of that wave's enemies the pilot destroyed
   kamikazeSite: 0.6,      // dive-drone damage to sites in Long Watch (defense.sourceScale)
+  oneWaySite: 0.7,        // the same for the one-way drones of the long-range wave (delta, screamer, lance)
   milestoneEvery: 3,      // a wave:milestone (and a radio call) every this many waves held
   raidTime: 55,           // s a site raider stays over the valley before it turns for home (heavies and bombers 1.6x)
   siteScale: 2.0,         // Long Watch damage scale on the sites (defense.damageScale from wave 1): few raiders, each worth stopping
@@ -46,6 +48,7 @@ const T = registerTuning('waves', {
   minJitter: { min: 0, max: 30, step: 1 },
   clearRepair: { min: 0, max: 0.5, step: 0.01 },
   kamikazeSite: { min: 0, max: 1, step: 0.05 },
+  oneWaySite: { min: 0, max: 1, step: 0.05 },
   milestoneEvery: { min: 1, max: 10, step: 1 },
   raidTime: { min: 10, max: 300, step: 5 },
   siteScale: { min: 0.1, max: 3, step: 0.05 },
@@ -59,7 +62,7 @@ const T = registerTuning('waves', {
 
 // Group: { type, count, delay (s after wave start), spread (m), sector (compass name | 'any' | degrees | 'bomber'),
 //          interval? (s between members), skill? (0..1, passed to the enemy), maxSkill? (cap as loops add skill),
-//          max? (count cap as loops scale it) }
+//          max? (count cap as loops scale it), squad? (true: the group flies as one formation, no streaming) }
 // sector 'bomber' (decoys): each member comes in 60..120 degrees off the bearing of the wave's real bombers.
 // A tether group spawns pairs (one spawn makes both); a runner comes down the convoy road (world.routes.convoy).
 // Raiders go for the sites, each on its own approach sector (an interceptable corridor); hunters go for the
@@ -72,6 +75,10 @@ export const WAVES = [
   { name: 'Dive Test', groups: [
     { type: 'scout', count: 3, delay: 0, spread: 50, sector: 'NE' },
     { type: 'kamikaze', count: 2, delay: 8, spread: 60, sector: 'E' },
+  ] },
+  { name: 'Delta Flight', groups: [
+    { type: 'delta', count: 3, delay: 0, spread: 30, sector: 'SE', squad: true, skill: 0.15, max: 6 },
+    { type: 'scout', count: 2, delay: 12, spread: 40, sector: 'N' },
   ] },
   { name: 'Heavy Lift', groups: [
     { type: 'bomber', count: 1, delay: 0, spread: 0, sector: 'W' },
@@ -101,6 +108,13 @@ export const WAVES = [
     { type: 'swarmlet', count: 4, delay: 12, spread: 60, sector: 'NW' },
     { type: 'decoy', count: 2, delay: 2, spread: 0, sector: 'bomber', interval: 5, skill: 0.3 },
   ] },
+  { name: 'Long Range', groups: [
+    { type: 'spotter', count: 1, delay: 0, spread: 0, sector: 'W', skill: 0.4, max: 2 },
+    { type: 'delta', count: 4, delay: 4, spread: 30, sector: 'N', squad: true, skill: 0.35, max: 7 },
+    { type: 'lance', count: 1, delay: 8, spread: 0, sector: 'SW', skill: 0.4, max: 3 },
+    { type: 'longbow', count: 1, delay: 12, spread: 0, sector: 'E', skill: 0.4, max: 2 },
+    { type: 'screamer', count: 2, delay: 26, spread: 40, sector: 'S', interval: 12, max: 4 },
+  ] },
   { name: 'Dive Bombers', groups: [
     { type: 'kamikaze', count: 3, delay: 0, spread: 80, sector: 'N', interval: 4 },
     { type: 'jammer', count: 1, delay: 2, spread: 0, sector: 'E', skill: 0.5 },
@@ -119,6 +133,7 @@ export const WAVES = [
     { type: 'swarmlet', count: 4, delay: 26, spread: 60, sector: 'S' },
     { type: 'decoy', count: 2, delay: 12, spread: 0, sector: 'bomber', interval: 4, skill: 0.6 },
     { type: 'runner', count: 1, delay: 34, spread: 0, sector: 'any', skill: 0.6, max: 1 },
+    { type: 'screamer', count: 1, delay: 30, spread: 0, sector: 'NW', max: 2 },
   ] },
   { name: 'Carrier Prime', groups: [
     { type: 'carrier', count: 1, delay: 0, spread: 0, sector: 'W' },
@@ -129,17 +144,18 @@ export const WAVES = [
     { type: 'kamikaze', count: 2, delay: 24, spread: 80, sector: 'N', interval: 4 },
     { type: 'decoy', count: 1, delay: 12, spread: 0, sector: 'bomber', skill: 0.7 },
     { type: 'tether', count: 2, delay: 18, spread: 0, sector: 'S', interval: 8, skill: 0.6, maxSkill: 0.8, max: 2 },
+    { type: 'delta', count: 3, delay: 34, spread: 30, sector: 'E', squad: true, skill: 0.5, max: 6 },
   ] },
 ];
 
-/** Groups every loop past wave 10 adds on top of the authored wave (count grows with the loop). */
+/** Groups every loop past the authored waves adds on top of the authored wave (count grows with the loop). */
 const LOOP_EXTRAS = [
   { type: 'hunter', count: 2, delay: 10, spread: 40, sector: 'any', interval: 3 },
   { type: 'heavy', count: 1, delay: 16, spread: 0, sector: 'any' },
 ];
 
 /**
- * Each loop past the first ten waves changes the conditions instead of only adding drones: night, then wind
+ * Each loop past the first twelve waves changes the conditions instead of only adding drones: night, then wind
  * and a jammer, then a storm at night with elite hunters. The last entry repeats.
  */
 export const LOOP_MODS = [
@@ -175,6 +191,8 @@ export function waveDef(n, scaleBy = T.loopScale) {
 
 /** Enemies a wave sends that count (decoys do not: they never hurt the sites); a tether group is pairs. */
 function waveEnemyCount(def) { return def.groups.reduce((a, g) => a + (g.type === 'decoy' ? 0 : g.type === 'tether' ? 2 * g.count : g.count), 0); }
+// how much longer than raidTime a type stays: slow ones, and the ones that wait or work from a station
+const RAID_X = { carrier: 2.7, longbow: 2.7, spotter: 1.8, lance: 1.8, heavy: 1.6, bomber: 1.6 };
 // raider types that arrive one after another (streamGap) when their group sets no interval
 const STREAM = { scout: 1, kamikaze: 1, splitter: 1, swarmlet: 0.5 };
 
@@ -199,7 +217,7 @@ export function createWaves(game) {
   // Damage is what the pilot fails to stop, and every kill takes a raider's remaining passes off the sites.
   const STAYS = new Set(['hunter', 'jammer', 'carrierPod']);
   // the carrier too: it launches for about two and a half minutes, then pulls out (kill it to stop it sooner)
-  function raidTimeOf(e) { return T.raidTime * (e.type === 'carrier' ? 2.7 : e.type === 'heavy' || e.type === 'bomber' ? 1.6 : 1); }
+  function raidTimeOf(e) { return T.raidTime * (RAID_X[e.type] ?? 1); }
   let holdOpen = false;    // an exposed carrier on station: the wave's safety timeout waits for it
   function egress() {
     const list = game.enemies && game.enemies.list;
@@ -279,7 +297,7 @@ export function createWaves(game) {
       for (let k = 0; k < g.count; k++) {
         const a = rng() * Math.PI * 2;
         const r = Math.sqrt(rng()) * Math.max(g.spread || 0, g.count > 1 ? T.minJitter : 0);
-        list.push({ t: g.delay + k * gap, type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng(), skill: g.skill });
+        list.push({ t: g.delay + k * gap, type: g.type, bearing, offX: Math.cos(a) * r, offZ: Math.sin(a) * r, alt: rng(), skill: g.skill, squad: g.squad ? `wave${def.index}-${gi}` : undefined });
       }
     }
     // decoys come in 60..120 degrees off the real bombers' bearing, to one side or the other
@@ -317,7 +335,7 @@ export function createWaves(game) {
     pending = buildPending(def);
     waveTime = 0; lastSpawnAt = 0;
     waves.killsThis = 0; waves.spawnedThis = 0;
-    if (n === 1 && game.systems?.defense) { game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite }; game.systems.defense.damageScale = tun('siteScale'); }
+    if (n === 1 && game.systems?.defense) { game.systems.defense.sourceScale = { kamikaze: T.kamikazeSite, delta: T.oneWaySite, screamer: T.oneWaySite, lance: T.oneWaySite }; game.systems.defense.damageScale = tun('siteScale'); }
     // a new loop brings its conditions (night, gale, storm) with the first wave of the loop
     if (def.loop !== waves.loop || n === 1) {
       waves.loop = def.loop || 0; waves.mods = def.mods || LOOP_MODS[0];
@@ -335,13 +353,13 @@ export function createWaves(game) {
       lastSpawnAt = waveTime;
       if (p.type === 'runner') { spawnRunner(p); continue; }
       if (p.type === 'carrier' && seaRoute()) { const c = spawnCarrierFromSea(p); if (c && c.def) tameCarrier(c); continue; }
-      const e = safeSpawn(game, p.type, spawnPos(p), p.skill != null ? { skill: p.skill, tag: 'wave' } : {});
+      const e = safeSpawn(game, p.type, spawnPos(p), p.skill == null ? {} : p.squad ? { skill: p.skill, tag: 'wave', squad: p.squad } : { skill: p.skill, tag: 'wave' });
       if (e && e.type === 'carrier' && e.def) tameCarrier(e);
     }
   }
 
-  // The carrier's own launches were most of the damage in Long Watch (one carrier at wave 5 took the plant
-  // from 0.93 to zero in 160 s for every pilot). Its cadence starts slow and tightens each loop of 10 waves.
+  // The carrier's own launches were most of the damage in Long Watch (one carrier at wave 5, now 6, took the plant
+  // from 0.93 to zero in 160 s for every pilot). Its cadence starts slow and tightens each loop.
   function tameCarrier(e) {
     const loop = Math.floor((waves.index - 1) / WAVES.length);
     const k = Math.max(1, T.carrierSlow - 0.5 * loop), d = e.def;

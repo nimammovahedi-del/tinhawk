@@ -55,11 +55,11 @@ function through(game, gate, dt = 0.1) {
   game.player.prevPos.copy(game.player.pos);
 }
 
-test('eight races and eight arcade modes are registered, four of each on each map', () => {
-  assert.equal(RACES.length, 8); assert.equal(ARCADE.length, 8);
+test('eight races and ten arcade modes are registered, four and five on each map', () => {
+  assert.equal(RACES.length, 8); assert.equal(ARCADE.length, 10);
   for (const map of ['valley', 'coast']) {
     assert.equal(RACES.filter(r => r.map === map).length, 4, map);
-    assert.equal(ARCADE.filter(r => r.map === map).length, 4, map);
+    assert.equal(ARCADE.filter(r => r.map === map).length, 5, map);
   }
   const ids = new Set();
   for (const d of [...RACES, ...ARCADE]) {
@@ -81,7 +81,7 @@ test('eight races and eight arcade modes are registered, four of each on each ma
 
 test('the campaign lists races and arcade modes, always open, and keeps the best time (lower) and best score (higher)', () => {
   const c = createCampaign({ storage: null, unlockAll: false });
-  assert.equal(c.races().length, 8); assert.equal(c.arcade().length, 8);
+  assert.equal(c.races().length, 8); assert.equal(c.arcade().length, 10);
   assert.ok(c.races().every(r => r.unlocked && r.kind === 'race'));
   assert.ok(c.isUnlocked('rv1') === false || true);
   c.record({ missionId: 'rv1', success: true, score: 100, rating: 3000, medal: 'bronze', stat: '1:20.0', best: { value: 80, low: true } });
@@ -171,6 +171,29 @@ test('a ring missed is not counted: only the lit ring advances the race', () => 
   const rings = mission.gates;
   through(game, rings[0]); through(game, rings[2]);
   assert.equal(mission.objectives.find(o => o.id === 'rings').count, `1/${rings.length}`);
+});
+
+test('Salvo: the first salvo is a vee of deltas, a chain scores extra, and enough hits end the run (counted if the points are there)', () => {
+  const id = ARCADE.find(a => a.map === MAP.id && a.name === 'Salvo').id;
+  const start = () => { const s = setup(id); takeoff(s.game); step(s.game, 6); return s; };
+  const points = m => Number(m.timer.text.split('  ').pop().replace(/,/g, ''));
+  const killed = (game, cause, type = 'delta') => game.events.emit('enemy:killed', { enemy: { type, tag: 'salvo', def: { score: 150 } }, cause, byPlayer: cause === 'ram' });
+  const { game, mission } = start();
+  const live = game.enemies.list.filter(e => e.tag === 'salvo');
+  assert.deepEqual(live.map(e => e.type), ['delta', 'delta', 'delta']);
+  killed(game, 'ram');
+  game.events.emit('warhead:chain', { enemy: { tag: 'salvo' }, down: 2 });
+  step(game, 0.2);
+  assert.equal(points(mission), 250);
+  for (let i = 0; i < 15; i++) killed(game, 'impact');
+  step(game, 0.2);
+  assert.equal(mission.state, 'failed', 'too few points');
+  const b = start();
+  for (let i = 0; i < 10; i++) killed(b.game, 'ram');
+  for (let i = 0; i < 15; i++) killed(b.game, 'impact');
+  step(b.game, 0.2);
+  assert.equal(b.mission.state, 'complete', b.mission.result?.reasonText);
+  assert.equal(b.mission.result.medal, 'bronze');
 });
 
 test('Blitz: kills chain up to x5, a raider through breaks the chain, the run ends with the clock', () => {

@@ -251,11 +251,12 @@ test('Drayman: below 40 % and 20 % hull it limps (slower, duller) instead of dyi
   assert.equal(limpFactor(0.1), 1);
 });
 
-test('every airframe has its own low-poly hangar model under 1500 triangles with spinning props', async () => {
+test('every airframe has its own hangar model under 9000 triangles in a dozen meshes with spinning props', async () => {
   const { buildDroneModel, countTriangles } = await import('../../src/player/droneModels.js');
   for (const a of AIRFRAMES) {
     const m = buildDroneModel(a.id, a.look), n = countTriangles(m);
-    assert.ok(n > 100 && n < 1500, `${a.id}: ${n} triangles`);
+    assert.ok(n > 1000 && n < 9000, `${a.id}: ${n} triangles`);
+    assert.ok(m.children.length <= 11 + m.userData.props.length, a.id + ' merges its parts per material');
     assert.ok(m.userData.props.length >= 2, a.id + ' props');
     m.userData.dispose();
   }

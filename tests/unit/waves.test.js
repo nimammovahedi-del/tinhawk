@@ -42,6 +42,10 @@ function runUntil(game, waves, cond, max = 600) {
   return t;
 }
 
+const N = WAVES.length;
+/** 1-based number of an authored wave by its name. */
+const waveNo = name => WAVES.findIndex(w => w.name === name) + 1;
+
 test('starts idle', () => {
   const { waves } = setup();
   assert.equal(waves.state, 'idle'); assert.equal(waves.index, 0); assert.equal(waves.current, null);
@@ -143,7 +147,7 @@ test('wave stays active while enemies from the group are still unspawned', () =>
   assert.equal(evs(game, 'wave:clear').length, 0);
 });
 
-test('progresses through 8 waves with a fake enemy manager, boss on 5 and 10', () => {
+test('progresses through 8 waves with a fake enemy manager, boss on 6 and 12', () => {
   const { game, waves, en } = setup();
   waves.start();
   const seen = [];
@@ -157,49 +161,52 @@ test('progresses through 8 waves with a fake enemy manager, boss on 5 and 10', (
     assert.equal(waves.state, 'clear', `wave ${w} cleared`);
   }
   assert.deepEqual(seen.map(s => s.index), [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.deepEqual(seen.map(s => s.boss), [false, false, false, false, true, false, false, false]);
+  assert.deepEqual(seen.map(s => s.boss), [false, false, false, false, false, true, false, false]);
   const types = new Set(en.spawned.map(e => e.type));
-  for (const t of ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier']) assert.ok(types.has(t), t);
+  for (const t of ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'delta']) assert.ok(types.has(t), t);
   assert.equal(evs(game, 'wave:clear').length, 8);
-  assert.equal(evs(game, 'wave:start').find(e => e.index === 5).boss, true);
+  assert.equal(evs(game, 'wave:start').find(e => e.index === 6).boss, true);
 });
 
-test('wave 5 and 10 are boss waves, with a carrier; countdown announces the boss', () => {
+test('waves 6 and 12 are boss waves, with a carrier; countdown announces the boss', () => {
   const { game, waves } = setup();
-  assert.equal(waveDef(5).boss, true); assert.equal(waveDef(10).boss, true);
-  assert.equal(waveDef(4).boss, false); assert.equal(waveDef(15).boss, true);
-  assert.ok(waveDef(5).groups.some(g => g.type === 'carrier'));
-  waves.skip(); waves.skip(); waves.skip(); waves.skip();
-  assert.equal(waves.index, 4);
+  assert.equal(waveDef(6).boss, true); assert.equal(waveDef(12).boss, true);
+  assert.equal(waveDef(5).boss, false); assert.equal(waveDef(N + 6).boss, true);
+  assert.ok(waveDef(6).groups.some(g => g.type === 'carrier'));
+  for (let i = 0; i < 5; i++) waves.skip();
+  assert.equal(waves.index, 5);
   let guard = 0;
   while (waves.state === 'active' && guard++ < 400) { game.enemies.killAll(); run(game, 0.25, [waves], 0.25); }
   assert.equal(evs(game, 'wave:countdown').pop().boss, true);
   assert.equal(waves.next.boss, true);
 });
 
-test('authored wave data: 10 waves, introduces types gradually', () => {
-  assert.equal(WAVES.length, 10);
+test('authored wave data: 12 waves, introduces types gradually', () => {
+  assert.equal(WAVES.length, 12);
   const typesIn = i => new Set(WAVES[i].groups.map(g => g.type));
   assert.deepEqual([...typesIn(0)], ['scout']);
   assert.ok(typesIn(1).has('kamikaze'));
-  assert.ok(typesIn(2).has('bomber') && typesIn(2).has('scout'));
-  assert.ok(typesIn(3).has('splitter') && typesIn(3).has('swarmlet'));
+  assert.ok(typesIn(2).has('delta'));
+  assert.ok(typesIn(3).has('bomber') && typesIn(3).has('scout'));
+  assert.ok(typesIn(4).has('splitter') && typesIn(4).has('swarmlet'));
+  const long = typesIn(waveNo('Long Range') - 1);
+  for (const t of ['delta', 'screamer', 'lance', 'spotter', 'longbow']) assert.ok(long.has(t), t);
   for (const w of WAVES) for (const g of w.groups) {
     assert.ok(g.count > 0 && g.delay >= 0 && g.spread >= 0 && g.sector, JSON.stringify(g));
   }
-  for (let i = 5; i <= 8; i++) assert.ok(new Set(WAVES[i].groups.map(g => g.sector)).size >= 2, `wave ${i + 1} two directions`);
+  for (let i = 6; i <= 10; i++) assert.ok(new Set(WAVES[i].groups.map(g => g.sector)).size >= 2, `wave ${i + 1} two directions`);
 });
 
-test('after wave 10 waves loop endlessly with scaled counts', () => {
+test('after wave 12 waves loop endlessly with scaled counts', () => {
   const total = n => waveDef(n).groups.reduce((a, g) => a + g.count, 0);
-  assert.ok(total(11) > total(1));
-  assert.ok(total(16) > total(6));
-  assert.ok(total(21) >= total(11));
-  assert.equal(waveDef(11).groups[0].type, 'scout');
-  assert.match(waveDef(11).name, /First Contact/);
+  assert.ok(total(N + 1) > total(1));
+  assert.ok(total(N + 7) > total(7));
+  assert.ok(total(2 * N + 1) >= total(N + 1));
+  assert.equal(waveDef(N + 1).groups[0].type, 'scout');
+  assert.match(waveDef(N + 1).name, /First Contact/);
   const { game, waves } = setup();
-  for (let i = 0; i < 12; i++) { waves.skip(); game.enemies.killAll(); }
-  assert.equal(waves.index, 12);
+  for (let i = 0; i < 14; i++) { waves.skip(); game.enemies.killAll(); }
+  assert.equal(waves.index, 14);
   assert.equal(waves.current.boss, false);
 });
 
@@ -267,23 +274,35 @@ test('reset returns to idle; works without an enemy manager', () => {
 });
 
 // ---------------------------------------------------------------- campaign update: new enemy types
-test('new enemy types join from wave 6 on, and every loop adds hunters and a heavy', () => {
+test('new enemy types join from wave 7 on, and every loop adds hunters and a heavy', () => {
   const types = n => new Set(waveDef(n).groups.map(g => g.type));
-  for (let n = 1; n <= 5; n++) for (const t of ['jammer', 'hunter', 'heavy', 'courier']) assert.ok(!types(n).has(t), `wave ${n} ${t}`);
-  const later = new Set([6, 7, 8, 9, 10].flatMap(n => [...types(n)]));
+  for (let n = 1; n <= 6; n++) for (const t of ['jammer', 'hunter', 'heavy', 'courier']) assert.ok(!types(n).has(t), `wave ${n} ${t}`);
+  const later = new Set([7, 8, 9, 10, 11, 12].flatMap(n => [...types(n)]));
   for (const t of ['jammer', 'hunter', 'heavy']) assert.ok(later.has(t), t);
-  assert.ok(types(11).has('hunter') && types(11).has('heavy'));
+  assert.ok(types(N + 1).has('hunter') && types(N + 1).has('heavy'));
   const hunters = n => waveDef(n).groups.filter(g => g.type === 'hunter').reduce((a, g) => a + g.count, 0);
-  assert.ok(hunters(41) > hunters(11));
-  assert.ok(waveDef(21).groups.find(g => g.type === 'hunter').skill > waveDef(11).groups.find(g => g.type === 'hunter').skill);
+  assert.ok(hunters(4 * N + 1) > hunters(N + 1));
+  assert.ok(waveDef(2 * N + 1).groups.find(g => g.type === 'hunter').skill > waveDef(N + 1).groups.find(g => g.type === 'hunter').skill);
 });
 test('new-type spawns carry a skill and survive a manager without the type (stand-in)', () => {
   const { game, waves } = setup();
   const calls = [];
   game.enemies = { list: [], aliveCount: 0, update() {}, kill() {}, spawn(type, pos, opts) { if (!['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier'].includes(type)) throw new Error('unknown'); calls.push([type, opts]); return { type, pos, alive: true }; } };
-  for (let i = 0; i < 6; i++) waves.skip();
+  for (let i = 0; i < 7; i++) waves.skip();
   run(game, 20, [waves], 0.5);
-  assert.ok(waves.index >= 6);
+  assert.ok(waves.index >= 7);
   const heavy = calls.find(c => c[1] && c[1].skill != null);
   assert.ok(heavy, 'heavy spawned as a stand-in with skill');
+});
+
+test('a delta group flies as one squad, all at once; other groups still stream in', () => {
+  const { game, waves } = setup();
+  const calls = [];
+  const spawn = game.enemies.spawn;
+  game.enemies.spawn = (type, pos, opts) => { calls.push([type, opts, waves.index]); return spawn(type, pos, opts); };
+  for (let i = 0; i < waveNo('Delta Flight'); i++) waves.skip();
+  const d = calls.filter(c => c[0] === 'delta');
+  assert.equal(d.length, 3, 'the whole formation at the start of the wave');
+  assert.ok(d.every(c => c[1].squad && c[1].squad === d[0][1].squad));
+  assert.ok(calls.filter(c => c[0] !== 'delta').every(c => c[1].squad === undefined));
 });

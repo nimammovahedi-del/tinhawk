@@ -268,7 +268,7 @@ Plus `endless` ("Long Watch"): the existing wave mode, with the new enemy types 
 **Round 3.** M8: the carrier launches far less often (dive drones 3x, packs 3x, hunters 4x the type interval),
 so stripping pods in the river phase is the job. Its bombardment starts 9 s after it parks and ramps from one
 bomb every 9 s to one every 5 s, and every core hit stops it for 15 s, which the radio says.
-Long Watch: the carrier's launch cadence is 2.5x slower in the first loop of ten waves (0.5 less each loop,
+Long Watch: the carrier's launch cadence is 2.5x slower in the first loop of twelve waves (0.5 less each loop,
 `waves.carrierSlow`). Each standing building gets 8 % of max hp back when a wave is cleared
 (`waves.clearRepair`). Harness: `runOne('endless', pilot, seed)` plays Long Watch in endless mode until
 `game:over` and reports the wave, deaths and site damage by source.
@@ -369,12 +369,12 @@ Mode changes (`src/systems/waves.js`, tuning `waves.*`):
 - Damage: `kamikazeSite` 0.6 and `siteScale` 2.0. Dive drones are the damage no pilot can stop much, so skill-dependent damage carries more weight.
 - New types in the tables:
   - Decoy:
-    - It comes with bomber waves 7 to 10, 1 to 2 per real bomber.
+    - It comes with the bomber waves from Bomb Run on, 1 to 2 per real bomber.
     - It comes in 60 to 120 degrees off the bombers' bearing (`sector: 'bomber'`), skill 0.3 to 1.
     - It is not counted as met, downed or alive. It is not in the wave's start count or the repair share, and leftovers despawn at the clear.
-  - Tether pair: 1 pair in waves 4 and 8, 2 in wave 10, skill 0.3 to 0.8 (`maxSkill`, `max` group caps).
+  - Tether pair: 1 pair in Split Decision and Dive Bombers, 2 in Carrier Prime, skill 0.3 to 0.8 (`maxSkill`, `max` group caps).
   - Runner:
-    - One each in waves 6 and 9, never more than one a wave.
+    - One each in Pincer and Full Spectrum, never more than one a wave.
     - It comes down `world.routes.convoy`, 9 m over the surface.
     - With no road published, it is skipped.
 
@@ -544,3 +544,25 @@ it before you edit. If a test or the game breaks in a file you do not own, do no
 your report. Verify your own part in your `dev/` page and with unit tests; run the whole game
 (`node tools/shot.cjs "index.html?mission=m1&bot=1&theme=B" test-output/<name>.png --wait "window.__ready" --script <file>`)
 knowing others are mid-edit.
+
+## Content round 3: the long-range wave
+
+Six long-range types, all built on real-world outlines with invented names. Data in `src/enemies/types.js`
+(`CONTENT3_TYPES`), flying in `src/enemies/longrange.js` (brains `oneway`, `lance`, `spotter`, `longbow`, `arrow`).
+
+| Type | What it does | How to beat it |
+| --- | --- | --- |
+| `delta` Delta | One-way attack drone. Flies in a vee, never dodges, dives on a site | Ram the middle one: its warhead takes the drones beside it (`warhead`, event `warhead:chain`). The vee opens up after a loss |
+| `screamer` Screamer | The jet version, 166 km/h | Meet it head-on or boost: there is no catching it from behind at cruise |
+| `lance` Lance | Loiters over a site, then drops nearly straight down | Come from above. It sees a pilot below it and dives early |
+| `spotter` Spotter | Unarmed. While on station, hits on that site do 1.35x (`site:spotted`, `enemies.spottedAt`) | Down it first |
+| `longbow` Longbow | Circles 420 to 500 m out and lets go four glide bombs, then leaves (`longbow:launch`) | Two rams, or one boosted; or catch the bombs |
+| `arrow` Glide bomb | The longbow's bomb, straight glide | Cut across its line |
+
+- Long Watch has twelve authored waves: Delta Flight (3) and Long Range (9) are new, and later waves get deltas and
+  screamers too. A group with `squad: true` spawns at once and flies as one formation. One-way hits are scaled by
+  `waves.oneWaySite` (0.7), as `kamikazeSite` does for dive drones.
+- Arcade **Salvo** (`av5`, `ac5`): six salvos, 15 hits on the sites end it; bronze 1,500, silver 3,500, gold 5,000.
+  Blitz mixes in deltas after 50 s and screamers after 100 s.
+- Models: enemy shapes are in `src/enemies/designs.js` and airframes in `src/player/droneModels.js`, both on the shape
+  helpers in `src/core/geo.js`. `dev/drones.html` renders all of them side by side in one light: check any new model there.

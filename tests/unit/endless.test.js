@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeTestGame, run } from './helpers.js';
-import { createWaves, waveDef, LOOP_MODS } from '../../src/systems/waves.js';
+import { createWaves, waveDef, LOOP_MODS, WAVES } from '../../src/systems/waves.js';
 import { createDefense } from '../../src/systems/defense.js';
 import { createScore } from '../../src/systems/score.js';
 import { TUNING } from '../../src/config.js';
@@ -35,9 +35,9 @@ function setup() {
 
 test('raids are timed: an unstopped raider leaves after raidTime, hunters stay', () => {
   const game = setup(), w = game.systems.waves;
-  for (let i = 0; i < 5; i++) w.skip();
+  for (let i = 0; i < 6; i++) w.skip();
   const before = game.enemies.spawned.length;
-  w.skip();                                               // wave 6: scouts, dive drones, hunters, a heavy
+  w.skip();                                               // wave 7: scouts, dive drones, hunters, a heavy
   run(game, 20, [w], 0.5);
   const scouts = game.enemies.spawned.slice(before).filter(e => e.type === 'scout');
   assert.ok(scouts.length > 0 && scouts.every(e => e.alive));
@@ -63,15 +63,16 @@ test('repair at a wave clear scales with the share of that wave the pilot downed
 });
 
 test('loops change the conditions: night, then a gale with a jammer, then a storm with elite hunters', () => {
+  const at = loop => loop * WAVES.length + 1;               // first wave of a loop
   assert.equal(waveDef(5).loop, 0);
-  assert.equal(waveDef(11).mods.conditions, 'night');
-  assert.ok(!waveDef(11).groups.some(g => g.type === 'jammer' && g.delay === 6 && g.sector === 'any'));
-  assert.equal(waveDef(21).mods.conditions, 'windy');
-  assert.ok(waveDef(21).groups.some(g => g.type === 'jammer' && g.sector === 'any'));
-  assert.ok(waveDef(31).mods.elite && waveDef(45).mods === LOOP_MODS[3]);
+  assert.equal(waveDef(at(1)).mods.conditions, 'night');
+  assert.ok(!waveDef(at(1)).groups.some(g => g.type === 'jammer' && g.delay === 6 && g.sector === 'any'));
+  assert.equal(waveDef(at(2)).mods.conditions, 'windy');
+  assert.ok(waveDef(at(2)).groups.some(g => g.type === 'jammer' && g.sector === 'any'));
+  assert.ok(waveDef(at(3)).mods.elite && waveDef(at(4) + 4).mods === LOOP_MODS[3]);
   const game = setup(), w = game.systems.waves, set = [];
   game.world.setConditions = (id) => set.push(id);
-  for (let i = 0; i < 11; i++) w.skip();
+  for (let i = 0; i < at(1); i++) w.skip();
   assert.equal(w.loop, 1);
   assert.deepEqual(set, ['night']);
   assert.equal(game.eventLog.filter(e => e.name === 'wave:loop').length, 1);
@@ -111,21 +112,21 @@ test('Long Watch personal bests: top five, furthest wave first, stored locally, 
 });
 
 // ---------------------------------------------------------------- follow-up round: new types, streams, carrier
-test('decoys, tether pairs and a runner join the loop tables from wave 4, with capped counts and skills', () => {
+test('decoys, tether pairs and a runner join the loop tables from wave 5, with capped counts and skills', () => {
   const groups = (n, type) => waveDef(n).groups.filter(g => g.type === type);
-  for (let n = 1; n <= 3; n++) for (const t of ['decoy', 'tether', 'runner']) assert.equal(groups(n, t).length, 0, `wave ${n} ${t}`);
-  for (let n = 4; n <= 40; n++) {
+  for (let n = 1; n <= 4; n++) for (const t of ['decoy', 'tether', 'runner']) assert.equal(groups(n, t).length, 0, `wave ${n} ${t}`);
+  for (let n = 5; n <= 48; n++) {
     const def = waveDef(n), bombers = groups(n, 'bomber').reduce((a, g) => a + g.count, 0);
     const decoys = groups(n, 'decoy').reduce((a, g) => a + g.count, 0);
     if (decoys) assert.ok(bombers > 0 && decoys >= bombers && decoys <= 2 * bombers, `wave ${n}: ${decoys} decoys for ${bombers} bombers`);
     for (const g of groups(n, 'decoy')) assert.ok(g.skill >= 0.3 && g.skill <= 1);
     for (const g of groups(n, 'tether')) assert.ok(g.count <= 2 && g.skill >= 0.3 && g.skill <= 0.8, `wave ${n} tether`);
     assert.ok(groups(n, 'runner').reduce((a, g) => a + g.count, 0) <= 1, `wave ${n} runner`);
-    if (n < 6) assert.equal(groups(n, 'runner').length, 0);
+    if (n < 7) assert.equal(groups(n, 'runner').length, 0);
     assert.ok(def.groups.every(g => g.sector));
   }
-  assert.ok([4, 5, 6, 7, 8, 9, 10].some(n => groups(n, 'tether').length) && groups(10, 'tether')[0].count === 2);
-  assert.ok(groups(6, 'runner').length && groups(9, 'runner').length);
+  assert.ok([5, 10].every(n => groups(n, 'tether').length) && groups(12, 'tether')[0].count === 2);
+  assert.ok(groups(7, 'runner').length && groups(11, 'runner').length);
 });
 
 function setupTyped(withRoute) {
@@ -137,10 +138,10 @@ const pos = p => ({ x: p.x, y: p.y, z: p.z, clone() { return { ...this }; } });
 
 test('decoys come in off the bombers\' bearing and never count toward a wave (met, downed, alive)', () => {
   const game = setupTyped(), w = game.systems.waves;
-  for (let i = 0; i < 6; i++) w.skip();
+  for (let i = 0; i < 7; i++) w.skip();
   const before = game.enemies.spawned.length;
-  w.skip();                                                 // wave 7: two bombers, two decoys
-  assert.equal(w.index, 7);
+  w.skip();                                                 // wave 8: two bombers, two decoys
+  assert.equal(w.index, 8);
   run(game, 8, [w], 0.5);
   const bomber = game.enemies.list.find(e => e.type === 'bomber'), decoys = game.enemies.list.filter(e => e.type === 'decoy');
   assert.ok(bomber && decoys.length === 2);
@@ -157,7 +158,7 @@ test('decoys come in off the bombers\' bearing and never count toward a wave (me
   run(game, 0.5, [w], 0.5);
   assert.equal(w.state, 'clear', 'the decoy left alive does not hold the wave open');
   assert.ok(!game.enemies.list.some(e => e.type === 'decoy'), 'leftover decoys are cleared with the wave');
-  assert.equal(game.eventLog.filter(e => e.name === 'wave:start').pop().payload.count, waveDef(7).groups.reduce((a, g) => a + (g.type === 'decoy' ? 0 : g.count), 0));
+  assert.equal(game.eventLog.filter(e => e.name === 'wave:start').pop().payload.count, waveDef(8).groups.reduce((a, g) => a + (g.type === 'decoy' ? 0 : g.count), 0));
 });
 
 test('raider groups stream in from wave 2; the runner comes down the convoy road about 9 m up', () => {
@@ -168,7 +169,7 @@ test('raider groups stream in from wave 2; the runner comes down the convoy road
   const s0 = scouts();
   run(game, TUNING.waves.streamGap + 0.5, [w], 0.5);
   assert.equal(scouts() - s0, 1, 'one more scout a stream gap later');
-  for (let i = 0; i < 4; i++) w.skip();                     // wave 6: the runner at +24 s
+  for (let i = 0; i < 5; i++) w.skip();                     // wave 7: the runner at +24 s
   run(game, 25, [w], 0.5);
   const r = game.enemies.spawned.find(e => e.type === 'runner');
   assert.ok(r, 'runner spawned');
@@ -176,14 +177,14 @@ test('raider groups stream in from wave 2; the runner comes down the convoy road
   const h = (game.world.surfaceAt || game.world.heightAt || heightAt)(300, 300);
   assert.ok(Math.abs(r.pos.y - h - 9) < 0.01 && r.pos.x === 300);
   const g2 = setupTyped(false), w2 = g2.systems.waves;      // no road: the wave goes on without it
-  for (let i = 0; i < 6; i++) w2.skip();
+  for (let i = 0; i < 7; i++) w2.skip();
   assert.doesNotThrow(() => run(g2, 30, [w2], 0.5));
   assert.ok(!g2.enemies.spawned.some(e => e.type === 'runner'));
 });
 
 test('carrier: slower in the first loop, a stripped pod silences its launches, a kill repairs every standing building', () => {
   const game = setupTyped(), w = game.systems.waves;
-  for (let i = 0; i < 5; i++) w.skip();                     // wave 5: carrier
+  for (let i = 0; i < 6; i++) w.skip();                     // wave 6: carrier
   const c = game.enemies.list.find(e => e.type === 'carrier');
   assert.ok(c);
   c.def = { speed: 10 }; c.kTimer = 2; c.pTimer = 3; c.hTimer = 1;   // (the fake manager has no carrier def: re-tame it)
@@ -207,20 +208,20 @@ test('the first loop\'s carrier transits slower (carrierApproach); later loops a
     for (let i = 0; i < n; i++) w.skip();
     return game.enemies.list.find(e => e.type === 'carrier').def.speed;
   };
-  assert.ok(Math.abs(speedAt(5) - 10 * TUNING.waves.carrierApproach) < 1e-9);
-  assert.equal(speedAt(15), 10);
+  assert.ok(Math.abs(speedAt(6) - 10 * TUNING.waves.carrierApproach) < 1e-9);
+  assert.equal(speedAt(WAVES.length + 6), 10);
 });
 
 test('a carrier stripped of every pod stays on station past its raid time (exposedStay), then leaves', () => {
   const game = setup(), w = game.systems.waves;
-  for (let i = 0; i < 5; i++) w.skip();
+  for (let i = 0; i < 6; i++) w.skip();
   const c = game.enemies.list.find(e => e.type === 'carrier');
   c.children = [{}, {}]; c.podsAlive = 2;
   run(game, 140, [w], 0.5);
   c.podsAlive = 0;                                         // stripped late in its raid
   run(game, TUNING.waves.exposedStay - 10, [w], 0.5);      // past its raid time and the wave's safety timeout
   assert.ok(c.alive, 'the open core waits for the kill');
-  assert.equal(w.index, 5);
+  assert.equal(w.index, 6);
   run(game, 15, [w], 0.5);
   assert.ok(!c.alive, 'and leaves in the end');
 });
@@ -228,15 +229,15 @@ test('a carrier stripped of every pod stays on station past its raid time (expos
 test('a map with a sea approach (world.routes.sea) brings the carrier in along it; without one it uses the ring', () => {
   const game = setup(), w = game.systems.waves;
   game.world.routes = { sea: [{ x: -300, y: 30, z: 1250 }, { x: 0, y: 10, z: 560 }, { x: 120, y: 12, z: 170 }].map(p => pos(p)) };
-  for (let i = 0; i < 5; i++) w.skip();                     // wave 5: Carrier Inbound
-  assert.equal(w.index, 5);
+  for (let i = 0; i < 6; i++) w.skip();                     // wave 6: Carrier Inbound
+  assert.equal(w.index, 6);
   run(game, 1, [w], 0.5);
   const c = game.enemies.spawned.find(e => e.type === 'carrier');
   assert.ok(c, 'carrier spawned');
   assert.equal(c.opts.route, game.world.routes.sea);
   assert.ok(c.pos.x === -300 && c.pos.z === 1250, 'at the start of the sea route');
   const g2 = setup(), w2 = g2.systems.waves;
-  for (let i = 0; i < 5; i++) w2.skip();
+  for (let i = 0; i < 6; i++) w2.skip();
   run(g2, 1, [w2], 0.5);
   const c2 = g2.enemies.spawned.find(e => e.type === 'carrier');
   assert.ok(c2 && !c2.opts?.route, 'the valley keeps its spawn ring');

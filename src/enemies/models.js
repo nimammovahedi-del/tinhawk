@@ -1,7 +1,7 @@
 // Enemy and bomb meshes. Nose points toward +Z, +Y up, port (left) side is +X.
 //
 // Every type is built once (cached) into three shared geometries:
-//   body   lit hull, one material; vertex colour r = panel mask, g = shade, b = bare metal
+//   body   lit hull, one material; vertex colour r = panel mask (2 = painted band in the type's own colour), g = shade, b = bare metal
 //   lights unlit nav lights / sensor eyes / engine glow; per-vertex kind + phase drive blinking in the shader
 //   rotors blur discs that spin in the shader (no per-frame CPU work)
 // so an enemy costs a Group with three meshes (three draw calls) whatever its detail, and swarms stay cheap.
@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ENEMY_TYPES } from './types.js';
+import { DESIGNS, tintGeometry } from './designs.js';
 
 // ---------------------------------------------------------------- shared uniforms and materials
 const U = {
@@ -27,30 +28,54 @@ const U = {
 export function setEnemyNight(n) { U.uDay.value = 1 - Math.min(1, Math.max(0, n || 0)); }
 
 function bodyMaterial(key) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0, flatShading: true });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.0 });
   m.onBeforeCompile = sh => {
     sh.uniforms.uBody = U.uBody; sh.uniforms.uPanel = U.uPanel; sh.uniforms.uTintK = U.uTintK; sh.uniforms.uDay = U.uDay;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aTint; varying vec3 vTint, vObjP, vObjN;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aTint, aSurf; varying vec3 vTint, vSurf, vObjP, vObjN;')
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvObjN = objectNormal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint; vObjP = position;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = aTint; vSurf = aSurf; vObjP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uBody, uPanel; uniform float uTintK, uDay; varying vec3 vTint, vObjP, vObjN;')
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uBody, uPanel; uniform float uTintK, uDay; varying vec3 vTint, vSurf, vObjP, vObjN;
+        float eh1(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+        float evn(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(eh1(i), eh1(i + vec3(1,0,0)), f.x), mix(eh1(i + vec3(0,1,0)), eh1(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(eh1(i + vec3(0,0,1)), eh1(i + vec3(1,0,1)), f.x), mix(eh1(i + vec3(0,1,1)), eh1(i + vec3(1,1,1)), f.x), f.y), f.z); }
+        // one family of panel seams across axis c: some stop short (staggered plates), all antialiased
+        float seam(float c, float o1, float o2, float w) {
+          float k = floor(c + 0.5), d = abs(c - k), aa = max(fwidth(c), 0.004);
+          float on = step(0.42, eh1(vec3(k, floor(o1 * 0.55 + k * 0.37), floor(o2 * 0.55))));
+          return on * (1.0 - smoothstep(w, w + aa, d)) * min(1.0, w * 2.0 / aa);
+        }`)
       .replace('#include <color_fragment>', `
-        // per-type hull colour over the theme colour; panels a lighter shade of it; bare metal stays grey
+        // per-type hull colour over the theme colour; hatches a lighter shade of it; bare metal stays grey; paint keeps its own
+        float isPaint = step(1.5, vColor.r);
         vec3 hull = mix(uBody * 1.25, vTint, uTintK);
         vec3 pan = mix(uPanel * 1.45, vTint * 1.45 + 0.03, uTintK * 0.85);
-        vec3 base = mix(mix(hull, pan, vColor.r), vec3(0.2, 0.2, 0.19), vColor.b) * vColor.g;
-        // panel lines and slightly mismatched plates, in object space, faded out with distance
-        vec3 pp = vObjP * 2.4, an = abs(normalize(vObjN)), gq = 0.5 - abs(fract(pp) - 0.5);
-        float ln = max(max((1.0 - smoothstep(0.0, 0.045, gq.x)) * (1.0 - an.x), (1.0 - smoothstep(0.0, 0.045, gq.y)) * (1.0 - an.y)), (1.0 - smoothstep(0.0, 0.045, gq.z)) * (1.0 - an.z));
-        float fd = 1.0 - smoothstep(25.0, 70.0, length(vViewPosition));
-        vec3 cell = floor(pp); float hv = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-        base *= (1.0 - 0.45 * ln * fd * (1.0 - vColor.b)) * (0.93 + 0.14 * hv * fd);
+        vec3 base = mix(mix(hull, pan, min(vColor.r, 1.0)), vec3(0.23, 0.23, 0.225), vColor.b);
+        base = mix(base, vTint, isPaint) * vColor.g;
+        float fd = 1.0 - smoothstep(22.0, 60.0, length(vViewPosition));
+        if (fd > 0.0) {
+          vec3 an = abs(normalize(vObjN)), pp = vObjP * 1.55 * vSurf.x;
+          float ln = max(max(seam(pp.x, pp.y, pp.z, 0.012) * (1.0 - an.x), seam(pp.y * 0.7 + 0.31, pp.x, pp.z, 0.01) * (1.0 - an.y)), seam(pp.z, pp.x, pp.y, 0.012) * (1.0 - an.z));
+          base *= 1.0 - 0.5 * ln * fd * step(0.01, vSurf.x);
+          // weathering: broad stains, grime streaked back along the airflow, and worn paint
+          float st = evn(vec3(vObjP.xy * 2.6, vObjP.z * 0.7) + 7.0), fine = evn(vObjP * 11.0);
+          base *= mix(1.0, 0.8 + 0.34 * st + 0.1 * (fine - 0.5), fd);
+          base = mix(base, base * 1.5 + 0.02, isPaint * smoothstep(0.62, 0.8, fine) * fd * 0.4);
+        }
+        base *= 0.84 + 0.16 * smoothstep(-0.9, 0.4, normalize(vObjN).y);   // the belly sits in its own shade
         diffuseColor.rgb = base;`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.y;')
       // sky rim so dark hulls keep a readable outline against terrain, plus a small flat lift by day
-      // (art-director review: near-black hulls vanished against ground at 150 m by day)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(0.2, 0.21, 0.23) * pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.0) + vec3(0.025) * uDay;');
+      // (art-director review: near-black hulls vanished against ground at 150 m by day); glass and metal catch more of it
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float fr = pow(1.0 - clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0), 2.0);
+          vec3 rf = reflect(-normalize(vViewPosition), normal);
+          float sky = smoothstep(-0.1, 0.7, (vec4(rf, 0.0) * viewMatrix).y);
+          totalEmissiveRadiance += vec3(0.2, 0.21, 0.23) * fr * (1.0 + 0.6 * vSurf.z) + vec3(0.025) * uDay
+            + vec3(0.2, 0.22, 0.25) * sky * vSurf.z * (0.25 + 0.75 * fr) * (0.25 + 0.75 * uDay); }`);
   };
   m.customProgramCacheKey = () => key;
   return m;
@@ -84,12 +109,18 @@ rotorMat.onBeforeCompile = sh => {
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nuniform float uTime, uRotorOp; uniform vec3 uRotor; varying vec3 vRuv;')
     .replace('#include <color_fragment>', `
-      vec2 rd = vRuv.xy - 0.5; float rr = length(rd) * 2.0;
-      float ra = atan(rd.y, rd.x) + uTime * vRuv.z;
-      float blades = pow(abs(cos(ra)), 18.0) * smoothstep(0.12, 0.85, rr);
-      float disc = 0.38 + 0.5 * smoothstep(0.72, 0.96, rr);
-      float a = (disc + blades * 1.3) * smoothstep(0.1, 0.2, rr) * (1.0 - smoothstep(0.95, 1.0, rr));
-      diffuseColor.rgb = uRotor * (0.8 + 0.4 * blades);
+      // a two-blade prop as a camera shutter catches it: each blade a crisp edge with its smear trailing behind,
+      // over the thin blurred disc and a brighter tip ring
+      vec2 rd = vRuv.xy - 0.5; float rr = length(rd) * 2.0, dir = sign(vRuv.z);
+      float ra = (atan(rd.y, rd.x) + uTime * vRuv.z) * dir;
+      float lag = fract(ra / 3.14159265);
+      float chord = mix(0.1, 0.045, rr) / max(rr, 0.15);
+      float blade = smoothstep(0.0, 0.02, lag) * (1.0 - smoothstep(chord, chord + 0.03, lag));
+      float smear = exp(-lag * 5.0) * 0.55;
+      float hub = smoothstep(0.1, 0.18, rr), rim = 1.0 - smoothstep(0.96, 1.0, rr);
+      float disc = 0.24 + 0.4 * smoothstep(0.88, 0.97, rr);
+      float a = (disc + max(blade * 2.0, smear)) * hub * rim;
+      diffuseColor.rgb = uRotor * (0.75 + 0.5 * blade) + vec3(0.05) * smoothstep(0.88, 0.97, rr);
       diffuseColor.a = clamp(a * uRotorOp * 1.15, 0.0, 1.0);`);
 };
 rotorMat.customProgramCacheKey = () => 'enemyRotor';
@@ -130,493 +161,24 @@ export function lightLevel(kind, phase, t) {
   return 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 3.2 + phase * 6.283));
 }
 
-// ---------------------------------------------------------------- geometry builder
-const RED = '#ff2a1a', GREEN = '#36ff5a', WHITE = '#fff6e8', AMBER = '#ffa23a', CYAN = '#8fd8ff';
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Color();
-// surface styles: [panel, shade, metal]
-const S = { B: [0, 1, 0], P: [1, 1, 0], D: [0, 0.55, 0], DP: [1, 0.6, 0], M: [0, 1, 1], DM: [0, 0.6, 1] };
-
-function prep(geo, x, y, z, rx, ry, rz, sx, sy, sz) {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-  _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy ?? sx, sz ?? sx));
-  g.applyMatrix4(_m);
-  return g;
-}
-function fill(g, name, size, values) {
-  const n = g.attributes.position.count, a = new Float32Array(n * size);
-  for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) a[i * size + k] = values[k];
-  g.setAttribute(name, new THREE.BufferAttribute(a, size));
-}
-
-class Builder {
-  constructor() { this.bodyParts = []; this.lightParts = []; this.rotorParts = []; this.lights = []; this.smoke = []; this.extra = []; }
-  /** Hull part. style: key of S. */
-  add(geo, style = 'B', x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
-    const g = prep(geo, x, y, z, rx, ry, rz, sx, sy, sz);
-    if (g.attributes.uv) g.deleteAttribute('uv');
-    fill(g, 'color', 3, S[style] || S.B);
-    this.bodyParts.push(g);
-    return this;
-  }
-  /** Mirrored pair across X. */
-  pair(geo, style, x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
-    this.add(geo, style, x, y, z, rx, ry, rz, sx, sy, sz);
-    return this.add(geo, style, -x, y, z, rx, -ry, -rz, sx, sy, sz);
-  }
-  /** Emissive light. kind: 0 theme glow, 1 steady, 2 strobe, 3 engine, 4 pulse. halo: world size of the fx halo (0 = none). */
-  light(geo, color, kind, phase, x, y, z, halo = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
-    const g = prep(geo, x, y, z, rx, ry, rz, sx, sy, sz);
-    if (g.attributes.uv) g.deleteAttribute('uv');
-    _c.set(color);
-    fill(g, 'color', 3, [_c.r, _c.g, _c.b]);
-    fill(g, 'aLight', 2, [kind, phase]);
-    this.lightParts.push(g);
-    if (halo > 0) this.lights.push({ x, y, z, r: _c.r, g: _c.g, b: _c.b, kind, phase, size: halo });
-    return this;
-  }
-  /** Rotor blur disc of radius r. axis 'y' = lifting rotor, 'z' = pusher / tractor prop. */
-  rotor(r, x, y, z, spin = 1, axis = 'y', seg = 18) {
-    const g = prep(new THREE.CircleGeometry(r, seg), x, y, z, axis === 'y' ? -Math.PI / 2 : 0, 0, 0, 1);
-    const uv = g.attributes.uv, n = uv.count, a = new Float32Array(n * 3);
-    const w = spin * (8.5 + ((x * 7.1 + z * 3.3) % 1.7));
-    for (let i = 0; i < n; i++) { a[i * 3] = uv.getX(i); a[i * 3 + 1] = uv.getY(i); a[i * 3 + 2] = w; }
-    g.deleteAttribute('uv');
-    g.setAttribute('aRuv', new THREE.BufferAttribute(a, 3));
-    this.rotorParts.push(g);
-    return this;
-  }
-  smokeAt(x, y, z) { this.smoke.push(new THREE.Vector3(x, y, z)); return this; }
-  build(targetR = null) {
-    const body = mergeGeometries(this.bodyParts, false);
-    const light = this.lightParts.length ? mergeGeometries(this.lightParts, false) : null;
-    const rotor = this.rotorParts.length ? mergeGeometries(this.rotorParts, false) : null;
-    const all = [body, light, rotor].filter(Boolean);
-    // fit the whole model into a sphere of targetR (about the origin, which is the collision centre)
-    let k = 1;
-    if (targetR) {
-      let r = 0;
-      for (const g of all) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getY(i), p.getZ(i))); }
-      k = r > 0 ? targetR / r : 1;
-    }
-    for (const g of all) { if (k !== 1) g.scale(k, k, k); g.computeBoundingSphere(); }
-    body.computeVertexNormals();
-    for (const l of this.lights) { l.x *= k; l.y *= k; l.z *= k; l.size *= k; }
-    for (const s of this.smoke) s.multiplyScalar(k);
-    let radius = 0;
-    for (const g of all) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) radius = Math.max(radius, Math.hypot(p.getX(i), p.getY(i), p.getZ(i))); }
-    return { body, light, rotor, lights: this.lights, smoke: this.smoke.length ? this.smoke : [new THREE.Vector3()], radius, scale: k, extra: this.extra };
-  }
-}
-
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-/** Box with chamfered edges (chamfer c, default 12% of the smallest side). */
-function cbox(w, h, d, c = Math.min(w, h, d) * 0.12) {
-  const sh = new THREE.Shape(), x = w / 2 - c, y = h / 2 - c;
-  sh.moveTo(-x, -y); sh.lineTo(x, -y); sh.lineTo(x, y); sh.lineTo(-x, y); sh.closePath();
-  const g = new THREE.ExtrudeGeometry(sh, { depth: Math.max(0.001, d - 2 * c), bevelEnabled: true, bevelThickness: c, bevelSize: c, bevelSegments: 1, curveSegments: 1 });
-  g.translate(0, 0, -(d - 2 * c) / 2);
-  return g;
-}
-const cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
-const ico = (r, d = 0) => new THREE.IcosahedronGeometry(r, d);
-const cone = (r, h, n = 6) => new THREE.ConeGeometry(r, h, n);
-const torus = (R, t, rs = 5, ts = 16) => new THREE.TorusGeometry(R, t, rs, ts);
-const HP = Math.PI / 2;
-const lamp = (r = 0.12) => ico(r, 0);
-
-/** Arm from the centre to (x, z), with a motor, hub and rotor disc at the tip. */
-function arm(b, x, z, y, rotorR, spin, w = 0.16, motorR = 0.17) {
-  const len = Math.hypot(x, z), a = Math.atan2(x, z);
-  b.add(box(w, w * 0.8, len), 'B', x / 2, y, z / 2, 0, a, 0);
-  b.add(cyl(motorR, motorR * 1.1, motorR * 1.6, 8), 'M', x, y + motorR * 0.7, z);
-  b.add(cyl(motorR * 0.35, motorR * 0.35, 0.12, 6), 'DM', x, y + motorR * 1.6, z);
-  b.rotor(rotorR, x, y + motorR * 1.65, z, spin);
-}
-
-// Visual radii of the original models, matched to the collision radius each type had then.
-// A new collision radius in types.js scales the model with it.
-const FIT = { scout: [2.2, 1.6], kamikaze: [2.55, 2.0], bomber: [3.4, 3.2], splitter: [2.9, 2.8], swarmlet: [1.2, 1.0], carrierPod: [2.8, 2.6],
-  jammer: [3.2, 2.4], hunter: [2.5, 1.8], courier: [2.6, 1.8], heavy: [4.2, 3.0], decoy: [3.3, 2.8], tether: [2.4, 1.9], runner: [2.5, 1.8] };
-function fitRadius(type) {
-  const f = FIT[type]; if (!f) return null;
-  const r = ENEMY_TYPES[type]?.radius;
-  return r ? f[0] * r / f[1] : f[0];
-}
-
-// ---------------------------------------------------------------- designs (all fictional)
-const BUILDERS = {
-  // light X-frame quad: low pod body, camera ball under the nose, twin whip antennas
-  scout() {
-    const b = new Builder();
-    b.add(cbox(0.8, 0.3, 1.5), 'B', 0, 0, 0.05);
-    b.add(cbox(0.62, 0.22, 0.9), 'P', 0, 0.25, -0.1);                      // battery
-    b.add(cone(0.42, 0.55, 4), 'B', 0, 0, 0.98, HP, Math.PI / 4, 0, 1, 1, 0.55);
-    b.add(ico(0.19, 1), 'DM', 0, -0.2, 0.72);                             // camera ball
-    b.add(box(0.5, 0.06, 0.5), 'D', 0, -0.17, 0.0);
-    b.pair(box(0.035, 0.035, 0.75), 'D', 0.22, 0.42, -0.7, -0.75, 0, 0);    // antennas
-    b.pair(box(0.05, 0.42, 0.05), 'D', 0.32, -0.3, 0.3, 0, 0, 0.25);       // legs
-    b.pair(box(0.05, 0.42, 0.05), 'D', 0.32, -0.3, -0.35, 0, 0, 0.25);
-    for (const [x, z, s] of [[1.15, 1.0, 1], [-1.15, 1.0, -1], [1.15, -1.0, -1], [-1.15, -1.0, 1]]) arm(b, x, z, 0.02, 0.72, s);
-    b.light(lamp(0.09), RED, 0, 0, 0, -0.2, 0.92, 0.35);            // sensor eye (theme glow)
-    b.light(lamp(0.08), RED, 1, 0, 1.17, -0.08, 1.02, 0.45);
-    b.light(lamp(0.08), GREEN, 1, 0, -1.17, -0.08, 1.02, 0.45);
-    b.light(lamp(0.07), WHITE, 2, Math.random(), 0, 0.3, -0.62, 0.7);
-    b.smokeAt(0, 0.1, -0.2).smokeAt(1.1, 0.1, -1).smokeAt(-1.1, 0.1, 1);
-    return b.build(fitRadius('scout'));
-  },
-  // delta-wing loitering munition with a pusher prop
-  kamikaze() {
-    const b = new Builder();
-    const sh = new THREE.Shape();
-    sh.moveTo(0, 1.9); sh.lineTo(2.7, -1.25); sh.lineTo(2.55, -1.55); sh.lineTo(0.5, -1.15); sh.lineTo(0, -1.4); sh.lineTo(-0.5, -1.15); sh.lineTo(-2.55, -1.55); sh.lineTo(-2.7, -1.25); sh.closePath();
-    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: false }); wing.translate(0, 0, -0.06);
-    b.add(wing, 'B', 0, 0, 0, HP, 0, 0);
-    b.add(cyl(0.36, 0.42, 3.4, 8), 'P', 0, 0.12, 0.1, HP, 0, 0);            // fuselage
-    b.add(cone(0.36, 1.1, 8), 'B', 0, 0.12, 2.35, HP, 0, 0);                // warhead
-    b.add(cyl(0.38, 0.38, 0.18, 8), 'DP', 0, 0.12, 1.65, HP, 0, 0);         // warhead band
-    b.add(cyl(0.3, 0.42, 0.5, 8), 'DM', 0, 0.12, -1.75, HP, 0, 0);          // engine
-    b.pair(box(0.06, 0.75, 0.85), 'B', 2.55, 0.28, -1.3, 0, 0, -0.12);       // tip fins
-    b.pair(box(0.7, 0.05, 0.32), 'B', 0.45, 0.14, 1.45, 0, 0.2, 0);          // canards
-    b.add(box(0.06, 0.55, 0.7), 'B', 0, 0.55, -1.1);                       // dorsal fin
-    b.rotor(0.78, 0, 0.12, -2.08, 1, 'z');
-    b.light(lamp(0.11), RED, 0, 0, 0, 0.12, 2.92, 0.5);                    // seeker
-    b.light(cyl(0.2, 0.2, 0.06, 8), AMBER, 3, 0.3, 0, 0.12, -2.0, 0.9, HP, 0, 0);
-    b.light(lamp(0.08), RED, 1, 0, 2.62, 0.02, -1.35, 0.45);
-    b.light(lamp(0.08), GREEN, 1, 0, -2.62, 0.02, -1.35, 0.45);
-    b.light(lamp(0.06), WHITE, 2, Math.random(), 0, 0.85, -1.4, 0.6);
-    b.smokeAt(0, 0.12, -1.7).smokeAt(0.8, 0.05, -0.6);
-    return b.build(fitRadius('kamikaze'));
-  },
-  // hex heavy-lifter with two bomb racks and skids
-  bomber() {
-    const b = new Builder();
-    b.add(cbox(1.7, 0.75, 3.0), 'B', 0, 0, 0);
-    b.add(cbox(1.3, 0.4, 2.2), 'P', 0, 0.55, -0.2);
-    b.add(cone(0.95, 0.9, 4), 'B', 0, 0, 1.9, HP, Math.PI / 4, 0, 1, 1, 0.45);
-    b.add(box(1.25, 0.12, 2.4), 'D', 0, -0.44, 0);
-    for (const x of [-0.42, 0.42]) {                                       // racks with three bombs each
-      b.add(box(0.12, 0.12, 2.3), 'DM', x, -0.58, 0);
-      for (const z of [-0.75, 0, 0.75]) { b.add(cyl(0.17, 0.17, 0.62, 6), 'P', x, -0.82, z, HP, 0, 0); b.add(cone(0.17, 0.2, 6), 'P', x, -0.82, z + 0.4, HP, 0, 0); }
-    }
-    b.pair(box(0.1, 0.9, 0.1), 'D', 0.95, -0.75, 0.9, 0, 0, 0.3);             // skid struts
-    b.pair(box(0.1, 0.9, 0.1), 'D', 0.95, -0.75, -0.9, 0, 0, 0.3);
-    b.pair(box(0.12, 0.1, 2.8), 'D', 1.18, -1.18, 0);
-    for (let k = 0; k < 6; k++) {
-      const a = (k + 0.5) / 6 * Math.PI * 2, x = Math.sin(a) * 2.75, z = Math.cos(a) * 2.75;
-      arm(b, x, z, 0.15, 1.15, k % 2 ? 1 : -1, 0.22, 0.24);
-      b.add(cyl(0.2, 0.2, 0.3, 8), 'M', x, -0.18, z);                     // coaxial lower motor
-    }
-    b.light(box(1.0, 0.07, 0.07), RED, 0, 0, 0, -0.52, 1.25, 0);             // bay strip
-    b.light(lamp(0.16), RED, 0, 0.5, 0, 0.05, 2.25, 0.6);                    // nose eye
-    b.light(lamp(0.12), RED, 1, 0, 2.38, 0.2, 1.38, 0.6);
-    b.light(lamp(0.12), GREEN, 1, 0, -2.38, 0.2, 1.38, 0.6);
-    b.light(lamp(0.1), RED, 2, Math.random(), 0, 0.82, -0.6, 1.1);            // beacon
-    b.light(lamp(0.1), WHITE, 2, Math.random(), 0, -0.55, -1.4, 0.9);
-    b.smokeAt(0, 0.3, 0).smokeAt(2.4, 0.2, 1.4).smokeAt(-2.4, 0.2, -1.4);
-    return b.build(fitRadius('bomber'));
-  },
-  // saucer core carrying four clamped swarmlets
-  splitter() {
-    const b = new Builder();
-    b.add(ico(1.6, 1), 'B', 0, 0, 0, 0, 0, 0, 1, 0.52, 1.1);
-    b.add(ico(0.9, 1), 'P', 0, 0.55, -0.1, 0, 0, 0, 1, 0.5, 1.1);
-    b.add(torus(1.75, 0.14, 4, 20), 'DM', 0, 0, 0, HP, 0, 0);
-    b.add(cyl(0.5, 0.25, 0.4, 8), 'D', 0, -0.85, 0);
-    for (let k = 0; k < 4; k++) {
-      const a = k * HP + Math.PI / 4, x = Math.sin(a) * 2.05, z = Math.cos(a) * 2.05;
-      b.add(box(0.55, 0.25, 0.75), 'P', x, 0.05, z, 0, a, 0);
-      b.add(box(0.12, 0.12, 0.5), 'DM', x * 0.8, 0.02, z * 0.8, 0, a, 0);   // clamp
-      b.rotor(0.6, x, 0.32, z, k % 2 ? 1 : -1, 'y', 14);
-      b.light(lamp(0.1), RED, 0, k * 0.25, x * 1.14, 0.05, z * 1.14, 0.35);
-    }
-    b.light(torus(1.62, 0.05, 3, 24), RED, 0, 0, 0, 0.18, 0, 0, HP, 0, 0);    // seam ring
-    b.light(lamp(0.2), RED, 0, 0, 0, 0, 1.72, 0.7);
-    b.light(lamp(0.1), WHITE, 2, Math.random(), 0, 0.85, 0, 0.8);
-    b.light(cyl(0.3, 0.3, 0.05, 8), RED, 4, 0, 0, -1.06, 0, 0.6);
-    b.smokeAt(0, 0.4, 0).smokeAt(1.2, 0, 0);
-    return b.build(fitRadius('splitter'));
-  },
-  // tiny Y-frame tricopter
-  swarmlet() {
-    const b = new Builder();
-    b.add(cyl(0.36, 0.3, 0.26, 3), 'B', 0, 0, 0.05, 0, Math.PI, 0);
-    b.add(box(0.26, 0.14, 0.45), 'P', 0, 0.17, -0.05);
-    for (const a of [Math.PI / 3, -Math.PI / 3, Math.PI]) arm(b, Math.sin(a) * 0.95, Math.cos(a) * 0.95, 0, 0.55, a > 0 ? 1 : -1, 0.1, 0.11);
-    b.light(lamp(0.1), RED, 0, 0, 0, 0, 0.45, 0.4);
-    b.light(lamp(0.06), RED, 1, 0, 0, 0.14, -0.95, 0.3);
-    return b.build(fitRadius('swarmlet'));
-  },
-  // the boss: long lifting hull, pylon wings out to the engine pods (separate enemies), launch bay
-  carrier() {
-    const b = new Builder();
-    const P = ENEMY_TYPES.carrier?.podOffsets || [[12.5, -0.6, 6], [-12.5, -0.6, 6], [12.5, -0.6, -6], [-12.5, -0.6, -6]];
-    b.add(ico(6, 2), 'B', 0, 0, 0, 0, 0, 0, 1.2, 0.55, 2.45);                // hull
-    b.add(ico(4, 1), 'P', 0, 2.1, -1.5, 0, 0, 0, 0.9, 0.45, 2.1);            // dorsal spine
-    b.add(box(1.0, 1.2, 18), 'DP', 0, 3.4, -2.5);                          // ridge
-    b.add(cbox(5.2, 1.4, 15), 'D', 0, -3.0, 0.5);                           // launch bay
-    b.add(box(4.2, 0.5, 4), 'B', 0, 0.8, 13.0, -0.25, 0, 0);                 // brow
-    b.add(cone(2.3, 4.5, 8), 'B', 0, -0.2, 15.6, HP, 0, 0, 1, 1, 0.55);       // nose
-    for (const [x, y, z] of P) {                                           // pylons to the pod points
-      const len = Math.abs(x) - 4;
-      b.add(box(len, 0.55, 3.2), 'B', Math.sign(x) * (4 + len / 2), y, z, 0, 0, 0);
-      b.add(box(len * 0.9, 0.2, 0.8), 'DP', Math.sign(x) * (4 + len / 2), y + 0.38, z - 1.1);
-      b.add(box(1.4, 1.6, 2.4), 'DM', x * 0.93, y, z);                     // mounting saddle
-    }
-    for (const x of [-2.6, 2.6]) {                                         // tail
-      b.add(box(0.45, 5.2, 5.5), 'P', x, 4.0, -12.5, 0, 0, x > 0 ? -0.32 : 0.32);
-      b.add(cyl(1.0, 1.25, 3.2, 8), 'DM', x * 1.2, -0.4, -14.6, HP, 0, 0);    // aft engines
-      b.light(cyl(0.85, 0.85, 0.1, 10), AMBER, 3, x, x * 1.2, -0.4, -16.25, 3.2, HP, 0, 0);
-      b.smokeAt(x * 1.2, -0.4, -15);
-    }
-    b.add(box(10, 0.35, 3.4), 'B', 0, 1.6, -13.4);
-    for (let i = 0; i < 7; i++) b.pair(box(0.5, 0.35, 1.4), 'DP', 6.4, -0.6, -9 + i * 3);   // hull panels
-    b.pair(box(0.08, 3.2, 0.08), 'DM', 1.2, 5.2, 2, 0, 0, 0.1);              // masts
-    b.light(box(3.8, 0.25, 12.5), RED, 0, 0, 0, -3.72, 0.5, 4);               // bay glow
-    b.light(box(5.0, 0.35, 0.4), RED, 0, 0, 0, 0.7, 14.9, 2.5, -0.25, 0, 0);   // eye bar
-    for (let i = 0; i < 6; i++) b.pair(lamp(0.22), AMBER, 1, 0, 7.15, -0.3, -10 + i * 4, 1.2);  // running lights
-    for (const [x, y, z] of P) b.light(lamp(0.3), x > 0 ? RED : GREEN, 1, 0, x * 0.93, y + 1, z, 2.2);
-    b.light(lamp(0.35), RED, 2, 0.1, 0, 4.3, -2, 3.5);
-    b.light(lamp(0.35), RED, 2, 0.6, 0, -3.8, -6, 3.5);
-    b.light(lamp(0.3), WHITE, 2, 0.35, 0, 6.4, -12.5, 3.0);
-    b.pair(lamp(0.25), WHITE, 2, 0.8, 2.1, 6.6, 1.9, 2.2);
-    b.smokeAt(0, 2, 0).smokeAt(5, 0, 6).smokeAt(-5, 0, -6);
-    return b.build(null);
-  },
-  // ducted engine pod hung under a carrier pylon
-  carrierPod() {
-    const b = new Builder();
-    b.add(torus(1.75, 0.32, 6, 18), 'B', 0, 0, 0, HP, 0, 0);
-    b.add(cyl(2.05, 2.05, 0.7, 18), 'P', 0, -0.05, 0);
-    b.add(cyl(0.4, 0.5, 1.4, 8), 'DM', 0, -0.2, 0);
-    for (let k = 0; k < 4; k++) b.add(box(3.4, 0.12, 0.2), 'D', 0, 0.1, 0, 0, k * Math.PI / 4 + Math.PI / 8, 0);
-    b.add(cyl(0.7, 0.4, 1.2, 8), 'B', 0, -1.2, 0);
-    b.rotor(1.62, 0, 0.32, 0, 1, 'y', 24);
-    b.light(torus(2.12, 0.07, 3, 26), RED, 4, 0, 0, -0.05, 0, 0, HP, 0, 0);    // weak point cue
-    b.light(lamp(0.35), RED, 0, 0, 0, -1.85, 0, 1.4);
-    b.smokeAt(0, 0, 0);
-    return b.build(fitRadius('carrierPod'));
-  },
-  // stand-off jammer: hex hub on outriggers, antenna arrays, spinning emitter bar on top
-  jammer() {
-    const b = new Builder();
-    b.add(cyl(0.95, 1.05, 0.55, 6), 'B', 0, 0, 0);
-    b.add(cyl(0.7, 0.95, 0.3, 6), 'P', 0, 0.42, 0);
-    b.add(cyl(0.9, 0.2, 0.7, 6), 'D', 0, -0.62, 0);                         // ventral dish housing
-    b.add(cone(0.85, 0.35, 10), 'DP', 0, -1.1, 0, Math.PI, 0, 0);            // dish
-    b.add(box(0.08, 1.7, 0.08), 'DM', 0, 1.35, 0);                         // mast
-    for (const [y, w] of [[1.3, 1.5], [1.75, 1.1], [2.15, 0.7]]) b.add(box(w, 0.05, 0.05), 'DM', 0, y, 0);
-    for (const [x, z] of [[0.7, 0.5], [-0.7, 0.5], [0, -0.85]]) b.add(box(0.05, 0.9, 0.05), 'DM', x, -0.95, z, 0.15, 0, 0);
-    for (const [x, z, s] of [[1.9, 1.5, 1], [-1.9, 1.5, -1], [1.9, -1.5, -1], [-1.9, -1.5, 1]]) {
-      arm(b, x, z, 0.05, 0.95, s, 0.15, 0.18);
-      b.add(box(0.05, 0.6, 0.05), 'D', x, -0.3, z);
-    }
-    b.light(lamp(0.14), CYAN, 4, 0, 0, 2.3, 0, 1.4);                          // emitter tip
-    b.light(torus(0.99, 0.045, 3, 24), CYAN, 4, 0.25, 0, 0.28, 0, 0, HP, 0, 0);  // emitter ring round the hub
-    b.light(lamp(0.1), CYAN, 4, 0.5, 0, -1.25, 0, 0.9);
-    b.light(lamp(0.12), RED, 0, 0, 0, 0.05, 1.05, 0.45);
-    b.light(lamp(0.09), RED, 1, 0, 1.92, 0.1, 1.55, 0.5);
-    b.light(lamp(0.09), GREEN, 1, 0, -1.92, 0.1, 1.55, 0.5);
-    b.light(lamp(0.08), WHITE, 2, Math.random(), 0, 0.6, -0.9, 0.7);
-    b.smokeAt(0, 0.4, 0).smokeAt(1.9, 0.1, -1.5);
-    // spinning emitter bar: a separate small mesh so it can rotate (one extra draw call, few jammers)
-    const bar = new Builder();
-    bar.add(box(2.2, 0.12, 0.28), 'P', 0, 0, 0); bar.add(box(0.2, 0.3, 0.2), 'DM', 0, -0.1, 0);
-    bar.add(box(0.06, 0.4, 0.4), 'DM', 1.05, 0, 0); bar.add(box(0.06, 0.4, 0.4), 'DM', -1.05, 0, 0);
-    const m = b.build(fitRadius('jammer'));
-    const bm = bar.build(null);
-    bm.body.scale(m.scale, m.scale, m.scale); bm.body.computeBoundingSphere();
-    m.extra.push({ geo: bm.body, y: 1.0 * m.scale, spin: 2.2 });
-    return m;
-  },
-  // player hunter: long dart body, forward-swept H-frame, red visor, pusher prop for dash
-  hunter() {
-    const b = new Builder();
-    b.add(cbox(0.55, 0.38, 2.9), 'B', 0, 0, 0.1);
-    b.light(box(0.03, 0.05, 2.2), RED, 1, 0, 0.285, 0.02, 0.2);                // red flank stripes (no halo)
-    b.light(box(0.03, 0.05, 2.2), RED, 1, 0, -0.285, 0.02, 0.2);
-    b.add(cone(0.38, 1.3, 4), 'B', 0, 0, 2.15, HP, Math.PI / 4, 0, 1, 1, 0.7);
-    b.add(cbox(0.42, 0.25, 1.6), 'P', 0, 0.28, -0.2);
-    b.add(box(0.05, 0.75, 1.2), 'B', 0, 0.6, -0.9, -0.2, 0, 0);              // dorsal blade
-    b.pair(box(0.05, 0.45, 0.8), 'B', 0.3, -0.3, -1.0, 0.25, 0, 0.35);       // ventral blades
-    b.pair(box(1.5, 0.12, 0.16), 'B', 0.8, 0, 1.05, 0, -0.45, 0);            // forward-swept front arms
-    b.pair(box(1.5, 0.12, 0.16), 'B', 0.75, 0, -0.75, 0, 0.35, 0);
-    for (const [x, z, s] of [[1.45, 1.45, 1], [-1.45, 1.45, -1], [1.35, -1.25, -1], [-1.35, -1.25, 1]]) {
-      b.add(cyl(0.15, 0.17, 0.26, 8), 'M', x, 0.12, z);
-      b.rotor(0.62, x, 0.27, z, s);
-    }
-    b.add(cyl(0.22, 0.28, 0.4, 8), 'DM', 0, 0, -1.55, HP, 0, 0);
-    b.rotor(0.55, 0, 0, -1.8, 1, 'z');
-    b.light(box(0.5, 0.08, 0.06), RED, 0, 0, 0, 0.1, 1.55, 0.7, 0, 0, 0);     // visor
-    b.light(lamp(0.07), RED, 0, 0.3, 0.18, 0.05, 1.7, 0);
-    b.light(lamp(0.07), RED, 0, 0.6, -0.18, 0.05, 1.7, 0);
-    b.light(cyl(0.15, 0.15, 0.05, 8), AMBER, 3, 0.7, 0, 0, -1.77, 0.6, HP, 0, 0);
-    b.light(lamp(0.07), RED, 1, 0, 1.5, 0.12, 1.5, 0.4);
-    b.light(lamp(0.07), GREEN, 1, 0, -1.5, 0.12, 1.5, 0.4);
-    b.light(lamp(0.06), WHITE, 2, Math.random(), 0, 1.0, -1.2, 0.6);
-    b.smokeAt(0, 0.1, -1.3).smokeAt(1.4, 0.1, 1.4);
-    return b.build(fitRadius('hunter'));
-  },
-  // fast runner: slim body, high swept wing, V-tail, ducted pusher fan, belly cargo pod
-  courier() {
-    const b = new Builder();
-    b.add(cyl(0.3, 0.34, 3.4, 8), 'B', 0, 0, 0.2, HP, 0, 0);
-    b.add(cone(0.3, 1.0, 8), 'B', 0, 0, 2.4, HP, 0, 0);
-    b.add(cone(0.34, 0.8, 8), 'B', 0, 0, -1.9, -HP, 0, 0);
-    b.add(cbox(0.5, 0.36, 1.5), 'P', 0, -0.38, 0.4);                       // cargo pod
-    const sh = new THREE.Shape();
-    sh.moveTo(0, 0.55); sh.lineTo(2.9, -0.45); sh.lineTo(2.9, -0.85); sh.lineTo(0, -0.55); sh.lineTo(-2.9, -0.85); sh.lineTo(-2.9, -0.45); sh.closePath();
-    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: false }); wing.translate(0, 0, -0.04);
-    b.add(wing, 'B', 0, 0.27, 0.35, HP, 0, 0);
-    b.pair(box(0.06, 0.25, 0.4), 'D', 2.85, 0.38, -0.3);                     // tip plates
-    b.pair(box(0.05, 0.9, 0.8), 'P', 0.35, 0.45, -1.85, 0.3, 0, -0.6);       // V-tail
-    b.add(torus(0.58, 0.1, 5, 16), 'B', 0, 0.05, -2.45);                   // fan duct
-    b.add(box(0.06, 1.1, 0.06), 'D', 0, 0.05, -2.45);
-    b.rotor(0.52, 0, 0.05, -2.45, 1, 'z', 16);
-    b.light(cyl(0.2, 0.2, 0.04, 8), AMBER, 3, 0.2, 0, 0.05, -2.38, 0.9, HP, 0, 0);
-    b.light(lamp(0.08), RED, 0, 0, 0, 0, 2.88, 0.4);
-    b.light(lamp(0.07), RED, 1, 0, 2.9, 0.3, -0.55, 0.45);
-    b.light(lamp(0.07), GREEN, 1, 0, -2.9, 0.3, -0.55, 0.45);
-    b.light(lamp(0.06), WHITE, 2, Math.random(), 0, 0.85, -2.05, 0.6);
-    b.smokeAt(0, 0, -1.9).smokeAt(1.2, 0.27, 0);
-    return b.build(fitRadius('courier'));
-  },
-  // armoured raider: a wide slab hull with layered plate armour on the nose and flanks and a ram plough.
-  // The armour faces forward: the two front rotors sit in armoured shrouds, the rear motors and the
-  // battery packs are bare (the place to hit it from).
-  heavy() {
-    const b = new Builder();
-    b.add(cbox(2.7, 1.35, 3.8), 'B', 0, 0, 0);                              // hull
-    b.add(cbox(2.0, 0.55, 2.4), 'P', 0, 0.9, -0.35);                        // upper deck
-    // nose armour: glacis, front slab and chin plate, stacked with gaps
-    b.add(cbox(2.8, 0.26, 1.4), 'P', 0, 0.78, 1.75, -0.5, 0, 0);
-    b.add(cbox(3.0, 1.2, 0.3), 'P', 0, 0.05, 2.15, 0.22, 0, 0);
-    b.add(cbox(2.6, 0.26, 1.1), 'P', 0, -0.72, 1.85, 0.55, 0, 0);
-    b.add(cone(1.45, 1.6, 4), 'DM', 0, -0.05, 2.95, HP, Math.PI / 4, 0, 1, 1, 0.55);  // ram plough (bare steel)
-    b.pair(cbox(0.22, 0.9, 0.22), 'DM', 1.05, 0.05, 2.6);                     // plough rams
-    // flank armour: three separate plates per side, angled out
-    for (const z of [1.15, 0.0, -1.15]) b.pair(cbox(0.3, 1.25, 1.05), 'P', 1.52, 0.02, z, 0, 0, -0.14);
-    b.add(cbox(2.2, 0.3, 3.2), 'D', 0, -0.8, -0.1);                           // belly
-    // front rotors: armoured shrouds with a cowl plate ahead of each
-    for (const [x, s] of [[2.55, 1], [-2.55, -1]]) {
-      b.add(cbox(1.2, 0.4, 0.55), 'B', x * 0.62, 0.15, 1.45, 0, 0, 0);
-      b.add(torus(1.0, 0.24, 4, 16), 'P', x, 0.28, 1.6, HP, 0, 0);
-      b.add(cbox(1.9, 0.75, 0.24), 'P', x, 0.2, 2.65, 0.15, 0, 0);
-      b.add(cyl(0.24, 0.27, 0.45, 8), 'M', x, 0.28, 1.6);
-      b.rotor(0.88, x, 0.42, 1.6, s);
-    }
-    // rear rotors: bare motors on open struts, exposed battery packs between them
-    for (const [x, s] of [[2.45, -1], [-2.45, 1]]) {
-      b.add(box(1.5, 0.16, 0.2), 'DM', x * 0.6, 0.2, -1.75, 0, 0, 0);
-      b.add(cyl(0.28, 0.3, 0.55, 8), 'M', x, 0.3, -1.8);
-      b.add(cyl(0.1, 0.1, 0.2, 6), 'DM', x, 0.66, -1.8);
-      b.rotor(0.95, x, 0.7, -1.8, s);
-    }
-    b.pair(cbox(0.55, 0.45, 0.9), 'M', 0.45, 0.15, -2.15);                   // exposed packs
-    b.pair(box(0.26, 0.07, 0.05), 'D', 0.4, 0.38, 2.31);
-    b.light(box(0.36, 0.06, 0.05), RED, 0, 0, 0.42, 0.42, 2.33, 0.55);        // slit eyes in the front slab
-    b.light(box(0.36, 0.06, 0.05), RED, 0, 0.3, -0.42, 0.42, 2.33, 0.55);
-    b.light(lamp(0.11), RED, 1, 0, 3.4, 0.3, 1.6, 0.65);
-    b.light(lamp(0.11), GREEN, 1, 0, -3.4, 0.3, 1.6, 0.65);
-    b.light(lamp(0.11), RED, 2, 0.2, 0, 1.22, -0.9, 1.0);
-    b.light(box(1.2, 0.09, 0.09), AMBER, 3, 0.4, 0, -0.1, -1.93, 0.7);
-    b.smokeAt(0, 0.6, -0.5).smokeAt(2.2, 0.3, -1.8).smokeAt(-2.2, 0.3, -1.8);
-    return b.build(fitRadius('heavy'));
-  },
-  // decoy: a bomber's hexacopter outline and wingtip beacons on a cheap thin frame. No bomb racks or
-  // belly box (the payload silhouette is missing), a loudspeaker horn on the back, bare tube arms.
-  decoy() {
-    const b = new Builder();
-    b.add(cbox(0.8, 0.5, 2.6), 'B', 0, 0, 0);                               // thin spine
-    b.add(cone(0.42, 0.8, 4), 'B', 0, 0, 1.65, HP, Math.PI / 4, 0, 1, 1, 0.55);
-    b.add(cyl(0.18, 0.62, 0.9, 8), 'P', 0, 0.55, -0.7, -HP + 0.35, 0, 0);    // horn
-    b.add(cyl(0.2, 0.2, 0.4, 6), 'DM', 0, 0.38, -0.25);
-    b.pair(box(0.06, 0.6, 0.06), 'D', 0.32, -0.45, 0.6, 0, 0, 0.2);          // spindly legs
-    b.pair(box(0.06, 0.6, 0.06), 'D', 0.32, -0.45, -0.6, 0, 0, 0.2);
-    for (let k = 0; k < 6; k++) {
-      const a = (k + 0.5) / 6 * Math.PI * 2, x = Math.sin(a) * 2.7, z = Math.cos(a) * 2.7;
-      const len = Math.hypot(x, z), ang = Math.atan2(x, z);
-      b.add(cyl(0.07, 0.07, len, 5), 'DM', x / 2, 0.1, z / 2, HP, ang, 0);  // tube arm
-      b.add(cyl(0.17, 0.19, 0.28, 6), 'M', x, 0.2, z);
-      b.rotor(1.05, x, 0.36, z, k % 2 ? 1 : -1, 'y', 14);
-    }
-    b.light(lamp(0.12), RED, 0, 0.5, 0, 0.05, 1.95, 0.5);                    // nose eye
-    b.light(lamp(0.1), RED, 1, 0, 2.34, 0.2, 1.35, 0.5);
-    b.light(lamp(0.1), GREEN, 1, 0, -2.34, 0.2, 1.35, 0.5);
-    b.light(cyl(0.3, 0.3, 0.04, 8), AMBER, 4, 0.3, 0, 0.82, -1.05, 0.4, -HP + 0.35, 0, 0);   // horn mouth
-    b.smokeAt(0, 0.3, 0).smokeAt(2.3, 0.2, 1.3);
-    return b.build(fitRadius('decoy'));
-  },
-  // tether drone: a ring-hull tricopter with a tall emitter mast (the link's anchor) and a cyan coil
-  tether() {
-    const b = new Builder();
-    b.add(torus(0.95, 0.2, 4, 12), 'P', 0, 0, 0, HP, 0, 0);                   // ring hull
-    b.add(cyl(0.45, 0.55, 0.6, 8), 'B', 0, 0, 0);                            // core pod
-    b.pair(box(0.08, 0.08, 0.9), 'D', 0.32, 0, 0.45, 0, 0.6, 0);              // spokes
-    b.add(box(0.08, 0.08, 0.9), 'D', 0, 0, -0.5);
-    b.add(cyl(0.07, 0.09, 1.3, 6), 'DM', 0, 0.95, 0);                         // mast
-    b.add(cyl(0.3, 0.3, 0.08, 8), 'DM', 0, 1.62, 0);                          // top plate
-    for (const [a, s] of [[0, 1], [2.094, -1], [4.189, 1]]) {
-      const x = Math.sin(a) * 1.75, z = Math.cos(a) * 1.75;
-      arm(b, x, z, 0.05, 0.62, s, 0.12, 0.15);
-    }
-    b.light(torus(0.22, 0.07, 3, 8), CYAN, 4, 0, 0, 1.3, 0, 0.7, HP, 0, 0);  // coil
-    b.light(torus(0.22, 0.07, 3, 8), CYAN, 4, 0.5, 0, 1.05, 0, 0, HP, 0, 0);
-    b.light(box(0.5, 0.06, 0.05), CYAN, 1, 0, 0, 0.05, 0.55, 0.3);            // sensor slit
-    b.smokeAt(0, 0.3, 0).smokeAt(1.2, 0.1, 0.8);
-    return b.build(fitRadius('tether'));
-  },
-  // runner: a flat wedge dart for skimming the ground. Dark camouflaged top (hard to see from above),
-  // twin ducted fans at the back, stub wings, chin skids; lights only on the belly and the fans.
-  runner() {
-    const b = new Builder();
-    b.add(cbox(1.0, 0.32, 3.2), 'B', 0, 0, -0.1);                            // flat body
-    b.add(cone(0.55, 1.3, 4), 'B', 0, -0.02, 2.1, HP, Math.PI / 4, 0, 1, 1, 0.32);   // wedge nose
-    b.add(cbox(0.55, 0.16, 1.5), 'D', 0, 0.22, -0.4);                         // spine
-    const sh = new THREE.Shape();
-    sh.moveTo(0, 0.6); sh.lineTo(1.6, -0.35); sh.lineTo(1.6, -0.7); sh.lineTo(0, -0.5); sh.lineTo(-1.6, -0.7); sh.lineTo(-1.6, -0.35); sh.closePath();
-    const wing = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: false }); wing.translate(0, 0, -0.03);
-    b.add(wing, 'D', 0, -0.05, -0.2, HP, 0, 0);
-    b.pair(box(0.05, 0.3, 0.5), 'D', 1.58, 0.1, -0.75);                        // wing fences
-    for (const x of [0.62, -0.62]) {
-      b.add(torus(0.42, 0.08, 4, 12), 'B', x, 0.05, -1.75);                   // fan ducts
-      b.rotor(0.38, x, 0.05, -1.75, x > 0 ? 1 : -1, 'z', 12);
-      b.light(cyl(0.16, 0.16, 0.04, 8), AMBER, 3, x > 0 ? 0.2 : 0.7, x, 0.05, -1.7, 0.5, HP, 0, 0);
-    }
-    b.pair(box(0.05, 0.05, 1.6), 'DM', 0.35, -0.24, 0.3);                     // skids
-    b.light(box(0.7, 0.05, 0.08), RED, 0, 0, 0, -0.17, 1.6, 0.3);             // chin sensor (belly side)
-    b.light(lamp(0.07), RED, 1, 0, 1.6, -0.1, -0.5, 0.35);
-    b.light(lamp(0.07), GREEN, 1, 0, -1.6, -0.1, -0.5, 0.35);
-    b.smokeAt(0, 0.1, -1.0).smokeAt(0.6, 0.05, -1.7);
-    return b.build(fitRadius('runner'));
-  },
-  bomb() {
-    const b = new Builder();
-    b.add(cyl(0.38, 0.38, 1.3, 8), 'B', 0, 0, 0, HP, 0, 0);
-    b.add(cone(0.38, 0.6, 8), 'B', 0, 0, 0.95, HP, 0, 0);
-    b.add(cyl(0.3, 0.38, 0.3, 8), 'P', 0, 0, -0.78, HP, 0, 0);
-    b.add(box(1.0, 0.05, 0.45), 'P', 0, 0, -0.85); b.add(box(0.05, 1.0, 0.45), 'P', 0, 0, -0.85);
-    b.light(lamp(0.14), RED, 4, 0, 0, 0, 1.25, 0.6);
-    return b.build(1.7);
-  },
-};
+// ---------------------------------------------------------------- the models (shapes: designs.js)
 const ALIASES = { pod: 'carrierPod', carrier_pod: 'carrierPod', boss: 'carrier', mothership: 'carrier', swarm: 'swarmlet', raider: 'heavy', lure: 'decoy', pair: 'tether' };
 const cache = new Map();
 // per-type hull colours (generic, fictional): mixed over the theme colour by uTintK
 const TINT = { scout: '#353b46', kamikaze: '#4b3a2e', bomber: '#454a2c', splitter: '#3a3446', swarmlet: '#2a2b2e', carrier: '#30363c', carrierPod: '#30363c',
   jammer: '#5c6268', hunter: '#141417', courier: '#8a7a56', heavy: '#3b4247', bomb: '#454a2c',
-  decoy: '#4d5230', tether: '#2c3a44', runner: '#3a3f2c' };
+  decoy: '#4d5230', tether: '#2c3a44', runner: '#3a3f2c',
+  delta: '#5d6468', screamer: '#1d1f24', lance: '#4a4f42', spotter: '#6d7276', longbow: '#565e66', arrow: '#4c5258' };
 function tint(m, key) {
-  _c.set(TINT[key] || '#333333');
-  const t = [_c.r, _c.g, _c.b];
-  fill(m.body, 'aTint', 3, t);
-  for (const x of m.extra) fill(x.geo, 'aTint', 3, t);
+  const c = TINT[key] || '#333333';
+  tintGeometry(m.body, c);
+  for (const x of m.extra) tintGeometry(x.geo, c);
   return m;
 }
 
 function getModel(typeId) {
-  const key = BUILDERS[typeId] ? typeId : (ALIASES[typeId] || 'scout');
-  if (!cache.has(key)) cache.set(key, tint(BUILDERS[key](), key));
+  const key = DESIGNS[typeId] ? typeId : (ALIASES[typeId] || 'scout');
+  if (!cache.has(key)) cache.set(key, tint(DESIGNS[key](), key));
   return cache.get(key);
 }
 
@@ -651,6 +213,13 @@ export const BEACONS = {
   decoy:      { a: '#ff9000', b: null, pattern: 'decoy', pair: 1.6, mimic: true },   // the bomber's colour and pair, quicker shorter blink, keeps it on the run-in
   tether:     { a: '#00e8ff', b: '#ffffff', pattern: 'alt' },    // cyan / white alternating while linked; fast flicker with the link down
   runner:     { a: '#b4ff00', b: null, pattern: 'triple', size: 0.85, under: true },   // lime triple blink on the belly: hidden from above
+  // content round 3: the long-range wave
+  delta:      { a: '#ff6a00', b: null, pattern: 'double', size: 0.85 },     // orange double blink; a vee of them reads as one group
+  screamer:   { a: '#ff0030', b: '#ffb000', pattern: 'alt', size: 0.9 },    // red / amber alternating
+  lance:      { a: '#ff30a0', b: null, pattern: 'slowpulse', size: 0.9 },   // pink slow pulse
+  spotter:    { a: '#30a0ff', b: '#ffffff', pattern: 'alt', size: 0.9 },    // blue / white alternating
+  longbow:    { a: '#ff9000', b: '#ff0000', pattern: 'alt' },               // orange / red
+  arrow:      { a: '#ff3000', b: null, pattern: 'fast', size: 0.7 },
 };
 // brightness 0..1 of the core; the "off" level stays visible (a dark dot in its black ring by day)
 function wave(pattern, t) {
@@ -696,7 +265,11 @@ const _red = new THREE.Color('#ff1a0a'), _amber = new THREE.Color('#ff9000'), _g
 function addBeacons(g, typeId, model, body) {
   const B = BEACONS[typeId];
   if (!B) return null;
-  const top = model.radius * 0.55, base = (B.size ?? 1) * Math.max(0.5, model.radius * 0.35);
+  // clear of the hull, and of a mast on the centre line (jammer, tether)
+  let top = model.radius * 0.55;
+  const P = body.geometry.attributes.position, near = model.radius * 0.2;
+  for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i)) < near && Math.abs(P.getZ(i)) < near) top = Math.max(top, P.getY(i));
+  const base = (B.size ?? 1) * Math.max(0.5, model.radius * 0.35);
   const hullW = model.radius * 1.2;   // conservative visible width (the bounding radius includes rotors / fins)
   const sprites = [];
   const offs = B.pair ? [-B.pair * model.radius * 0.45, B.pair * model.radius * 0.45] : [0];
@@ -814,8 +387,8 @@ const LINK_FS = `uniform float uTime, uOn, uStress; uniform vec3 uCol, uWarn; va
 const _lz = new THREE.Vector3(0, 0, 1), _ld = new THREE.Vector3();
 export function createTetherLink() {
   if (!linkGeo) {
-    const a = new THREE.PlaneGeometry(1, 1); a.translate(0, 0.5, 0); a.rotateX(HP);   // XZ ribbon, z 0..1
-    const b = a.clone(); b.rotateZ(HP);
+    const a = new THREE.PlaneGeometry(1, 1); a.translate(0, 0.5, 0); a.rotateX(Math.PI / 2);   // XZ ribbon, z 0..1
+    const b = a.clone(); b.rotateZ(Math.PI / 2);
     linkGeo = mergeGeometries([a, b], false);
   }
   const mat = new THREE.ShaderMaterial({
@@ -855,4 +428,5 @@ export function modelRadius(typeId) { return getModel(typeId).radius; }
 export function modelLights(typeId) { return getModel(typeId).lights; }
 
 /** Every type the builder knows (for sandboxes and turntables). */
-export const MODEL_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'carrierPod', 'jammer', 'hunter', 'courier', 'heavy', 'decoy', 'tether', 'runner'];
+export const MODEL_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'carrierPod', 'jammer', 'hunter', 'courier', 'heavy', 'decoy', 'tether', 'runner',
+  'delta', 'screamer', 'lance', 'spotter', 'longbow', 'arrow'];

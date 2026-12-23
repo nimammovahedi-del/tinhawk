@@ -54,6 +54,19 @@ const VOICE = {
   tetherFrantic: { f: 240, a: 'sawtooth', b: 'sawtooth', ratio: 1.006, bp: 3, q: 4, lvl: 1.2, fm: [7, 0.02], lp: 8000 },
   // fast low turbine-fan whoosh: wide band, blade flutter, strong doppler, gravel / spray noise layer chopped at 37 Hz
   runner: { f: 95, a: 'sawtooth', b: 'sawtooth', ratio: 1.5, bl: 0.6, bp: 6, q: 1.1, lvl: 1.1, fm: [41, 0.03], lp: 7000, dop: 70, dmin: 0.6, dmax: 1.6, nz: 0.5, nbp: 14, nq: 0.8, chop: [37, 0, 0.2] },
+  // --- content round 3: the long-range wave
+  // delta: a small two-stroke pusher, the flat moped buzz heard from far off (34 Hz firing chop over a reedy saw)
+  delta: { f: 98, a: 'sawtooth', b: 'square', ratio: 0.501, bl: 0.8, bp: 6, q: 1.6, lvl: 1.9, fm: [5.5, 0.012], am: [34, 0.45], lp: 4200, rattle: 1250, rl: 0.18, dop: 120, dmin: 0.75, dmax: 1.35 },
+  // screamer: a small jet, a thin compressor whistle over broadband roar, strong doppler
+  screamer: { f: 640, a: 'sawtooth', b: 'triangle', ratio: 2.01, bl: 0.5, bp: 2.2, q: 2.2, lvl: 0.9, fm: [13, 0.008], lp: 9000, rise: 0.25, dop: 90, dmin: 0.6, dmax: 1.6, nz: 0.9, nbp: 2.4, nq: 0.6 },
+  // lance: a quiet electric whirr with a slow circling swell
+  lance: { f: 205, a: 'triangle', b: 'sawtooth', ratio: 1.5, bp: 5, q: 3, lvl: 1.6, fm: [2.2, 0.02], am: [1.1, 0.35], lp: 7000, rise: 0.4 },
+  // spotter: a soft model-plane drone, far and even
+  spotter: { f: 124, a: 'triangle', b: 'square', ratio: 1.008, bl: 0.4, bp: 5, q: 2, lvl: 2.2, am: [0.5, 0.25], lp: 3600 },
+  // longbow: a low, even turboprop
+  longbow: { f: 58, a: 'sawtooth', b: 'sawtooth', ratio: 1.5, bp: 9, q: 1.6, lvl: 1.5, fm: [18, 0.01], am: [18, 0.25], lp: 4500, nz: 0.2, nbp: 12, nq: 0.8 },
+  // arrow: air over small fins, almost no tone
+  arrow: { f: 330, a: 'sine', b: 'triangle', ratio: 1.02, bp: 2, q: 1.5, lvl: 0.7, lp: 7000, rise: 0.5, dop: 90, dmin: 0.6, dmax: 1.6, nz: 1.0, nbp: 3.5, nq: 0.7 },
 };
 const FRANTIC_RISE = 3;          // s for the frantic tether whine to climb its full 60 percent
 const TETHER_BREAK = 34;         // m: link span at which the beat rate tops out (types.js tether.link.breakAt)
@@ -563,6 +576,7 @@ export function createAudio(game, options = {}) {
       if (p.type === 'bombrun') playAt('bombrunWhistle', at);
       else if (p.type === 'split') playAt('splitChirp', at);
       else if (p.type === 'dive') playAt('diveWail', at);
+      else if (p.type === 'launch') playAt('bombrunWhistle', at);
       else if (p.type === 'tether-relink') playAt('tetherCharge', at, { seconds: clamp(Number.isFinite(p.time) && p.time > 0 ? p.time : 1.2, 0.3, 3) });
       else if (p.type === 'runner-slow') playAt('runnerSpoolDown', at);
       else if (p.type === 'runner-attack') playAt('runnerAttack', at);
@@ -980,7 +994,7 @@ export function createAudio(game, options = {}) {
       set(v.fmD.gain, f * R.fm[1], 0.2);
       set(v.amD.gain, R.am[1] * 0.5, 0.2); set(v.amG.gain, 1 - R.am[1] * 0.5, 0.2);
       if (v.pan) set(v.pan.pan, sp.pan, 0.06);
-      const floor = (e.type === 'hunter' || e.type === 'kamikaze' || e.type === 'heavy' || e.type === 'runner' || frantic) && sp.dist < 60 ? 1.5 : 1;
+      const floor = (e.type === 'hunter' || e.type === 'kamikaze' || e.type === 'heavy' || e.type === 'runner' || e.type === 'screamer' || frantic) && sp.dist < 60 ? 1.5 : 1;
       const linkDown = e.type === 'tether' && !frantic && e.linked === false ? 0.6 : 1;   // the hum thins out while the link is down
       if (sp.dist < nearest) { nearest = sp.dist; nearestBand = Math.min(f * R.bp, 6000); }
       set(v.g.gain, 0.5 * R.lvl * floor * linkDown * Math.pow(1 / (1 + sp.dist / 35), 1.2), 0.08);

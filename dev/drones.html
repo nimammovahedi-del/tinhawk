@@ -1,0 +1,84 @@
+<!doctype html><html><head><meta charset="utf-8"><title>drone model sheet</title>
+<style>
+html,body{margin:0;background:#aab4bb;font:12px/1.3 Consolas,monospace;color:#10151a}
+canvas{display:block}
+#tags{position:absolute;left:0;top:0;pointer-events:none}
+#tags b{position:absolute;padding:3px 6px;background:rgba(255,255,255,.55)}
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/build/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head><body><div id="tags"></div>
+<script type="module">
+// Model sheet: every enemy drone and every airframe side by side, from the same angles and in the same light, to
+// check proportions, finish and lights against each other. Static (one frame), so it is easy to screenshot.
+//   ?set=enemies | airframes     which family (default enemies)
+//   ?only=scout,lancer           some of them
+//   ?views=q,s,t,b,u             columns: q three-quarter front, s side, t top, b three-quarter back, u from below, f front
+//   ?cell=320x220  ?cols=2       cell size, and models per row
+//   ?size=true                   one scale for all of them (default: each fills its cell)
+//   ?night=1  ?beacons=1         night light; running-light beacons on
+//   ?bg=e3dfd3  ?floor=cfc9bb  ?labels=0   plain backdrop and disc, no labels (the site's hangar pictures: cell 800x600)
+import * as THREE from 'three';
+import * as E from '../src/enemies/models.js';
+import { buildDroneModel, countTriangles } from '../src/player/droneModels.js';
+import { AIRFRAMES } from '../src/systems/hangar.js';
+import { THEMES } from '../src/world/theme.js';
+
+const q = new URLSearchParams(location.search);
+const set = q.get('set') || 'enemies', only = q.get('only')?.split(',');
+const views = (q.get('views') || 'q,s,t,b').split(','), cols = Number(q.get('cols') || 2);
+const [cw, ch] = (q.get('cell') || '320x220').split('x').map(Number), night = q.has('night');
+const items = (set === 'airframes' ? AIRFRAMES.map(a => a.id) : [...E.MODEL_TYPES]).filter(id => !only || only.includes(id));
+
+const rows = Math.ceil(items.length / cols), W = cw * views.length * cols, H = ch * rows;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1); renderer.setSize(W, H); renderer.setScissorTest(true);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+document.body.appendChild(renderer.domElement);
+const theme = THEMES[(q.get('theme') || 'B').toUpperCase()];
+E.setEnemyTheme(theme);
+E.setEnemyNight(night ? 1 : 0); E.setEnemyTime(1.23);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(q.get('bg') ? '#' + q.get('bg') : night ? '#1a222b' : '#aab4bb');
+scene.add(new THREE.HemisphereLight('#dfe8f0', '#5a5a50', night ? 0.35 : 1.7));
+const sun = new THREE.DirectionalLight('#fff2de', night ? 0.4 : 2.6); sun.position.set(-3, 5, 4); scene.add(sun);
+const rim = new THREE.DirectionalLight('#9fb8d8', night ? 0.5 : 0.8); rim.position.set(4, 1, -4); scene.add(rim);
+const cam = new THREE.PerspectiveCamera(24, cw / ch, 0.01, 500);
+const DIR = { q: [0.75, 0.45, 1], s: [1, 0.05, 0], t: [0.001, 1, 0.0], b: [-0.75, 0.5, -1], u: [0.5, -0.7, 0.8], f: [0, 0.1, 1] };
+
+const info = [];
+const tags = document.getElementById('tags');
+const maxR = q.get('size') ? Math.max(...items.filter(t => t !== 'carrier').map(t => (set === 'airframes' ? 0.36 : E.modelRadius(t)))) : 0;
+items.forEach((id, i) => {
+  let g, r;
+  if (set === 'airframes') {
+    g = buildDroneModel(id, AIRFRAMES.find(a => a.id === id).look); g.rotation.y = Math.PI;   // nose +Z like the enemies
+    for (const p of g.userData.props) p.obj.rotation.y = 0.5;
+    const wrap = new THREE.Group(); wrap.add(g); g = wrap;
+  } else {
+    g = E.createEnemyMesh(id);
+    g.traverse(o => { if (o.name === 'beacon') o.visible = q.has('beacons'); });
+  }
+  scene.add(g); g.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  g.traverse(o => { if (o.isMesh) box.union(new THREE.Box3().setFromObject(o)); });
+  if (q.get('floor')) {
+    const c = box.getCenter(new THREE.Vector3()), R = box.getBoundingSphere(new THREE.Sphere()).radius;
+    const f = new THREE.Mesh(new THREE.CircleGeometry(R * 1.02, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#' + q.get('floor'), toneMapped: false }));
+    f.position.set(c.x, box.min.y - R * 0.12, c.z); f.name = 'floor'; g.add(f);
+  }
+  const c = box.getCenter(new THREE.Vector3()), sph = box.getBoundingSphere(new THREE.Sphere());
+  r = maxR || sph.radius;
+  info.push({ id, tris: countTriangles(g), r: +sph.radius.toFixed(2) });
+  views.forEach((v, k) => {
+    const x = (i % cols) * views.length * cw + k * cw, y = Math.floor(i / cols) * ch;
+    const d = new THREE.Vector3(...DIR[v]).normalize(), dist = r / Math.sin(cam.fov * Math.PI / 360) * 0.86;
+    cam.position.copy(c).addScaledVector(d, dist); cam.up.set(0, 1, 0); if (v === 't') cam.up.set(0, 0, 1); cam.lookAt(c);
+    renderer.setViewport(x, H - y - ch, cw, ch); renderer.setScissor(x, H - y - ch, cw, ch);
+    renderer.render(scene, cam);
+  });
+  const b = document.createElement('b'); b.textContent = `${id}  ${info.at(-1).tris} tris`; b.style.left = (i % cols) * views.length * cw + 'px'; b.style.top = Math.floor(i / cols) * ch + 'px'; if (q.get('labels') !== '0') tags.appendChild(b);
+  scene.remove(g);
+});
+window.sheet = info; window.__ready = true;
+</script></body></html>

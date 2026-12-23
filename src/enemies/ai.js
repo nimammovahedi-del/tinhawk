@@ -377,7 +377,7 @@ export function ensureTarget(e, ctx) {
   return e.target;
 }
 
-const IDLE_LOITER = { scout: 1, kamikaze: 1, bomber: 1, splitter: 1, heavy: 1, swarmlet: 1, decoy: 1, runner: 1 };
+const IDLE_LOITER = { scout: 1, kamikaze: 1, bomber: 1, splitter: 1, heavy: 1, swarmlet: 1, decoy: 1, runner: 1, oneway: 1, lance: 1 };
 /**
  * Nothing left to attack (no live target anywhere): circle the valley centre instead of parking on
  * the aim point. Called by the manager after the brain; no-op for brains with their own idle logic.
@@ -394,7 +394,7 @@ export function loiterIfIdle(e, ctx, desired) {
 }
 
 /** Replace a dead / missing target with a live one now (any site). True if one was found. */
-function pickNewTarget(e, ctx) {
+export function pickNewTarget(e, ctx) {
   const old = e.target;
   e.target = pickTarget(e, ctx, { exclude: old, site: old?.site });
   if (e.target && !e.target.alive) e.target = null;
@@ -403,7 +403,7 @@ function pickNewTarget(e, ctx) {
 }
 
 /** Throttled line-of-sight check from the enemy to e.aim (cached for 0.25 s). */
-function losClear(e, ctx, clearance = 1.5) {
+export function losClear(e, ctx, clearance = 1.5) {
   if (ctx.now >= e.losAt) {
     e.losAt = ctx.now + 0.25;
     e.los = segmentHitsTerrain(e.pos, e.aim, clearance, 5) < 0;
@@ -440,7 +440,7 @@ function attack(e, desired, speed) {
 // Squads: formation, escorts, staggered attacks
 // ---------------------------------------------------------------------------------------------
 
-const LEAD_RANK = { carrier: 6, bomber: 5, courier: 5, heavy: 4, splitter: 3, jammer: 3, kamikaze: 2, hunter: 2, scout: 1, swarmlet: 0 };
+const LEAD_RANK = { carrier: 6, bomber: 5, courier: 5, heavy: 4, longbow: 4, splitter: 3, jammer: 3, delta: 3, screamer: 2, kamikaze: 2, hunter: 2, scout: 1, swarmlet: 0 };
 /** Types that escorts stay with and screen. */
 export const ESCORTED = { bomber: true, heavy: true, courier: true, carrier: true };
 
@@ -461,7 +461,7 @@ export function squadLeader(s) {
   s.leader = best;
   return best;
 }
-const leaderOf = e => { const L = squadLeader(e.squad); return L && L !== e ? L : null; };
+export const leaderOf = e => { const L = squadLeader(e.squad); return L && L !== e ? L : null; };
 function squadCount(s, type) { let n = 0; for (const m of s.members) if (m.alive && m.type === type) n++; return n; }
 
 /** Formation slot (a V behind the leader) written to out. */
@@ -1964,6 +1964,7 @@ function runnerBrain(e, ctx, desired) {
   e.latMax = def.turnAccel;
 }
 
+/** Brain name -> step function. longrange.js adds the long-range wave's brains. */
 export const BRAINS = {
   scout: scoutBrain, kamikaze: kamikazeBrain, bomber: bomberBrain,
   splitter: splitterBrain, swarmlet: swarmletBrain, carrier: carrierBrain, attached: attachedBrain,
@@ -1971,7 +1972,8 @@ export const BRAINS = {
   decoy: decoyBrain, tether: tetherBrain, runner: runnerBrain,
 };
 
-const INIT_STATE = {
+/** State each brain starts in (longrange.js adds its own). */
+export const INIT_STATE = {
   scout: 'approach', kamikaze: 'cruise', bomber: 'run', splitter: 'approach', swarmlet: 'flock', carrier: 'approach',
   attached: 'attached', jammer: 'transit', hunter: 'stalk', courier: 'run', heavy: 'approach',
   decoy: 'run', tether: 'linked', runner: 'run',
@@ -2001,6 +2003,8 @@ export function initBrain(e, ctx) {
   e.scissorAt = -1; e.scissorUntil = -1; e.linkDist = 0; e.reelUntil = -1;
   e.runSpeed = 0; e.planAt = 0; e.planYaw = 0; e.planYaw2 = 0; e.aheadX = 0; e.aheadZ = 0; e.slowWarnAt = 0; e.slowAt = -1; e.slowUntil = -1; e.slowWhy = null; e.slowReason = null; e.duckUntil = -1; e.duckCd = 0;
   e.slowPos = def.brain === 'runner' ? new THREE.Vector3() : null;
+  // content round 3 (longrange.js): time on station, sight, launches
+  e.onStation = 0; e.spotting = false; e.launches = 0; e.launchAt = 0; e.seen = false; e.vertical = 0; e.glideFrom = 0; e.glideY = 0;
   e.initState = INIT_STATE[def.brain] || 'idle';
   e.state = e.initState;
 }

@@ -37,7 +37,7 @@ const LIMIT_CLOCK = 90;         // s before a hard limit that its clock shows an
 const STRAGGLE_AFTER = 20;      // s with only 1-2 enemies left before they are called LAST
 const STRAGGLE_LEAVE = 25;      // s after that before the LAST ones turn for home
 /** Types that never straggle out: their leaving is a mission rule (leaks, runners) or they are the point. */
-const STAY = new Set(['courier', 'heavy', 'carrier', 'carrierPod', 'jammer', 'bomber']);
+const STAY = new Set(['courier', 'heavy', 'carrier', 'carrierPod', 'jammer', 'bomber', 'longbow']);
 /** Failure tips by what actually happened: how airframes were lost, what hurt a site most. */
 const CAUSE_TIPS = {
   terrain: 'Most airframes went into the ground: keep 20 m of height when you turn, and pull out of dives earlier.',
@@ -53,6 +53,10 @@ const CAUSE_TIPS = {
 const SITE_TIPS = {
   bomber: 'Bombers did most of the damage to {site}: take them before their run, while they are still high and slow.',
   kamikaze: 'Dive drones did most of the damage to {site}: meet them on the way in, they cannot turn once committed.',
+  delta: 'Deltas did most of the damage to {site}: ram the middle of the formation and its warhead takes the others.',
+  screamer: 'Jets did most of the damage to {site}: get out in front of them early, you cannot run one down from behind.',
+  lance: 'Lances did most of the damage to {site}: they circle before they drop, so climb and take them from above.',
+  arrow: 'Glide bombs did most of the damage to {site}: go out and down the longbow that sends them.',
   swarmlet: 'Swarmlets wore down {site}: one sweep through a pack takes several, then go back to the main threat.',
   scout: 'Scouts did most of the damage to {site}: they are the easiest kill, take them on their way in.',
   heavy: 'Heavies reached {site}: stop them over open ground, diving on them from behind and above.',
@@ -523,7 +527,7 @@ export function createMissionDirector(game) {
 
   // ------------------------------------------------------------------ events
   const LISTEN = ['player:armed', 'player:takeoff', 'player:launch', 'player:landed', 'player:destroyed', 'player:out', 'player:recharge',
-    'enemy:killed', 'enemy:escaped', 'enemy:lockon', 'target:damaged', 'target:destroyed', 'skill:bonus', 'ram', 'ram:deflect',
+    'enemy:killed', 'enemy:escaped', 'enemy:lockon', 'target:damaged', 'target:destroyed', 'skill:bonus', 'ram', 'ram:deflect', 'warhead:chain',
     'signal:lost', 'signal:jammed', 'wave:start', 'wave:clear', 'wave:milestone', 'boss:exposed', 'battery:low', 'site:critical'];
   for (const name of LISTEN) E.on(name, p => onEvent(name, p));
   // children of a mission enemy belong to the mission: split swarmlets carry their splitter's tag (so a raid

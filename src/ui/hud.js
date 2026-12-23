@@ -32,6 +32,13 @@ const TYPES = {
   decoy: { name: 'BOMBER', danger: 1.4, radar: 4.2 },
   tether: { name: 'TETHER', danger: 1.5, radar: 3.4 },
   runner: { name: 'RUNNER', danger: 1.6, radar: 3.2 },
+  // content round 3: the long-range wave
+  delta: { name: 'DELTA', danger: 1.4, radar: 3.4 },
+  screamer: { name: 'SCREAMER', danger: 1.7, radar: 3.4 },
+  lance: { name: 'LANCE', danger: 1.5, radar: 3.4 },
+  spotter: { name: 'SPOTTER', danger: 1.3, radar: 3.4 },
+  longbow: { name: 'LONGBOW', danger: 1.4, radar: 4.6 },
+  arrow: { name: 'GLIDE BOMB', danger: 1.2, radar: 2.2 },
 };
 const SITE_IDS = ['village', 'plant', 'relay'];
 // site names on the HUD come from the active map: a short form per map, else the first word of the site's name
@@ -58,7 +65,7 @@ const MAX_MARKERS = 24;
 const OBJ_CH = 26;        // objective wrap width (characters)
 const COM_CH = 64;        // radio wrap width (characters; two lines)
 const _wind = new Vector3();
-const NEW_BLIP = { jammer: 1, hunter: 1, courier: 1, heavy: 1 };
+const NEW_BLIP = { jammer: 1, hunter: 1, courier: 1, heavy: 1, delta: 1, screamer: 1, lance: 1, spotter: 1, longbow: 1, arrow: 1 };
 
 const CAP = 384;          // max enemies processed per frame
 const LABELS = 12;        // max labelled brackets
@@ -203,6 +210,8 @@ export function createHud(game) {
   const SHIELD_WORD = 'SHIELDED - CUT THE LINK';
   on('enemy:immune', e => { if (e && e.reason === 'link') { popWord = SHIELD_WORD; popGood = false; popT = clock; popStr = ''; } });
   on('tether:break', () => { popWord = 'LINK DOWN - RAM NOW'; popGood = true; popT = clock; popHull = 0; popStr = ''; });
+  on('warhead:chain', e => { popWord = 'WARHEAD CHAIN: ' + ((e && e.down) || 1) + ' MORE DOWN'; popGood = true; popT = clock; popHull = 0; popStr = ''; });
+  on('site:spotted', e => { if (e && e.on && e.site) toast('SPOTTER OVER ' + upper(siteShort(e.site)) + ': HITS THERE COUNT MORE', 'bad'); });
   on('decoy:chaff', e => {
     popWord = 'DECOY: CHAFF, NO DAMAGE'; popGood = false; popT = clock; popHull = 0; popStr = '';
     // ask the feed for its static burst (post.js reads and decays fx.feed)
@@ -308,10 +317,10 @@ export function createHud(game) {
   const dropHunter = e => { const en = e && e.enemy; if (!en) return; for (let i = 0; i < hunters.length; i++) if (hunters[i] === en) hunters[i] = null; };
   on('enemy:lockoff', dropHunter);
   on('enemy:killed', dropHunter);
-  on('enemy:escaped', e => { dropHunter(e); toast('RUNNER ESCAPED', 'bad'); });
+  on('enemy:escaped', e => { dropHunter(e); const en = e && e.enemy; toast(en && en.type === 'longbow' ? 'LONGBOW EMPTY: IT IS LEAVING' : 'RUNNER ESCAPED', en && en.type === 'longbow' ? 'info' : 'bad'); });
   // enemy wind-ups: flash the bracket and tag it for the telegraph time
   const TELE = 12, teleE = new Array(TELE).fill(null), teleT = new Float32Array(TELE), teleW = ['', '', '', '', '', '', '', '', '', '', '', ''];
-  const TELE_WORD = { dive: 'DIVING', bombrun: 'BOMB RUN', split: 'SPLITTING', 'tether-stretch': 'STRETCHING', 'tether-relink': 'RELINKING', 'runner-attack': 'ATTACK RUN' };
+  const TELE_WORD = { dive: 'DIVING', bombrun: 'BOMB RUN', split: 'SPLITTING', 'tether-stretch': 'STRETCHING', 'tether-relink': 'RELINKING', 'runner-attack': 'ATTACK RUN', launch: 'LAUNCHING' };
   on('enemy:telegraph', e => {
     if (e && e.type === 'hunter-run') return; // the break cue (attackEta) covers it
     if (e && e.type === 'hunter-raid') { const t = e.target, nm = t && (t.name || (typeof t === 'string' ? siteLong(t) : t.id && siteLong(t.id))); raidStr = 'HUNTER BREAKING OFF FOR ' + upper(nm || 'A SITE'); raidT = Math.max(2.5, Math.min(6, +e.time || 3)); return; }
@@ -1834,7 +1843,8 @@ export function createHud(game) {
     plain();
   }
   /** Scope glyphs for the campaign enemy types: jammer = ring (+ its jam radius), hunter = X,
-   *  courier = diamond, heavy = big square with a frame. */
+   *  courier = diamond, heavy = big square with a frame. The long-range wave: delta = chevron, screamer = two
+   *  chevrons, lance = plus, spotter = ring with a dot, longbow = wide bar on a stem, arrow = small dot. */
   function newBlip(e, X, Y, sz, R, c) {
     const t = e.type;
     if (t === 'jammer') {
@@ -1846,6 +1856,19 @@ export function createHud(game) {
       ctx.beginPath(); ctx.moveTo(X - s, Y - s); ctx.lineTo(X + s, Y + s); ctx.moveTo(X + s, Y - s); ctx.lineTo(X - s, Y + s); line(c, Math.max(1.6, 2 * u));
     } else if (t === 'courier') {
       ctx.beginPath(); ctx.moveTo(X, Y - sz); ctx.lineTo(X + sz * 0.75, Y); ctx.lineTo(X, Y + sz); ctx.lineTo(X - sz * 0.75, Y); ctx.closePath(); fill(c);
+    } else if (t === 'delta' || t === 'screamer') {
+      ctx.beginPath();
+      for (let k = t === 'screamer' ? -1 : 0; k <= (t === 'screamer' ? 1 : 0); k += 2) { const y = Y + k * sz * 0.5; ctx.moveTo(X - sz, y + sz * 0.6); ctx.lineTo(X, y - sz * 0.6); ctx.lineTo(X + sz, y + sz * 0.6); }
+      line(c, Math.max(1.5, 1.9 * u));
+    } else if (t === 'lance') {
+      ctx.beginPath(); ctx.moveTo(X - sz, Y); ctx.lineTo(X + sz, Y); ctx.moveTo(X, Y - sz); ctx.lineTo(X, Y + sz); line(c, Math.max(1.6, 2 * u));
+    } else if (t === 'spotter') {
+      ctx.beginPath(); ctx.arc(X, Y, sz, 0, 6.2832); line(c, Math.max(1.2, 1.4 * u));
+      ctx.beginPath(); ctx.arc(X, Y, sz * 0.36, 0, 6.2832); fill(c);
+    } else if (t === 'longbow') {
+      ctx.beginPath(); ctx.rect(X - sz * 1.2, Y - sz * 0.5, sz * 2.4, sz * 0.6); ctx.rect(X - sz * 0.25, Y - sz * 0.9, sz * 0.5, sz * 1.8); fill(c);
+    } else if (t === 'arrow') {
+      ctx.beginPath(); ctx.arc(X, Y, sz * 0.7, 0, 6.2832); fill(c);
     } else {
       ctx.beginPath(); ctx.rect(X - sz * 0.7, Y - sz * 0.7, sz * 1.4, sz * 1.4); fill(c);
       ctx.beginPath(); ctx.rect(X - sz * 1.15, Y - sz * 1.15, sz * 2.3, sz * 2.3); line(c, Math.max(1, u));

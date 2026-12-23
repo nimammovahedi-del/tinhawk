@@ -329,6 +329,105 @@ export const ENEMY_TYPES = {
     visual: { pitchFollow: 0.7, tilt: 0.004, bank: 0.03, maxBank: 0.9 },
     size: 2.2,
   },
+
+  // ---------------------------------------------------------------- content round 3: the long-range wave
+  // (brains in longrange.js). Five fixed-wing types that come from far outside the map, plus the bomb one of them drops.
+  //
+  // Delta: a slow one-way attack drone with a pusher engine that flies in a vee straight at a site, never dodging.
+  // Numbers are the problem and the answer: each carries a big warhead, and ramming one sets it off, which downs
+  // the ones flying close beside it (warhead.radius), and theirs the next ones out (warhead.links). A sharper
+  // flight spreads out, so one ram takes fewer; after a blast the survivors open up as well.
+  delta: {
+    id: 'delta', name: 'Delta', label: 'DLT', brain: 'oneway', role: 'raider',
+    hint: 'Flies in a vee and never dodges. Ram the one in the middle: its warhead takes the drones beside it.',
+    radius: 2.3, hp: 1, speed: 30, diveSpeed: 40, accel: 12, turnAccel: 12, diveAccel: 16, diveTurnAccel: 16,
+    formation: { spacing: [13, 22], openUp: 1.9, back: 0.8 },   // m between neighbours in the vee (skill 0 .. 1); x openUp once one is lost
+    warhead: { radius: 25, damage: 1, links: 2, delay: 0.14 },
+    diveAngle: 24 * Math.PI / 180, diveMin: 120, windup: 1.1,   // the dive starts at least diveMin m out
+    damage: 34, score: 150, threat: 3,
+    alt: [62, 92], clearance: 24, lookTime: 3, lookMin: 60,
+    terminalRange: 0, separation: 6, mass: 1.6, ramHull: 4, bumpHull: 14,
+    contactAsp: 2.2,
+    prefs: { village: 1.0, plant: 1.4, relay: 0.7, bridge: 1.1 },
+    visual: { pitchFollow: 1, tilt: 0, bank: 0.05, maxBank: 0.8 },
+    size: 3.6,
+  },
+  // Screamer: the jet version. Alone or in pairs, high and too fast to tail at cruise: meet it head-on.
+  screamer: {
+    id: 'screamer', name: 'Screamer', label: 'SCR', brain: 'oneway', role: 'raider',
+    hint: 'A jet: you cannot run it down from behind without boost. Get out in front, meet it head-on, and do not miss.',
+    radius: 2.0, hp: 1, speed: 46, diveSpeed: 56, accel: 16, turnAccel: 14, diveAccel: 24, diveTurnAccel: 18,
+    diveAngle: 26 * Math.PI / 180, diveMin: 170, windup: 1.0,
+    ramMinClosing: 3,              // a boosted tail catch closes at 8 m/s
+    damage: 30, score: 350, threat: 3,
+    alt: [90, 130], clearance: 34, lookTime: 3, lookMin: 90,
+    terminalRange: 0, separation: 14, mass: 1.4, ramHull: 3, bumpHull: 14,
+    contactAsp: 2.6,
+    prefs: { village: 1.1, plant: 1.3, relay: 0.8, bridge: 1.0 },
+    visual: { pitchFollow: 1, tilt: 0, bank: 0.045, maxBank: 1.1 },
+    size: 3.0,
+  },
+  // Lance: a loitering munition with two crossed pairs of wings. It circles over a site, looks for a target, then
+  // drops on it nearly straight down. Its camera looks down: come up from below and it sees you and dives at once.
+  lance: {
+    id: 'lance', name: 'Lance', label: 'LNC', brain: 'lance', role: 'raider',
+    hint: 'Circles a site, then drops straight down on it. Its camera looks down: come from above, or it dives early.',
+    radius: 1.9, hp: 1, speed: 28, loiterSpeed: 20, diveSpeed: 52, accel: 16, turnAccel: 18, diveAccel: 30, diveTurnAccel: 14,
+    loiterRadius: 110, loiterTime: [24, 14],     // s over the site before it dives by itself (skill 0 .. 1)
+    seeRange: [90, 150], seeBelow: 12,           // sees a pilot this close (skill 0 .. 1) who is at least this far below it
+    windup: 1.5, diveMaxTime: 8, diveAbortTime: 1.5,
+    damage: 40, score: 250, threat: 3,
+    alt: [120, 145], clearance: 45, lookTime: 3, lookMin: 60,
+    terminalRange: 0, separation: 14, mass: 1.1, ramHull: 3, bumpHull: 12,
+    contactAsp: 1.5,
+    prefs: { village: 1.1, plant: 1.2, relay: 1.0, bridge: 1.0 },
+    visual: { pitchFollow: 1, tilt: 0, bank: 0.05, maxBank: 0.7 },
+    size: 3.0,
+  },
+  // Spotter: an unarmed scout plane that circles a site at a distance and calls in the others: while it is on station
+  // everything that hits that site hits harder (spot.damage, applied by systems/defense.js). Easy to down, easy to forget.
+  spotter: {
+    id: 'spotter', name: 'Spotter', label: 'SPT', brain: 'spotter', role: 'support',
+    hint: 'Carries no weapon, but while it circles a site every hit there does a third more damage. Down it first.',
+    radius: 2.1, hp: 1, speed: 25, loiterSpeed: 19, dashSpeed: 31, accel: 12, turnAccel: 14,
+    station: [200, 260], spot: { damage: 1.35, settle: 3 },
+    dashRange: 150,                // breaks out of its circle from a pilot this close
+    damage: 0, score: 250, threat: 2,
+    alt: [105, 130], clearance: 40, lookTime: 3, lookMin: 60,
+    terminalRange: 0, separation: 20, mass: 1.1, ramHull: 2, bumpHull: 10,
+    contactAsp: 2.4,
+    prefs: { village: 1.2, plant: 1.2, relay: 0.6 },
+    visual: { pitchFollow: 0.6, tilt: 0, bank: 0.05, maxBank: 0.7 },
+    size: 3.4,
+  },
+  // Longbow: a big, slow strike plane that never comes close: it circles far outside a site and lets go a guided glide
+  // bomb (arrow) every few seconds until its racks are empty, then it leaves.
+  longbow: {
+    id: 'longbow', name: 'Longbow', label: 'LBW', brain: 'longbow', role: 'bomber',
+    hint: 'Stands off half a kilometre out and sends guided bombs. Shoot for the plane, or ram the bombs on their way in. Two rams, or one boosted.',
+    radius: 3.2, hp: 2, speed: 24, loiterSpeed: 18, accel: 8, turnAccel: 8,
+    standoff: [420, 500], launch: { type: 'arrow', count: 4, every: [15, 11], windup: 1.8 },   // s between bombs (skill 0 .. 1)
+    damage: 0, score: 500, threat: 3,
+    alt: [130, 155], clearance: 55, lookTime: 4, lookMin: 80,
+    terminalRange: 0, separation: 24, mass: 3.5, ramHull: 4, bumpHull: 18,
+    contactAsp: 2.6,
+    prefs: { village: 1.0, plant: 1.5, relay: 0.6, bridge: 1.2 },
+    visual: { pitchFollow: 0.5, tilt: 0, bank: 0.05, maxBank: 0.45 },
+    size: 6.5,
+  },
+  // Arrow: the longbow's glide bomb. Small, steady, no dodging: worth a ram on its way in.
+  arrow: {
+    id: 'arrow', name: 'Glide bomb', label: 'ARW', brain: 'arrow', role: 'raider',
+    hint: 'A guided bomb on a straight glide. Cut across its line.',
+    radius: 1.5, hp: 1, speed: 33, accel: 14, turnAccel: 16,
+    damage: 24, score: 75, threat: 2,
+    alt: [40, 60], clearance: 14, lookTime: 2, lookMin: 40,
+    terminalRange: 160, separation: 4, mass: 0.5, ramHull: 1, bumpHull: 6,
+    contactAsp: 2.0,
+    prefs: { village: 1, plant: 1, relay: 1 },
+    visual: { pitchFollow: 1, tilt: 0, bank: 0.03, maxBank: 0.5 },
+    size: 1.6,
+  },
 };
 
 // roles / hints for the original types (HUD, briefing)
@@ -344,7 +443,11 @@ Object.assign(ENEMY_TYPES.carrierPod, { role: 'boss', hint: 'Engine pod: two ram
 export const CARRIER_POD_OFFSETS = ENEMY_TYPES.carrier.podOffsets;
 
 /** Ids of the types waves may spawn directly. */
-export const SPAWNABLE_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'jammer', 'hunter', 'courier', 'heavy', 'decoy', 'tether', 'runner'];
+export const SPAWNABLE_TYPES = ['scout', 'kamikaze', 'bomber', 'splitter', 'swarmlet', 'carrier', 'jammer', 'hunter', 'courier', 'heavy', 'decoy', 'tether', 'runner',
+  'delta', 'screamer', 'lance', 'spotter', 'longbow'];
+
+/** Types added by the third content round: the long-range wave (the arrow is only ever launched by a longbow). */
+export const CONTENT3_TYPES = ['delta', 'screamer', 'lance', 'spotter', 'longbow', 'arrow'];
 
 /** Types added by the second content round (decoy, tether pair, runner). */
 export const CONTENT2_TYPES = ['decoy', 'tether', 'runner'];

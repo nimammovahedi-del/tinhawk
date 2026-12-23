@@ -11,6 +11,7 @@
 // rateTime(M) -> { label, frac, tip } (a player-driven rating part in place of time), elite / straggle: false,
 // reinforce, events[], phases[], prelaunch(M), setup(M), update(M, dt), finalize(M, success), on {}, outro.
 // Phases: { id, name, enter(M), update(M, dt), done(M) | until: trigger, exit(M), on {}, spawns[], comms[] }.
+import { WAVES } from '../systems/waves.js';
 import * as THREE from 'three';
 import { heightAt, lakeField, WATER_LEVEL } from '../world/terrain.js';
 import { LAYOUT, MAP } from '../world/layout.js';
@@ -1537,6 +1538,11 @@ export function registerMissions(list, defs) { for (const d of defs) if (!list.i
 const LW_AREA = MAP?.id && MAP.id !== 'valley' ? `the ${String(MAP.name || 'map').split(' ').pop().toLowerCase()}` : 'the valley';
 const LW_VILLAGE = LAYOUT.sites.village?.name || 'the village', LW_PLANT = LAYOUT.sites.plant?.name || 'the plant';
 const LW_PLANT_SHORT = MAP?.id && MAP.id !== 'valley' ? 'the terminal' : 'the power station';
+/** Radio lines for the waves that bring the long-range drones in for the first time. */
+const WAVE_INTRO = {
+  'Delta Flight': 'Three deltas in formation. They never dodge: hit the leader and the warhead takes the others.',
+  'Long Range': 'Everything they have with wings. Down the spotter first, and do not chase the jets: cut them off.',
+};
 export const ENDLESS = {
   id: 'endless', index: 0, name: 'Long Watch', tagline: `Endless waves over the whole ${LW_AREA.slice(4)}`,
   conditions: 'day', pads: ['pad-a', 'pad-b', 'pad-c'], sites: ['village', 'plant', 'relay'], airframes: Infinity, grace: 0,
@@ -1544,7 +1550,7 @@ export const ENDLESS = {
   rules: { win: 'none: survive as long as you can', lose: [`${LW_VILLAGE} or ${LW_PLANT} below 35%`], length: 'endless' },
   briefing: [
     `Hold ${LW_AREA} for as long as you can. Each raid stays over ${LW_AREA} for about a minute: every raider you down is damage the sites never take, and crews repair more after a wave you fought hard.`,
-    `From wave six hunters come for you, not the sites, with armoured raiders and jammers. Every ten waves the loop turns harder: night, then a gale, then a storm. The run ends when ${LW_VILLAGE} or ${LW_PLANT_SHORT} falls.`,
+    `Deltas fly in formation from wave three: ram the middle one and its warhead takes the rest. From wave seven hunters come for you, with armoured raiders and jammers. Every twelve waves the loop turns harder: night, then a gale, then a storm. The run ends when ${LW_VILLAGE} or ${LW_PLANT_SHORT} falls.`,
   ],
   objectives: [{ id: 'watch', text: `Hold ${LW_AREA}`, kind: 'primary' }],
   siteFail: { village: null, plant: null, relay: null },
@@ -1552,8 +1558,10 @@ export const ENDLESS = {
   on: {
     'wave:start': (M, p) => {
       const w = M.game.systems?.waves, mods = w?.mods;
-      if (p.index > 1 && (p.index - 1) % 10 === 0 && mods?.name) M.say(`Loop ${w.loop}: ${mods.name}.${mods.jam ? ' A jammer rides with every wave.' : ''}${mods.elite ? ' Elite hunters.' : ''}`, 'warn');
-      M.say(p?.boss ? `Wave ${p.index}: ${p.name}. Carrier inbound.` : `Wave ${p.index}: ${p.name}. Stop the raiders before they reach the sites.`, p?.boss ? 'warn' : 'info');
+      if (p.index > 1 && (p.index - 1) % WAVES.length === 0 && mods?.name) M.say(`Loop ${w.loop}: ${mods.name}.${mods.jam ? ' A jammer rides with every wave.' : ''}${mods.elite ? ' Elite hunters.' : ''}`, 'warn');
+      const intro = p.index <= WAVES.length && WAVE_INTRO[p.name];
+      if (intro) M.say(`Wave ${p.index}: ${p.name}. ${intro}`, 'warn');
+      else M.say(p?.boss ? `Wave ${p.index}: ${p.name}. Carrier inbound.` : `Wave ${p.index}: ${p.name}. Stop the raiders before they reach the sites.`, p?.boss ? 'warn' : 'info');
     },
     'wave:clear': (M, p) => M.say(`Wave ${p.index} clear. Breathe.`, 'good'),
     'wave:milestone': (M, p) => M.say(`${p.index} waves held, ${p.kills} down. Crews patch what you protect: kills mean repairs.`, 'good'),

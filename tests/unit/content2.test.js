@@ -40,7 +40,7 @@ const events = (game, name) => game.eventLog.filter(e => e.name === name).map(e 
 const fly = (P, pos, vel) => { P.alive = true; P.state = 'flying'; P.hull = 100; P.pos.copy(pos); P.prevPos.copy(pos); P.vel.copy(vel); };
 const agl = e => e.pos.y - Math.max(heightAt(e.pos.x, e.pos.z), -11);
 
-test('content2 types: data, spawnable, models under 600 triangles with distinct beacons', async () => {
+test('content2 types: data, spawnable, models under 6000 triangles with distinct beacons', async () => {
   for (const id of CONTENT2_TYPES) {
     const d = ENEMY_TYPES[id];
     for (const k of ['role', 'hint', 'label', 'threat', 'size', 'radius', 'visual', 'score', 'contactAsp', 'brain']) assert.ok(d[k] !== undefined, `${id}.${k}`);
@@ -51,7 +51,7 @@ test('content2 types: data, spawnable, models under 600 triangles with distinct 
     assert.ok(M.MODEL_TYPES.includes(id));
     let tris = 0;
     M.createEnemyMesh(id).traverse(o => { if (o.isMesh) tris += o.geometry.attributes.position.count / 3; });
-    assert.ok(tris > 100 && tris < 600, `${id} ${tris} triangles`);
+    assert.ok(tris > 500 && tris < 6000, `${id} ${tris} triangles`);
     assert.ok(M.createWreckMesh(id).isMesh);
   }
   // the decoy wears the bomber's colour and wingtip pair but a different rhythm; the runner's beacon is under it

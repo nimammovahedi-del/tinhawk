@@ -9,8 +9,8 @@ pages also open straight from disk (`file://`), except the game itself, which ne
 | File | What it is |
 |---|---|
 | `index.html` | Home (sheet 01): hero with the Play button and the valley picture, the spec strip, number tiles (the only page with the full set), how a sortie works, four featured missions with a link to all 20, more ways to fly, a gallery of the two maps |
-| `how-to-play.html` | Sheet 02, in learning order: lift-off, controls (keyboard diagram, essentials, full table in a disclosure), the ram speed scale, the battery loop, boost / signal / weather, the 14 threats as picture tiles, the medal rating (First Light as the example), a hangar pointer, challenge cards, the Long Watch timeline |
-| `assets.html` | Field guide (sheet 03): a jump row and the 14 threat cards, the numbered valley and coast maps, weather (wind chart with gusts, rain and lightning beside it), every mission grouped Campaign / Pack 2 / Coast with an Easy / Medium / Hard tag, and Long Watch |
+| `how-to-play.html` | Sheet 02, in learning order: lift-off, controls (keyboard diagram, essentials, full table in a disclosure), the ram speed scale, the battery loop, boost / signal / weather, the 20 threats as picture tiles, the medal rating (First Light as the example), a hangar pointer, challenge cards, the Long Watch timeline |
+| `assets.html` | Field guide (sheet 03): a jump row and the 20 threat cards, the numbered valley and coast maps, weather (wind chart with gusts, rain and lightning beside it), every mission grouped Campaign / Pack 2 / Coast with an Easy / Medium / Hard tag, and Long Watch |
 | `hangar.html` | Hangar (sheet 04): eight picture cards (each one link to its section), a section per airframe (`#warden` `#wisp` `#anvil` `#tern` `#dart` `#gannet` `#midge` `#drayman`: picture, best for, special rule, every stat against the Warden, previous / next), four bar charts and the full table |
 | `development.html` | Sheet 05: pillars, architecture diagram, flight and enemies, director, world and sound, test pyramid, mission pipeline |
 | `roadmap.html` | Sheet 06: now / next / later board and a shipped list with links (no dates; no page menu, the page has two sections) |
@@ -40,10 +40,10 @@ then cropped inside the goggle frame and resized to 1280x720.
 - `img/valley-wide.jpg` 1280x720, no HUD (home hero)
 - `img/coast.jpg` 1280x720, no HUD (home numbers, field guide coast map)
 - `img/hangar.jpg` 1280x720: the game's hangar screen with all eight airframes (hangar page head)
-- `img/airframe-<id>.jpg` 800x600 for `warden wisp anvil tern dart gannet midge drayman`: each model from `src/player/droneModels.js` rendered with three.js on paper-2, same three-quarter angle and lighting as the game's hangar turntable, framed to fill (so sizes do not compare); used on the hangar page and in the airframe link rows on the home and how-to-play pages
+- `img/airframe-<id>.jpg` 800x600 for `warden wisp anvil tern dart gannet midge drayman`: each model from `src/player/droneModels.js` rendered with `dev/drones.html?set=airframes&views=q&cols=4&cell=800x600&bg=e3dfd3&floor=cfc9bb&labels=0` (paper-2), same three-quarter angle and lighting as the game's hangar turntable, framed to fill (so sizes do not compare); used on the hangar page and in the airframe link rows on the home and how-to-play pages
 - `img/gallery-terminal.jpg` 1280x720, `gallery-bridge.jpg` and `gallery-lighthouse.jpg` 960x540: home gallery, no HUD, in colour
 - `img/map-valley.jpg` and `img/map-coast.jpg` 900x900: plain relief rasters with no text, drawn from `heightAt` in `src/world/terrain.js` (extent ±1080 m, north up). Markers and labels are HTML over them (`.pinmap` with `.mk-site` squares, `.mk-pad` circles, `.mk-home` lettered pads and `.ml` labels), so text stays 13 px; on phones the map keeps 560 px and scrolls sideways inside its frame
-- `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod decoy tether runner`
+- `img/enemy-<id>.jpg` 640x360 for `scout kamikaze bomber splitter swarmlet jammer hunter courier heavy carrier carrierpod decoy tether runner delta screamer lance spotter longbow arrow`
 - `img/mission-1.jpg` to `img/mission-14.jpg` and `img/mission-k1.jpg` to `mission-k6.jpg` 640x360. M01, M05, M08 and all six coast pictures are HUD-free views chosen per mission (`cam=` in the address); the other valley ones still show the HUD
 
 Keep each file under about 200 KB. Wide pictures (`.mono`) are shown in greyscale and turn to colour on

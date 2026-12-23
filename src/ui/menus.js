@@ -16,7 +16,7 @@ const THEMES = [['A', 'Sunrise'], ['B', 'Analog feed'], ['C', 'Toon'], ['D', 'Ne
 const BEST_KEY = 'fpv-interceptor-best';
 /** The game's display name, in one place so it can be swapped. */
 export const GAME_TITLE = 'Tinhawk';
-const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy', decoy: 'Decoy', tether: 'Tether', runner: 'Runner' };
+const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy', decoy: 'Decoy', tether: 'Tether', runner: 'Runner', delta: 'Delta', screamer: 'Screamer', lance: 'Lance', spotter: 'Spotter', longbow: 'Longbow', arrow: 'Glide bomb' };
 const SKILL_NAMES = {
   lowpass: 'Low pass', threadgap: 'Threaded a gap', underbridge: 'Under the bridge', gorgerun: 'Gorge run', diveram: 'Dive ram',
   headon: 'Head-on ram', boostram: 'Boost ram', highg: 'High-g ram', butter: 'Butter landing', chain: 'Kill chain',

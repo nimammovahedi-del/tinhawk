@@ -10,10 +10,12 @@
 // at depth D in front of the lens and sized from the live FOV and aspect, so the pieces sit in the same corners
 // on any screen (wide monitor or phone) and whatever the speed widening does to the FOV.
 //   'anchor' pieces (props, motors, ducts) are built in units of the frame half-height and keep their shape;
+//   (motors, three-blade props and duct bands are the ones of the outside model, droneModels.js);
 //   'screen' pieces (cages, bars, the wing, the nose rim) are built in screen fractions and stretch with the aspect.
 // Drawing: the pieces are drawn last, after the depth buffer is cleared, so terrain on the pad or a wall at the
 // nose never cuts through the drone's own frame (it is always nearer than anything outside it).
 import * as THREE from 'three';
+import { blade, lathe, put } from '../core/geo.js';
 
 export const FRAME_MODES = ['full', 'minimal', 'off'];
 const D = 1.2;              // metres in front of the lens (beyond the camera's near plane at any FOV)
@@ -34,12 +36,12 @@ export const FRAME_SPECS = {
   },
   // Anvil: through the bumper cage, thick ducted guards
   heavy: {
-    props: [{ x: 0.92, y: 0.97, r: 0.4, tilt: 1.15, arm: 0.09, duct: 0.3, guard: 0.055 }],
+    props: [{ x: 0.92, y: 0.97, r: 0.4, tilt: 1.15, arm: 0.09, duct: 0.3, guard: 0.055, blades: 4 }],
     pieces: [{ type: 'cage' }],
   },
   // Tern: long arms, so only small prop tips at the far edges
   endurance: {
-    props: [{ x: 0.98, y: 0.98, r: 0.3, tilt: 1.15, arm: 0.03, guard: 0.02 }],
+    props: [{ x: 0.98, y: 0.98, r: 0.3, tilt: 1.15, arm: 0.03, guard: 0.02, blades: 2 }],
     pieces: [],
   },
   // Dart: no props in view (they are at the tail); the nose cone rings the picture
@@ -118,7 +120,7 @@ export function createFpvFrame(camera) {
     const spec = frameSpec(id);
     const accent = look.guard || '#9aa2ab', rotor = look.rotor || '#101216';
     const M = {
-      frame: mat('#262a30'), plate: mat('#3c424a'), motor: mat('#6c737b'), accent: mat(accent, { glow: 0.12 }),
+      frame: mat('#262a30'), plate: mat('#3c424a'), motor: mat('#6c737b'), dark: mat('#121417'), copper: mat('#7a4c26'), accent: mat(accent, { glow: 0.12 }),
       blade: mat(new THREE.Color(rotor).lerp(new THREE.Color(accent), 0.2), { opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }),
       disc: mat(rotor, { opacity: 0.3, side: THREE.DoubleSide, depthWrite: false, glow: 0.05 }),
       tips: mat(new THREE.Color(rotor).lerp(new THREE.Color(accent), 0.35), { opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, glow: 0.05 }),
@@ -137,7 +139,9 @@ export function createFpvFrame(camera) {
       } else {
         holder.rotation.set(p.tilt || 0, 0, -side * 0.12);
         // motor bell under the prop and the arm back toward the body (behind the lens, inward)
-        const bell = mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 10), M.motor, holder); bell.position.y = -0.09;
+        for (const [pts, m] of [
+          [[[0.062, -0.17], [0.082, -0.16], [0.082, -0.125], [0.06, -0.115]], M.dark], [[[0.064, -0.12], [0.064, -0.09]], M.copper],
+          [[[0.08, -0.1], [0.085, -0.09], [0.085, -0.035], [0.064, -0.012], [0.024, -0.008]], M.motor], [[[0.028, -0.01], [0.028, 0.03], [0.012, 0.045]], M.accent]]) mesh(lathe(pts, 14), m, holder);
         // (the arm hangs on the untilted anchor: it runs back past the lens and out of the picture's edge)
         if (p.arm) bar(g, M.frame, [0, -0.12, 0.05], [side * 0.3, 0.05, 1.0], p.arm * 1.4, p.arm);
       }
@@ -145,10 +149,8 @@ export function createFpvFrame(camera) {
       const disc = mesh(new THREE.CircleGeometry(p.r, 28), M.disc, holder); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.01;
       const tips = mesh(new THREE.RingGeometry(p.r * 0.86, p.r, 28), M.tips, holder); tips.rotation.x = -Math.PI / 2; tips.position.y = 0.012;
       discs.push(tips);
-      for (const k of [-1, 1]) {
-        const b = mesh(new THREE.BoxGeometry(p.r * 0.95, 0.012, p.r * 0.16), M.blade, spin);
-        b.position.x = k * p.r * 0.5; b.rotation.x = k * 0.25;
-      }
+      const n = p.blades || 3;
+      for (let i = 0; i < n; i++) mesh(put(blade(p.r * 0.97, p.r * 0.22, side), 0, 0, 0, 0, i / n * Math.PI * 2), M.blade, spin);
       spin.rotation.y = side * 0.7;
       spinners.push({ obj: spin, dir: side, axis: 'y' }); discs.push(disc);
       if (p.guard) {
@@ -158,6 +160,7 @@ export function createFpvFrame(camera) {
         const duct = mesh(new THREE.CylinderGeometry(p.r * 1.06, p.r * 1.02, p.r * p.duct, 30, 1, true), mat(accent, { side: THREE.DoubleSide, glow: 0.16 }), holder);
         duct.position.y = -p.r * p.duct * 0.25;
         const lip = mesh(new THREE.TorusGeometry(p.r * 1.06, Math.max(0.025, p.guard || 0), 5, 30), M.accent, holder); lip.rotation.x = Math.PI / 2; lip.position.y = -p.r * p.duct * 0.75;
+        const band = mesh(new THREE.CylinderGeometry(p.r * 1.075, p.r * 1.07, p.r * p.duct * 0.16, 30, 1, true), mat('#121417', { side: THREE.DoubleSide }), holder); band.position.y = -p.r * p.duct * 0.3;
       }
     }
     for (const pc of spec.pieces) {
@@ -196,6 +199,7 @@ export function createFpvFrame(camera) {
       } else if (pc.type === 'rambar') {
         // Drayman's front ram bar along the bottom, on two posts
         bar(g, M.accent, [-1.25, -0.9, 0], [1.25, -0.9, 0], 0.075, 0.07);
+        bar(g, M.dark, [-1.18, -0.9, -0.03], [1.18, -0.9, -0.03], 0.045, 0.03);      // its rubber face
         bar(g, M.accent, [-1.25, -0.84, 0.02], [1.25, -0.84, 0.02], 0.025, 0.03);
         for (const k of [-1, 1]) bar(g, M.frame, [k * 0.55, -0.9, 0], [k * 0.5, -1.35, 0.2], 0.06, 0.06);
       } else if (pc.type === 'hoop') {

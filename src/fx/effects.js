@@ -504,7 +504,7 @@ export function createFx(game) {
       for (let i = 0; i < list.length; i++) {
         const e = list[i]; if (!e.pos || e.mesh?.visible === false) continue;
         const r = (e.mesh?.userData?.radius || e.radius || 1.5) * (e.mesh?.scale?.x || 1);
-        contact.put(e.pos.x, e.pos.y, e.pos.z, r * 0.7, contactCol.r, contactCol.g, contactCol.b, a, SHAPE.CONTACT, CONTACT_ASP[e.type] || 1.6, 0);
+        contact.put(e.pos.x, e.pos.y, e.pos.z, r * 0.7, contactCol.r, contactCol.g, contactCol.b, a, SHAPE.CONTACT, CONTACT_ASP[e.type] || e.def?.contactAsp || 1.6, 0);
       }
     }
     contact.finish(fx.clock);

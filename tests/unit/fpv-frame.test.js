@@ -41,7 +41,7 @@ test('fpv: frame pieces build for every airframe, stay light, and follow the mod
     assert.ok(frame.pieces > 0, `${a.id}: pieces`);
     assert.ok(frame.group.visible, `${a.id}: visible`);
     const tris = countTriangles(frame.group);
-    assert.ok(tris < 3000, `${a.id}: ${tris} triangles`);
+    assert.ok(tris < 5000, `${a.id}: ${tris} triangles`);
     // every piece sits in front of the near plane
     cam.updateMatrixWorld(true);
     frame.group.updateMatrixWorld(true);

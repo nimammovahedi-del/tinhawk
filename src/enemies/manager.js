@@ -11,6 +11,7 @@ import {
   BRAINS, SpatialGrid, initBrain, orient, separation, contain, avoidTerrain, steer, pickTarget,
   routeTransit, isAirborne, createSquad, squadLeader, jamLevelAt, breakOff, loiterIfIdle,
 } from './ai.js';
+import './longrange.js';      // adds the long-range wave's brains
 
 export const ENEMY_TUNING = registerTuning('enemies', {
   speedScale: 1,        // multiplies every enemy speed cap
@@ -55,6 +56,7 @@ export function createEnemyManager(game, opts = {}) {
   const T = ENEMY_TUNING;
   const list = [];
   const bombs = [];
+  const blasts = [];              // warheads set off by the pilot, waiting to take their neighbours: { t, pos, W, links, down }
   const grid = new SpatialGrid(24, 2048, 512);
   let rng = mulberry32(opts.seed ?? 1337);
   let nextId = 1;
@@ -260,6 +262,7 @@ export function createEnemyManager(game, opts = {}) {
       c.podsAlive = Math.max(0, c.podsAlive - 1);
       if (c.podsAlive === 0 && c.alive) emit('boss:exposed', { enemy: c });
     }
+    if (e.def.warhead && byPlayer) blasts.push(newBlast(e, info));
     if (e.def.splitCount && cause === 'split') split(e);    // only its own trigger splits it: a ram kill spawns nothing
     killPods(e);
     unpair(e, cause);
@@ -316,6 +319,33 @@ export function createEnemyManager(game, opts = {}) {
     if (e.hp <= 0) { kill(e, cause, info); return true; }
     emit('enemy:damaged', { enemy: e, amount, cause, hp: e.hp });
     return false;
+  }
+
+  // ------------------------------------------------------------------ warheads (delta)
+  function newBlast(e, info) {
+    const W = e.def.warhead, from = info?.blast;
+    return { t: W.delay, pos: e.pos.clone(), W, links: from ? from.links - 1 : W.links, chain: from ? from.chain : { down: 0 } };
+  }
+  /** A warhead the pilot set off damages every enemy close to it; a warhead it sets off goes on the same way. */
+  function updateBlasts(dt) {
+    const n0 = blasts.length;
+    if (!n0) return;
+    for (let i = 0; i < n0; i++) {
+      const b = blasts[i];
+      if ((b.t -= dt) > 0) continue;
+      b.done = true;
+      if (b.links <= 0) continue;
+      const n = list.length;
+      for (let k = 0; k < n; k++) {
+        const o = list[k];
+        if (!o.alive || o.isBoss || o.def.attached || o.pos.distanceToSquared(b.pos) > b.W.radius * b.W.radius || isShielded(o)) continue;
+        if (damage(o, b.W.damage, 'blast', { byPlayer: true, blast: b })) {
+          b.chain.down++;
+          emit('warhead:chain', { enemy: o, pos: o.pos, from: b.pos, down: b.chain.down });
+        }
+      }
+    }
+    for (let i = blasts.length - 1; i >= 0; i--) if (blasts[i].done) blasts.splice(i, 1);
   }
 
   // ------------------------------------------------------------------ bombs
@@ -389,6 +419,7 @@ export function createEnemyManager(game, opts = {}) {
       }
     }
     updateBombs(dt);
+    updateBlasts(dt);
     updating = false;
     if (dirty) compact();
     syncMeshes(dt);
@@ -474,7 +505,7 @@ export function createEnemyManager(game, opts = {}) {
     }
     list.length = 0;
     for (const b of bombs) { b.alive = false; releaseMesh('__bomb', b.mesh); b.mesh = null; }
-    bombs.length = 0;
+    bombs.length = 0; blasts.length = 0;
     squads.clear();
     updating = false; dirty = false;
   }
@@ -492,6 +523,8 @@ export function createEnemyManager(game, opts = {}) {
     jamAt(pos) { return jamLevelAt(list, pos); },
     /** The hunter currently on a ram run at the player (lock-on), or null. */
     get lockedOn() { for (const e of list) if (e.lockedOn) return e; return null; },
+    /** Damage multiplier on a site from the spotters circling it (1 = none; they do not add up). */
+    spottedAt(site) { let k = 1; for (const e of list) if (e.spotting && e.alive && e.target?.site === site) k = Math.max(k, e.def.spot.damage); return k; },
     /** Alive enemies with this tag (mission scripts). */
     countTag(tag) { let n = 0; for (const e of list) if (e.alive && e.tag === tag) n++; return n; },
     /** Make a hunter end its run (combat calls this after it hits the player). */

@@ -6,11 +6,12 @@
 // (def.raceTimes = [bronze, silver, gold] seconds). Your best run is kept as a ghost: a pale drone that flies
 // your best line beside you on the next try.
 //
-// Arcade (kind 'arcade', ids av1..av4 / ac1..ac4): modes built from the parts the missions already use.
+// Arcade (kind 'arcade', ids av1..av5 / ac1..ac5): modes built from the parts the missions already use.
 //   Blitz        three minutes of raiders from every side; kills within 5 s chain up to x5
 //   Pursuit      couriers break along the map's routes; every catch adds time, three escapes end it
 //   Duel         hunters come for you one at a time, each sharper than the last
 //   Free Flight  no enemies and no clock; land on a pad to end the flight
+//   Salvo        six salvos of the long-range drones; fifteen of them through to the sites ends it
 // Arcade medals are points, catches or kills (def.scoreMedals = [bronze, silver, gold]); Free Flight has none.
 //
 // Hooks these definitions add for the director and the menus: medalOf(M) (the medal of a finished run),
@@ -337,11 +338,11 @@ function blitz(mapId) {
         v.wave++;
         const site = SITES[v.wave % 3], sector = M.pick(SECTORS);
         const kinds = ['scout', 'swarmlet', 'scout', 'kamikaze'];
-        if (el > 50) kinds.push('bomber');
-        if (el > 100) kinds.push('splitter', 'hunter');
+        if (el > 50) kinds.push('bomber', 'delta');
+        if (el > 100) kinds.push('splitter', 'hunter', 'screamer');
         const type = M.pick(kinds);
-        const count = type === 'swarmlet' ? 4 : type === 'scout' ? 2 : 1;
-        M.spawn({ type, count, sector, target: type === 'hunter' ? null : site, radius: 480, tag: 'blitz', alt: [40, 80], interval: 0.8, spread: 30, fixed: true, skill: 0.35 + el / 600 });
+        const count = type === 'swarmlet' ? 4 : type === 'delta' ? 3 : type === 'scout' ? 2 : 1;
+        M.spawn({ type, count, sector, target: type === 'hunter' ? null : site, radius: 480, tag: 'blitz', alt: [40, 80], interval: type === 'delta' ? 0 : 0.8, squad: type === 'delta' ? `delta${v.wave}` : undefined, spread: 30, fixed: true, skill: 0.35 + el / 600 });
         v.next = M.time + Math.max(2, 5 - el / 45);
       },
     }],
@@ -525,5 +526,85 @@ function freeFlight(mapId) {
   };
 }
 
+/** The six salvos: [type, count, sector offset in degrees from the salvo's bearing, delay s, skill]. */
+export const SALVOS = [
+  [['delta', 3, 0, 0, 0.1]],
+  [['delta', 4, 0, 0, 0.2], ['screamer', 1, 70, 14, 0.3]],
+  [['spotter', 1, 180, 0, 0.3], ['delta', 3, 0, 8, 0.25], ['lance', 1, -80, 4, 0.3]],
+  [['longbow', 1, 0, 0, 0.3], ['delta', 3, 120, 12, 0.3], ['screamer', 1, -100, 30, 0.4]],
+  [['delta', 3, 0, 0, 0.35], ['delta', 3, 120, 20, 0.35], ['lance', 1, 70, 10, 0.4]],
+  [['longbow', 1, 90, 0, 0.5], ['spotter', 1, 200, 0, 0.5], ['delta', 5, 0, 8, 0.4], ['lance', 2, -90, 16, 0.5], ['screamer', 2, 180, 34, 0.5]],
+];
+function salvo(mapId) {
+  const lines = [1500, 3500, 5000], MAX = 15, TIME = 120;
+  const text = M => `SALVO ${Math.max(1, M.vars.n)}/${SALVOS.length}  HITS ${M.vars.hits}/${MAX}  ${fmtN(M.vars.score)}`;
+  const bombs = M => M.game.enemies?.list?.some(e => e.alive && e.type === 'arrow');
+  /** Overrun or out of airframes: the run still counts with enough points on the board. */
+  function end(M, why) { if (M.vars.score >= lines[0]) { M.done('score'); M.win('complete'); } else M.fail('objective', `${why} ${fmtN(lines[0])} points were needed.`); }
+  function send(M) {
+    const v = M.vars, i = v.n++, base = M.pick([0, 45, 90, 135, 180, 225, 270, 315]);
+    v.sentAt = M.time; v.through = v.hits; v.waiting = false;
+    SALVOS[i].forEach(([type, count, off, delay, skill], k) => M.spawn({ type, count, sector: (base + off + 360) % 360, target: type === 'delta' ? undefined : SITES[(i + k) % 2], radius: 1100, tag: 'salvo', alt: [70, 110],
+      delay, interval: type === 'delta' ? 0 : 5, spread: type === 'delta' ? 24 : 40, squad: type === 'delta' ? `salvo${i}-${k}` : undefined, fixed: true, skill }));
+    M.say(['First salvo: three deltas, close together. Hit the middle one.', 'Second salvo: four deltas, and a jet behind them. Meet the jet head-on.',
+      'Third: a spotter is calling them in. Down it, and take the lance from above.', 'Fourth: a longbow is standing off with glide bombs. Go out and get it.',
+      'Fifth: two flights of deltas from two sides.', 'Last salvo. That is everything they have.'][i], 'warn');
+  }
+  return {
+    ...BASE, kind: 'arcade', id: `a${MAPS[mapId].letter}5`, index: 5, map: mapId, name: 'Salvo', tagline: 'Six salvos of long-range attack drones',
+    rule: `Six salvos. ${MAX} hits on the sites end it`,
+    conditions: 'day', pads: ['pad-a', 'pad-b', 'pad-c'], airframes: 3, limit: 0,
+    scoreMedals: lines, medalLines: { bronze: `${fmtN(lines[0])} pts`, silver: `${fmtN(lines[1])} pts`, gold: `${fmtN(lines[2])} pts` },
+    briefing: ['Six salvos of long-range drones: deltas in formation, jets, lances that circle and drop, a spotter that calls them in, and a longbow that throws glide bombs from half a kilometre out.',
+      'Deltas carry big warheads: ram the one in the middle and it takes its neighbours, each worth more than the last. A salvo with nothing through is a bonus.'],
+    rules: { win: `score ${fmtN(lines[0])} before the salvos or the sites run out`, lose: [`${MAX} hits on the sites`, 'three airframes lost'], length: '5 to 8 minutes' },
+    objectives: [{ id: 'score', text: `Score ${fmtN(lines[0])} points`, kind: 'primary' }, { id: 'hold', text: 'See off all six salvos', kind: 'bonus', total: SALVOS.length }, { id: 'few', text: 'Let no more than five through', kind: 'bonus' }],
+    rateTime: byScoreFrac(lines, 'Points', 'Take the deltas in the middle: one ram can bring down the whole formation.'),
+    stat: M => `${fmtN(M.vars.score)} pts, ${M.vars.hits || 0} through`,
+    bestOf: M => ({ value: M.vars.score || 0, low: false }),
+    medalOf: medalByScore(lines),
+    tips: { airframes: 'You have three drones for six salvos: pit on a pad between them.', objective: 'Too many got through. Meet each salvo well out from the sites, and go for the middle of a formation.' },
+    prelaunch(M) { M.say('Needle, Salvo. Six of them, all long range. Keep them off the sites.'); },
+    phases: [{ id: 'salvo', name: 'Salvo',
+      enter(M) { Object.assign(M.vars, { score: 0, hits: 0, n: 0, kills: 0, through: 0, waiting: true, nextAt: M.time + 3 }); },
+      update(M) {
+        const v = M.vars;
+        M.stopwatch?.(text(M));
+        if (v.score >= lines[0] && M.isOpen('score')) { M.done('score'); M.say('That is a medal on the board. Everything from here is extra.', 'good'); }
+        if (v.waiting) { if (M.time >= v.nextAt) send(M); return; }
+        const late = M.time - v.sentAt > TIME;
+        if (!late && (M.pending('salvo') || M.alive('salvo') || bombs(M))) return;
+        if (late) M.despawn('salvo');                            // the last ones run dry and turn for home
+        M.progress('hold', v.n, SALVOS.length);
+        if (v.hits === v.through) { v.score += 250; M.say(`Salvo ${v.n}: nothing through. 250 bonus.`, 'good'); }
+        if (v.n >= SALVOS.length) { if (v.hits <= 5) M.done('few'); end(M, 'All six salvos are through.'); return; }
+        v.waiting = true; v.nextAt = M.time + 9;
+      },
+    }],
+    on: {
+      'enemy:killed'(M, p) {
+        const e = p?.enemy, v = M.vars;
+        if (!e || e.tag !== 'salvo' || !(v.n > 0)) return;
+        if (p.cause === 'impact') {
+          v.hits++;
+          if (v.hits === 6 && M.isOpen('few')) M.failObjective('few');
+          if (v.hits === MAX - 3) M.say(`${MAX - 3} through. Three more and it is over.`, 'warn');
+          if (v.hits >= MAX) end(M, `${MAX} drones got through to the sites.`);
+          return;
+        }
+        if (notKill(p) || p.byPlayer === false) return;
+        v.kills++;
+        v.score += e.def?.score || 100;
+      },
+      'warhead:chain'(M, p) {
+        if (p?.enemy?.tag !== 'salvo') return;
+        M.vars.score += 50 * p.down;                             // each further one in the same chain is worth more
+        if (p.down === 3) M.say('Whole formation down in one!', 'good');
+      },
+      'player:destroyed'(M) { if (M.losses >= 3 && M.vars.score >= lines[0]) end(M, ''); },
+    },
+  };
+}
+
 registerMissions(RACES, [...racesFor('valley'), ...racesFor('coast')]);
-registerMissions(ARCADE, [blitz('valley'), pursuit('valley'), duel('valley'), freeFlight('valley'), blitz('coast'), pursuit('coast'), duel('coast'), freeFlight('coast')]);
+registerMissions(ARCADE, [blitz('valley'), pursuit('valley'), duel('valley'), freeFlight('valley'), salvo('valley'), blitz('coast'), pursuit('coast'), duel('coast'), freeFlight('coast'), salvo('coast')]);

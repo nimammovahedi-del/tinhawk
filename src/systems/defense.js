@@ -83,6 +83,7 @@ export function createDefense(game) {
     amount *= defense.damageScale;           // reduced-threat retries (the director sets it per run)
     const st = source && source.type && defense.sourceScale[source.type];
     if (st != null) amount *= st;            // per enemy type (Long Watch softens dive drones on sites)
+    if (source && target.site != null) amount *= game.enemies?.spottedAt?.(target.site) ?? 1;   // a spotter overhead
     const applied = Math.min(amount, target.hp);
     target.hp = Math.max(0, target.hp - amount);
     const p = pos || target.pos;
