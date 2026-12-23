@@ -1,8 +1,10 @@
-// DOM menus: title, missions, briefing, pause, debrief, gameover, settings.
-// Styling lives in ui.css; colours come from game.theme.hud via CSS variables. In the OSD look (theme B)
-// the menus read as a ground-station / goggle menu over the feed: mono caps, hard edges, one cursor row.
-// Navigation: mouse, keyboard (arrows move, Enter / Space select, Esc back, Left / Right change a setting)
-// and gamepad (D-pad / left stick move, A select on release, B back), polled only while a menu is open.
+// DOM menus: title, maps, missions, briefing, hangar, pause, debrief, gameover, settings, controls.
+// Styling lives in ui.css: bone and orange type straight over the live feed, with the logo's corner brackets
+// around whatever is selected. Everything is sized in rem, which ui.css ties to the window, so a page keeps its
+// proportions from a laptop to a big screen; phones get their own arrangement, upright and sideways.
+// Navigation: mouse, touch, keyboard (arrows move, Enter / Space select, Esc back, Q / E tabs, Left / Right change
+// a setting) and gamepad (D-pad / left stick move, A select on release, B back, LB / RB tabs), polled only while
+// a menu is open.
 import { LAYOUT } from '../world/layout.js';
 import { heightAt, RIVER, LAKE, GORGE, lakeField, WATER_LEVEL } from '../world/terrain.js';
 import { MISSIONS, missionById } from '../missions/missions.js';
@@ -11,13 +13,8 @@ import { listMaps, ACTIVE_MAP } from '../world/maps/index.js';
 import { applyKeys, keysOf, defaultKeysOf, keyLabel, REBINDABLE, RESERVED_KEYS } from '../core/input.js';
 
 const THEMES = [['A', 'Sunrise'], ['B', 'Analog feed'], ['C', 'Toon'], ['D', 'Neon']];
-const FALLBACK = {
-  col: '#ffffff', enemy: '#ff5a4a', accent: '#ffd24a', warn: '#ffb020',
-  font: '"Segoe UI", system-ui, sans-serif', weight: 600, lw: 1.5, glow: 0, outline: null, osd: false,
-  panel: 'rgba(20,30,40,.35)',
-};
 const BEST_KEY = 'fpv-interceptor-best';
-/** The game's display name, in one place so it can be swapped. The last word is drawn in the accent colour. */
+/** The game's display name, in one place so it can be swapped. */
 export const GAME_TITLE = 'Tinhawk';
 const TYPE_NAMES = { scout: 'Scout', kamikaze: 'Kamikaze', bomber: 'Bomber', splitter: 'Splitter', swarmlet: 'Swarmlet', carrier: 'Carrier', carrierPod: 'Pod', jammer: 'Jammer', hunter: 'Hunter', courier: 'Courier', heavy: 'Heavy', decoy: 'Decoy', tether: 'Tether', runner: 'Runner' };
 const SKILL_NAMES = {
@@ -119,22 +116,11 @@ export function createMenus(game) {
 
   const api = { show, hide, current: null, root, data: null };
   const emit = (n, p) => { if (game.events) game.events.emit(n, p || {}); };
-  let osd = false;
 
-  function hud() { return (game.theme && game.theme.hud) || FALLBACK; }
+  // The menus have one look of their own (ui.css): bone and orange over the live feed. Only the feed's treatment
+  // follows the art style: the analog look (B) shows it in greyscale behind the menus.
   function applyTheme() {
-    const t = hud();
-    const g = k => (t[k] !== undefined ? t[k] : FALLBACK[k]);
-    const s = root.style;
-    s.setProperty('--col', g('col')); s.setProperty('--enemy', g('enemy')); s.setProperty('--accent', g('accent')); s.setProperty('--warn', g('warn'));
-    s.setProperty('--font', g('font')); s.setProperty('--weight', g('weight'));
-    s.setProperty('--lw', Math.max(1.5, g('lw') * 1.2) + 'px');
-    s.setProperty('--panel', g('panel') === FALLBACK.panel ? 'rgba(12,18,26,.62)' : g('panel'));
-    s.setProperty('--glow', g('glow') ? `0 0 ${g('glow')}px ${g('col')}` : '0 0 0 transparent');
-    s.setProperty('--ink', g('outline') || 'transparent');
-    osd = !!g('osd');
-    root.classList.toggle('fm-ink', !!g('outline'));
-    root.classList.toggle('fm-osd', osd);
+    document.documentElement.classList.toggle('fm-grey', !!(game.theme && game.theme.hud && game.theme.hud.osd));
   }
 
   // ------------------------------------------------------------ data helpers
@@ -208,8 +194,8 @@ export function createMenus(game) {
   const cardRowOf = id => raceList().concat(arcadeList()).find(x => x.id === id) || {};
   function lwBests() { try { const sc = game.systems && game.systems.score; return sc && sc.longWatchBests ? sc.longWatchBests() || [] : []; } catch (e) { return []; } }
   function bestsTable(rows, hi) {
-    if (!rows.length) return '<p class="fm-sub fm-empty">No watches flown yet. Your five best appear here.</p>';
-    let h = '<table class="fm-bests"><thead><tr><th>#</th><th>Wave</th><th>Score</th><th>Time</th><th>Kills</th><th>Date</th></tr></thead><tbody>';
+    if (!rows.length) return '<p class="fm-sec">No watches flown yet. Your five best appear here.</p>';
+    let h = '<table class="fm-table fm-bests"><thead><tr><th>#</th><th>Wave</th><th>Score</th><th>Time</th><th>Kills</th><th>Date</th></tr></thead><tbody>';
     rows.forEach((r, i) => { h += `<tr${i === hi ? ' class="fm-hirow"' : ''}><td>${i + 1}</td><td>${fmt(r.wave)}</td><td>${fmt(r.score)}</td><td>${clock(r.time)}</td><td>${fmt(r.kills)}</td><td>${esc(String(r.date || '').slice(0, 10))}</td></tr>`; });
     return h + '</tbody></table>';
   }
@@ -222,20 +208,34 @@ export function createMenus(game) {
   }
   function themeId() { return (game.theme && game.theme.id) || window.__themeId || 'A'; }
   function setting(k, d) { const s = game.settings; return s && s[k] !== undefined ? s[k] : d; }
+  const MEDAL_NAMES = { gold: 'Gold medal', silver: 'Silver medal', bronze: 'Bronze medal' };
+  /** A medal as a coloured disc; nothing at all when there is none (an empty ring when `big`, on the debrief). */
   function medal(m, big) {
-    if (!m) return `<span class="fm-medal fm-none${big ? ' fm-bigmedal' : ''}" title="No medal"></span>`;
-    return `<span class="fm-medal fm-${m}${big ? ' fm-bigmedal' : ''}" title="${esc(m)}">${esc(m[0].toUpperCase())}</span>`;
+    if (!m) return big ? '<span class="fm-medal fm-bigmedal fm-none" role="img" aria-label="No medal"></span>' : '';
+    return `<span class="fm-medal fm-${m}${big ? ' fm-bigmedal' : ''}" role="img" aria-label="${MEDAL_NAMES[m] || esc(m)}"></span>`;
   }
-  const btn = (label, act, extra = '') => `<button class="fm-btn fm-nav" data-act="${act}" ${extra}>${label}</button>`;
+  const LOCK_ICON = '<svg class="fm-lockicon" viewBox="0 0 16 16" role="img" aria-label="Locked"><rect x="2.5" y="7" width="11" height="7.5" rx="1" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>';
+  const btn = (label, act, extra = '') => `<button class="fm-btn fm-nav" data-act="${act}" ${extra}><span>${label}</span></button>`;
+  const PRIMARY = 'data-primary';
 
-  function header(left, right) {
-    return `<div class="fm-bar"><span>${left}</span><span>${right || ''}</span></div>`;
-  }
+  // ---- page frame. Every page is: a heading (with optional tabs), a body that scrolls when it has to, a foot with
+  // what is selected on the left and the actions on the right (the main one last, solid orange), and the key hints.
   const touchOn = () => !!(game.touchUi && game.touchUi.enabled);
   const touchGround = lead => (rateMode() ? `${lead}: tap ARM, then raise the left stick (throttle).` : `${lead}: tap CLIMB to arm, then hold it to lift off.`);
-  function hints(back) {
-    if (game.touchUi && game.touchUi.enabled) return '<div class="fm-hints"><span><b>TAP</b> to select</span></div>';
-    return `<div class="fm-hints"><span><b>&uarr;&darr;&larr;&rarr;</b> move</span><span><b>ENTER</b> / <b>A</b> select</span>${back ? `<span><b>ESC</b> / <b>B</b> ${back}</span>` : ''}</div>`;
+  /** How to get off the ground, in the words of the controls in use. */
+  const groundHint = () => (touchOn() ? touchGround('On the ground') : rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`);
+  /** Key hints, bottom right: [['Esc', 'back'], ...]. None on a touch screen: everything there is a button. */
+  function keys(list) {
+    if (touchOn()) return '';
+    return `<div class="fm-keys">${list.map(k => `<span><b>${k[0]}</b> ${k[1]}</span>`).join('')}</div>`;
+  }
+  function page(cls, o) {
+    return `<div class="fm-page fm-p-${cls}">
+      ${o.title ? `<header class="fm-top"><h1 class="fm-h1">${o.title}</h1>${markSvg('fm-mark')}</header>` : ''}${o.tabs || ''}
+      <div class="fm-body fm-scroll">${o.body}</div>
+      <footer class="fm-foot"><div class="fm-info" data-strip>${o.info || ''}</div><nav class="fm-acts">${o.acts}</nav></footer>
+      ${keys(o.keys || [['Enter', 'select'], ['Esc', 'back']])}
+    </div>`;
   }
   // ---- key rebinding: settings.keys = { action: [codes] } for every rebindable action (validated in input.js)
   let bindWait = null, bindMsg = '';
@@ -266,37 +266,57 @@ export function createMenus(game) {
   }
   // ---- hangar (game.hangar from systems/hangar.js)
   const frameName = () => { try { return (game.hangar && game.hangar.current().name) || ''; } catch (e) { return ''; } };
-  // The hangar's selector IS the comparison: one row per airframe (thumbnail, name, role) with every stat in
-  // aligned columns (the unit in the header), a mini bar under each value, the best in each column marked,
-  // the selected airframe lit. Rows are the buttons that select (locked ones explain the rule).
-  const STAT_COLS = [['speed', 'Speed', 'km/h'], ['boost', 'Boost', 'km/h'], ['agility', 'Turn', 'g'], ['radius', 'Radius', 'm'], ['hull', 'Hull', ''],
-    ['ram', 'Ram', '% hull'], ['armour', 'Armour', 'km/h'], ['battery', 'Flight', 'min'], ['pit', 'Pit', 's']];
-  function frameRows(list) {
-    const cmp = game.hangar.compare ? game.hangar.compare() : [];
-    const col = {}; for (const r of cmp) col[r.key] = r;
-    const head = `<div class="fm-fhdr" aria-hidden="true"><span>Airframe</span>${STAT_COLS.map(([k, l, u]) => `<span title="${esc((col[k] && col[k].label) || l)}">${esc(l)}<small>${esc(u) || '&nbsp;'}</small></span>`).join('')}</div>`;
-    const rows = list.map(a => {
-      const lock = !a.unlocked, sel = a.selected, th = hangarThumbs[a.id];
-      const cells = STAT_COLS.map(([k]) => {
-        const r = col[k]; if (!r) return '<span></span>';
-        const c = r.cells.find(x => x.id === a.id) || {}, max = Math.max(...r.cells.map(x => x.rel));
-        const w = Math.max(6, Math.min(100, (c.rel || 0) / max * 100));
-        return `<span class="fm-fc${c.best ? ' fm-cbestv' : ''}"><em>${c.best ? '<span class="fm-star" title="Best">&#9670;</span>' : ''}${esc(c.short ?? c.text ?? '')}</em><i><b style="width:${w.toFixed(0)}%"></b></i></span>`;
-      }).join('');
-      return `<button class="fm-frame fm-frow fm-nav${lock ? ' fm-flocked' : ''}${sel ? ' fm-sel' : ''}" data-act="${lock ? 'framelocked' : 'frame'}" data-id="${esc(a.id)}" ${lock ? 'aria-disabled="true"' : ''} aria-pressed="${sel}">
-        <span class="fm-fid"><span class="fm-fthumb">${th ? `<img alt="" src="${th}">` : ''}</span><span class="fm-fname"><b>${esc(a.name)}</b><small>${esc(a.role)}</small></span><span class="fm-ftag">${lock ? 'LOCKED' : sel ? 'FLYING' : ''}</span></span>${cells}</button>`;
-    }).join('');
-    return `<div class="fm-ftable">${head}${rows}</div><p class="fm-cmpnote"><span class="fm-star">&#9670;</span> best in the column; longer bar is better; all measured in flight.</p>`;
+  // One airframe at a time: its name and character on the left, the model in the middle, its numbers on the right as
+  // bars against the best airframe in each, with a tick where the one you fly now stands. The strip at the foot picks.
+  const STATS = [['speed', 'Speed'], ['boost', 'Boost'], ['agility', 'Turn'], ['hull', 'Hull'], ['battery', 'Flight time'],
+    ['radius', 'Turn radius'], ['ram', 'Damage per ram'], ['armour', 'Breaks armour at'], ['pit', 'Pit stop']];
+  const MAIN_STATS = 5;
+  let frameSel = null, allStats = false;
+  function frameBars(a) {
+    const cmp = game.hangar.compare ? game.hangar.compare() : [], mine = game.hangar.selected;
+    let h = '';
+    STATS.slice(0, allStats ? STATS.length : MAIN_STATS).forEach(([k, label]) => {
+      const r = cmp.find(x => x.key === k); if (!r) return;
+      const max = Math.max(...r.cells.map(x => x.rel)), at = id => { const c = r.cells.find(x => x.id === id); return c ? Math.max(3, Math.min(100, c.rel / max * 100)) : 0; };
+      const c = r.cells.find(x => x.id === a.id) || {};
+      h += `<div class="fm-stat${c.best ? ' fm-best' : ''}"><span>${esc(label)}${c.best ? ' <small>Best</small>' : ''}</span><b>${esc(c.text || '').replace(/^([\d.]+) ?([^\d.].*)$/, '$1 <small>$2</small>')}</b><i><b style="width:${at(a.id).toFixed(1)}%"></b>${a.id !== mine ? `<u style="left:${at(mine).toFixed(1)}%"></u>` : ''}</i></div>`;
+    });
+    const cur = game.hangar.list().find(x => x.id === mine);
+    return `<div class="fm-bars${allStats ? ' fm-barsall' : ''}">${h}</div><p class="fm-small">${a.id !== mine && cur ? `White tick: your ${esc(cur.name)}. ` : ''}Longer is better.</p>${btn(allStats ? 'Main numbers' : 'All numbers', 'allstats', 'data-link')}`;
   }
-  /** The left panel's text for one airframe (what the turntable shows). */
   function frameInfo(a) {
-    if (!a) return '';
-    return `<p class="fm-turndesc">${esc(a.description || '')}</p><p class="fm-fbest"><b>Best for</b> ${esc(a.bestFor || '')}</p><p class="fm-fspecial"><b>Special</b> ${esc(a.special || '')}</p>${a.unlocked ? '' : `<p class="fm-fspecial fm-lockrule">Locked: ${esc(game.hangar.unlockRule)}</p>`}`;
+    return `<h2 class="fm-name">${esc(a.name || '')}</h2><p class="fm-role">${esc(a.role || '')}</p><p>${esc(a.description || '')}</p>
+      <p class="fm-sec"><b>Best for</b> ${esc(a.bestFor || '')}</p><p class="fm-sec"><b>Special</b> ${esc(a.special || '')}</p>
+      ${a.unlocked ? '' : `<p class="fm-warn" data-msg>Locked: ${esc(game.hangar.unlockRule)}</p>`}`;
+  }
+  /** The hangar's actions for the airframe on show: fly it, or (when you already do) go on. */
+  function frameActs(a, data) {
+    const fromBrief = data && data.from === 'briefing', launchable = fromBrief && data.id && !lockRule(data.id);
+    const flying = a.id === game.hangar.selected;
+    const back = p => btn(fromBrief ? 'Back to briefing' : flying ? 'Done' : 'Back', 'hangarback', 'data-back' + (p ? ' ' + PRIMARY : ''));
+    if (!a.unlocked) return back(true);
+    if (!flying) return back(false) + btn('Fly ' + esc(a.name), 'frame', `${PRIMARY} data-id="${esc(a.id)}" data-fly`);
+    return launchable ? back(false) + btn('Launch', 'launch', `${PRIMARY} data-id="${esc(data.id)}"`) : back(true);
+  }
+  /** Put one airframe on show (focus, hover or tap in the strip) without flying it yet. */
+  function showFrame(id) {
+    const a = game.hangar.list().find(x => x.id === id); if (!a || api.current !== 'hangar') return;
+    if (frameSel !== id) {
+      frameSel = id;
+      root.querySelector('[data-frameinfo]').innerHTML = frameInfo(a);
+      root.querySelector('[data-framebars]').innerHTML = frameBars(a);
+      root.querySelector('.fm-acts').innerHTML = frameActs(a, api.data);
+      for (const t of root.querySelectorAll('.fm-frame')) t.classList.toggle('fm-cur', t.dataset.id === id);
+    }
+    hangarViewSync();
   }
   // ---- hangar 3D view (src/ui/hangarView.js): one small separate renderer while the Hangar page is open
   let hangarView = null, hangarViewLoading = false;
   const hangarThumbs = {};
-  function hangarViewSync(focusId) {
+  function putThumbs() {
+    for (const s of root.querySelectorAll('[data-thumb]')) { const t = hangarThumbs[s.dataset.thumb]; if (t && !s.firstChild) s.innerHTML = `<img alt="" src="${t}">`; }
+  }
+  function hangarViewSync() {
     if (api.current !== 'hangar') { if (hangarView) { hangarView.dispose(); hangarView = null; } return; }
     const slot = root.querySelector('[data-turn]');
     if (!slot) return;
@@ -309,43 +329,44 @@ export function createMenus(game) {
         hangarView = mod.createHangarView({ airframes: game.hangar.list().map(a => ({ id: a.id, look: a.look })) });
         if (!hangarView) return;
         Object.assign(hangarThumbs, hangarView.thumbs());
-        for (const img of root.querySelectorAll('.fm-frame')) { const t = hangarThumbs[img.dataset.id], s = img.querySelector('.fm-fthumb'); if (t && s && !s.firstChild) s.innerHTML = `<img alt="" src="${t}">`; }
+        putThumbs();
         hangarViewSync();
       }).catch(() => { hangarViewLoading = false; });
       return;
     }
     if (hangarView.canvas.parentNode !== slot) slot.prepend(hangarView.canvas);
-    const f = document.activeElement, id = focusId || (f && f.classList && f.classList.contains('fm-frame') ? f.dataset.id : null) || game.hangar.selected;
-    hangarView.show(id);
-    const a = game.hangar.list().find(x => x.id === id);
-    const nm = root.querySelector('[data-turnname]'), ds = root.querySelector('[data-turndesc]');
-    if (a && nm) nm.innerHTML = `${esc(a.name)} <small>${esc(a.role)}</small>`;
-    if (a && ds) ds.innerHTML = frameInfo(a);
+    hangarView.show(frameSel || game.hangar.selected);
   }
-  const muteLabel = () => 'Sound: ' + (game.audio && game.audio.muted ? 'Muted' : 'On') + ' <small>N in flight</small>';
+  /** The picture of the current airframe for the briefing: drawn once, then the small renderer is let go. */
+  let thumbBusy = false;
+  function thumbSync() {
+    const s = root.querySelector('[data-thumb]'); if (!s || api.current !== 'briefing') return;
+    const id = s.dataset.thumb;
+    if (hangarThumbs[id]) { putThumbs(); return; }
+    if (thumbBusy) return;
+    thumbBusy = true;
+    import('./hangarView.js').then(mod => {
+      const a = game.hangar.list().find(x => x.id === id), v = a && api.current === 'briefing' && mod.createHangarView({ airframes: [{ id, look: a.look }] });
+      if (v) { Object.assign(hangarThumbs, v.thumbs()); v.dispose(); putThumbs(); }
+    }).catch(() => { /* no picture: the name is enough */ }).finally(() => { thumbBusy = false; });
+  }
+  const muteText = () => (game.audio && game.audio.muted ? 'Muted' : 'On');
   const assistOffered = id => { try { return !!(game.campaign && game.campaign.offerAssist && game.campaign.offerAssist(id)); } catch (e) { return false; } };
   const assistLabel = () => 'Reduced threat: ' + (game.campaign && game.campaign.assist ? 'On' : 'Off');
   const rateMode = () => setting('flightMode', 'angle') === 'acro' || !!setting('rigidCam', false);
   const ctlRows = () => (rateMode() ? KEYS_ACRO : KEYS_ANGLE);
-  let ctlFull = false;
   /** Touch controls (phones and tablets), for the controls page while the on-screen sticks are on. */
   function touchTable() {
     const rows = rateMode()
       ? [['Left stick', 'Throttle (up / down, stays where you leave it) and yaw'], ['Right stick', 'Roll and pitch (push forward to nose down)'], ['ARM', 'Arm / disarm; hold to flip back over'], ['CLIMB / DESC', 'Not used in acro: the throttle does it'], ['BOOST', 'Hold for boost']]
       : [['Left stick', 'Move: forward, brake, strafe'], ['Right stick', 'Aim: where the drone flies'], ['CLIMB', 'Tap to arm, hold to lift off and climb'], ['DESC', 'Hold to descend and land'], ['BOOST', 'Hold for boost'], ['ARM', 'Arm / disarm; hold to flip back over']];
     rows.push(['II', 'Pause'], ['CAM', 'Next camera view: FPV, chase, high chase, cinematic, top-down'], ['OBJ', 'Show or hide the objectives'], ['SPARE', 'Hold: self-destruct and take a spare airframe'], ['PAD 1-3', 'Pick a launch pad after losing a drone']);
-    return `<table class="fm-controls"><caption>Touch screen</caption>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table>`;
+    return `<table class="fm-table"><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table>`;
   }
-  function controlsTable(kind, rows = ctlRows()) {
-    let h = `<table class="fm-controls"><caption>${kind === 'pad' ? 'Gamepad' : 'Keyboard + mouse'}</caption>`;
-    for (const r of rows) h += `<tr><td>${r[0]}</td><td>${kind === 'pad' ? esc(r[2]) : kbCell(r[1])}</td></tr>`;
-    return h + '</table>';
-  }
-
-  function controlsCompact(rows) {
-    let h = `<table class="fm-controls fm-ctl${ctlFull ? ' fm-ctlfull' : ''}"><caption>Controls <span>${rateMode() ? 'acro' : 'angle'} mode: keyboard / gamepad</span></caption>`;
-    for (const r of rows) h += `<tr class="${r[3] ? '' : 'fm-extra'}"><td>${r[0]}</td><td>${kbCell(r[1])}</td><td>${esc(r[2])}</td></tr>`;
-    return h + `</table>${btn(ctlFull ? 'Fewer controls' : 'Full controls', 'ctlfull', 'data-small')}`;
+  /** Every control for the briefing: what it does, the keys, the gamepad. */
+  function controlsTable() {
+    if (touchOn()) return touchTable();
+    return `<table class="fm-table"><thead><tr><th>${rateMode() ? 'Acro' : 'Angle'} mode</th><th>Keyboard and mouse</th><th>Gamepad</th></tr></thead><tbody>${ctlRows().map(r => `<tr><td>${r[0]}</td><td>${kbCell(r[1])}</td><td>${esc(r[2])}</td></tr>`).join('')}</tbody></table>`;
   }
 
   /** The unlock rule in words when `id` (mission, pack 2 mission or challenge) cannot be launched yet, else null. */
@@ -354,92 +375,64 @@ export function createMenus(game) {
     if (isChallenge(id)) { const c = challengeList().find(x => x.id === id); return c && !c.unlocked ? 'Locked: ' + (c.lockText || 'not open yet') : null; }
     const pack = packOf(id), m = campaignList(pack).find(x => x.id === id);
     if (!m || m.unlocked) return null;
-    if (pack === 2) return 'Locked: ' + (((packList() || []).find(p => p.id === 2) || {}).lockText || 'not open yet');
+    if (pack !== 1) return 'Locked: ' + (((packList() || []).find(p => p.id === pack) || {}).lockText || 'not open yet');
     const prev = campaignList(1).find(x => x.index === (m.index || 1) - 1);
-    return 'Locked: complete mission ' + String((m.index || 1) - 1).padStart(2, '0') + (prev ? ' (' + prev.name + ')' : '') + ' first.';
-  }
-  /** Launch, or for a locked mission a disabled Launch (Back takes the primary slot) plus the rule. */
-  function launchRow(id, back, extra = '') {
-    const rule = lockRule(id);
-    if (!rule) return btn('Launch', 'launch', `data-primary data-id="${esc(id)}"`) + extra + back(false);
-    return `<button class="fm-btn fm-nav fm-launchoff" data-act="launchlocked" data-id="${esc(id)}" aria-disabled="true">Launch</button>${back(true)}<span class="fm-hint fm-lockrule" data-msg>${esc(rule)}</span>`;
+    return 'Locked: complete mission ' + ((m.index || 1) - 1) + (prev ? ' (' + prev.name + ')' : '') + ' first.';
   }
 
-  /** Compact briefing for a challenge card: the one rule in large type, then the short brief and the medal lines. */
-  function challengeBrief(id, d) {
-    const K = CARD_KINDS[d.kind] || CARD_KINDS.challenge, free = d.kind === 'race' || d.kind === 'arcade';
-    const c = free ? cardRowOf(id) : challengeList().find(x => x.id === id) || {};
-    const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
-    const brief = (d.briefing || []).filter(p => p && !/^Win: /.test(p)).map(p => `<p>${esc(nb(p))}</p>`).join('');
-    const rl = d.rules || {};
-    let objH = '';
-    for (const o of d.objectives || []) if (!o.hidden) objH += `<li class="${o.kind === 'bonus' ? 'fm-bonus' : ''}">${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(nb(o.text))}</li>`;
-    const ml = d.medalLines;
-    const medalsH = free ? (ml ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => ml[k] != null ? `<b>${medal(k)} ${esc(ml[k])}</b>` : '').join('')}</div>` : '')
-      : d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : '';
-    return `${header(K.word.toUpperCase() + ' // ' + K.letter + esc(d.index || ''), esc(cond[0]).toUpperCase())}
-      <div class="fm-panel fm-narrow fm-cbrief" style="width:min(900px,94vw)">
-        <p class="fm-kicker">${K.word} ${esc(d.index || '')}${rl.length ? ' // ' + esc(rl.length) : ''}</p>
-        <h1 class="fm-big">${esc(d.name || id)}</h1>
-        ${d.tagline ? `<p class="fm-tagline">${esc(d.tagline)}</p>` : ''}
-        <div class="fm-rulebox fm-rulebig"><span class="fm-rulelab">${d.kind === 'race' ? 'The course' : d.kind === 'arcade' ? 'How it works' : 'The rule'}</span><b>${esc(nb(d.rule || ''))}</b></div>
-        <div class="fm-btext">${brief}</div>
-        ${objH ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objH}</ul>` : ''}
-        <table class="fm-facts">
-          ${rl.lose ? `<tr><td>Ends if</td><td>${esc(nb((rl.lose || []).map(cap).join('; ')))}</td></tr>` : ''}
-          <tr><td>Conditions</td><td>${esc(cond[0])}${cond[1] ? ` <small>${esc(cond[1])}</small>` : ''}</td></tr>
-          <tr><td>${free ? 'Drones' : 'Spare drones'}</td><td>${esc(d.airframes == null ? 1 : Number.isFinite(d.airframes) ? d.airframes : 'Unlimited')}</td></tr>
-          ${c.bestStat || c.best ? `<tr><td>Your best</td><td>${medal(c.medal)} ${esc(c.bestStat || fmt(c.best))}</td></tr>` : ''}
-        </table>
-        ${medalsH}
-        <div class="fm-row">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')))}<span class="fm-hint">${esc(touchOn() ? touchGround('On the ground') : rateMode() ? `On the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `On the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span></div>
-      </div>${hints('back')}`;
+  // ---- picture tiles: missions, challenges, races and arcade modes all pick the same way. The tile shows the place,
+  // the number and name, and a medal or a lock; the foot of the page tells the rest about the one that is selected.
+  const sceneOf = id => new URL('./img/scenes/' + id + '.jpg', import.meta.url).href;
+  let picked = {};     // tab -> id of the selected tile
+  const rowOf = id => (isFree(id) ? cardRowOf(id) : isChallenge(id) ? challengeList().find(x => x.id === id) : campaignList(packOf(id)).find(x => x.id === id)) || {};
+  function tiles(list) {
+    const cur = pickedOf(list);
+    return `<div class="fm-tiles" data-n="${list.length}">${list.map((m, i) => {
+      const lock = m.unlocked === false, n = m.index || String(m.id || '').replace(/^\D+/, '') || i + 1;
+      return `<button class="fm-tile fm-nav${lock ? ' fm-locked' : ''}${m.id === cur ? ' fm-cur' : ''}" data-act="brief" data-id="${esc(m.id)}">
+        <span class="fm-pic"><img src="${sceneOf(m.id)}" alt="" onerror="this.remove()"></span>
+        <span class="fm-tname"><span>${esc(n)}&ensp;${esc(m.name)}</span>${lock ? LOCK_ICON : medal(m.medal)}</span></button>`;
+    }).join('')}</div>`;
+  }
+  /** The selected tile of a list: the one looked at last, else the next one to fly. */
+  function pickedOf(list) {
+    if (list.some(m => m.id === picked[packSel])) return picked[packSel];
+    const next = list.find(m => m.unlocked !== false && !m.done) || list[0];
+    return next ? next.id : null;
+  }
+  /** What the foot says about a mission or card. */
+  function stripInfo(id) {
+    const d = missionById(id) || {}, m = rowOf(id), lock = lockRule(id), cond = CONDITIONS[d.conditions || m.conditions];
+    const free = isFree(id), line = isChallenge(id) || d.kind === 'arcade' ? d.rule : m.tagline || d.tagline;
+    const meta = [];
+    if (d.kind === 'race' && d.medalLines) meta.push(`Gold ${esc(d.medalLines.gold)}, silver ${esc(d.medalLines.silver)}, bronze ${esc(d.medalLines.bronze)}`);
+    else { if (d.rules && d.rules.length) meta.push(esc(cap(d.rules.length))); if (cond) meta.push(esc(cond[0] + (free ? '' : ': ' + cond[1].charAt(0).toLowerCase() + cond[1].slice(1)))); }
+    if (m.bestStat || m.best) meta.push('Best ' + esc(m.bestStat || fmt(m.best)));
+    if (m.attempts) meta.push(m.attempts === 1 ? '1 try' : m.attempts + ' tries');
+    if (m.assistOffered) meta.push('Reduced threat available');
+    if (m.unlockedBy === 'attempts' || m.assistUnlock) meta.push('Unlocked after 3 attempts');
+    return `<h2 class="fm-h2">${esc(d.name || id)}</h2><p>${esc(nb(line || ''))}</p><p class="fm-small">${lock ? `<span class="fm-warn">${esc(lock)}</span>` : meta.map(t => `<span>${t}</span>`).join('')}</p>`;
+  }
+  /** Select a tile: brackets on it, its details in the foot, and the Briefing button opens it. */
+  function pickTile(id) {
+    if (picked[packSel] === id && root.querySelector('.fm-tile.fm-cur')?.dataset.id === id) return;
+    picked[packSel] = id;
+    for (const t of root.querySelectorAll('.fm-tile')) t.classList.toggle('fm-cur', t.dataset.id === id);
+    const s = root.querySelector('[data-strip]'), b = root.querySelector('.fm-acts [data-act="brief"]');
+    if (s) s.innerHTML = stripInfo(id);
+    if (b) b.dataset.id = id;
   }
 
   /** The Long Watch tab of a map page: what it is on this map and the personal bests there. */
   function lwSection(mapId, rows) {
     const m = mapInfo(mapId), names = (m.sites || []).map(x => x.name);
     const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('');
-    return `<div class="fm-lwcard">
-        <p class="fm-kicker">Endless waves on ${esc(m.name)}</p>
-        <p class="fm-sub">Hold ${esc(list || 'the sites')} against wave after wave. The watch ends when a site falls; every few waves a heavier raid comes in.</p>
-        <h3 class="fm-h3">Personal bests on ${esc(m.name)}</h3>
+    return `<div class="fm-lw"><div>
+        <h2 class="fm-h2">Endless waves</h2>
+        <p>Hold ${esc(list || 'the sites')} against wave after wave. The watch ends when a site falls; every few waves a heavier raid comes in.</p>
+        <h3 class="fm-h3">Your best watches</h3>
         ${bestsTable(rows || lwBestsFor(mapId), -1)}
-      </div>`;
-  }
-  function chalCards(list) {
-    const allLocked = list.length && list.every(c => !c.unlocked);
-    let cards = '';
-    for (const c of list) {
-      const lock = !c.unlocked, n = String(c.id || '').replace(/^c/i, '');
-      cards += `<button class="fm-card fm-chal fm-nav${lock ? ' fm-locked' : ''}${c.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(c.id)}">
-          <span class="fm-num">C${esc(n)}</span>
-          <span class="fm-cname">${esc(c.name)}</span>
-          <span class="fm-crule">${esc(nb(c.rule || ''))}</span>
-          <span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>
-          <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span>${allLocked ? '' : `<span class="fm-funlock">${esc(c.lockText || '')}</span>`}` : medal(c.medal) + `<span class="fm-cbest">${c.bestStat ? esc(c.bestStat) : c.best ? 'BEST ' + fmt(c.best) : c.done ? 'DONE' : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}`}</span>
-        </button>`;
-    }
-    return `<p class="fm-sub">Short runs of two to three minutes, one airframe, one rule. Break the rule and the card ends at once.</p>
-        ${allLocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(list[0].lockText || 'not open yet')}</p>` : ''}
-        <div class="fm-cards">${cards}</div>`;
-  }
-
-  /** Race and arcade cards: always open; the foot shows your medal and best (a time, points, catches). */
-  function freeCards(list, kind) {
-    let cards = '';
-    for (const c of list) {
-      cards += `<button class="fm-card fm-chal fm-nav${c.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(c.id)}">
-          <span class="fm-num">${kind === 'race' ? 'R' : 'A'}${esc(c.index || '')}</span>
-          <span class="fm-cname">${esc(c.name)}</span>
-          <span class="fm-crule">${kind === 'race' && c.medalLines ? `Gold ${esc(c.medalLines.gold)} // silver ${esc(c.medalLines.silver)}` : esc(nb(c.rule || ''))}</span>
-          <span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>
-          <span class="fm-cfoot">${medal(c.medal)}<span class="fm-cbest">${c.bestStat ? 'BEST ' + esc(c.bestStat) : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}</span>
-        </button>`;
-    }
-    const sub = kind === 'race' ? 'Ring courses against the clock. The clock starts at ring 1; your best run flies beside you as a ghost next time. Medals are times.'
-      : 'Modes built for a quick run: chase points, runners or hunters, or just fly. Always open.';
-    return `<p class="fm-sub">${sub}</p><div class="fm-cards">${cards}</div>`;
+      </div><span class="fm-pic"><img src="${imgOf(mapId)}" alt="" onerror="this.remove()"></span></div>`;
   }
 
   function failText(r) {
@@ -455,74 +448,65 @@ export function createMenus(game) {
   }
 
   // ------------------------------------------------------------ views
+  let briefPane = 'main', briefId = null;     // the briefing's right side: main | text (the full briefing) | keys
+  const PANES = [['text', 'Full briefing'], ['keys', 'Controls']];
+  const listItem = (label, status, act, extra = '') => `<button class="fm-item fm-nav" data-act="${act}" ${extra}><span>${label}</span>${status ? `<small>${status}</small>` : ''}</button>`;
+  const bigItem = (label, status, act, extra = '') => `<button class="fm-item fm-hero fm-nav" data-act="${act}" ${PRIMARY} ${extra}><span>${label}</span>${status ? `<small>${status}</small>` : ''}</button>`;
+  const stat = (value, label, hi) => `<div class="fm-num${hi ? ' fm-hi' : ''}"><b>${value}</b><span>${label}</span></div>`;
+  function objList(list) {
+    let h = '';
+    for (const o of list || []) {
+      if (!o || o.state === 'hidden') continue;
+      const s = o.state === 'done' ? 'done' : o.state === 'failed' ? 'failed' : 'open';
+      h += `<li class="fm-o-${s}"><span>${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(nb(o.text))}</span><b>${o.note || ''}</b></li>`;
+    }
+    return h;
+  }
   const views = {
     title() {
-      const list = campaignList();
-      const done = list.filter(m => m.done).length, medals = list.filter(m => m.medal).length;
-      const next = list.find(m => m.unlocked && !m.done) || list[0];
-      const tw = GAME_TITLE.trim().split(/\s+/), tLast = tw.pop();
-      const ch = challengeList(), chDone = ch.filter(c => c.done).length, chOpen = ch.some(c => c.unlocked);
-      const maps = mapsList(), am = mapInfo(activeMap());
-      let allDone = 0, allTotal = 0;
-      for (const p of packList() || []) { allDone += p.done || 0; allTotal += p.total || 0; }
-      if (!allTotal) { allDone = done; allTotal = list.length; }
-      const firstRun = !list.some(m => m.done) && !allDone;
-      return `${header('GROUND STATION', 'LINK STANDBY')}
-      <div class="fm-panel fm-title">
-        <p class="fm-kicker">Air defence // interceptor drone</p>
-        <h1 class="fm-h1 fm-brandh">${markSvg('fm-mark', osd)}<span>${tw.length ? esc(tw.join(' ')) + ' <em>' + esc(tLast) + '</em>' : esc(tLast)}</span></h1>
-        <p class="fm-premise">Hostile drones are raiding a quiet mountain valley. You fly a first-person interceptor: take off from a launch pad, hunt them down and <b>ram</b> them out of the sky before they reach what you defend. Land back on a pad to recharge.</p>
-        <nav class="fm-menu">
-          ${firstRun ? btn(`Play <small>Start with ${esc((list[0] && list[0].name) || 'First Light')} on ${esc(mapInfo('valley').name)}</small>`, 'firstrun', 'data-primary data-id="' + esc((list[0] && list[0].id) || 'm1') + '"')
-            : btn(`Play <small>${maps.length} maps - ${allDone}/${allTotal} missions done${next && !next.done ? ' - next: ' + esc(next.name) : ''}</small>`, 'play', 'data-primary')}
-          ${btn(`Long Watch <small>endless waves on ${esc(am.name)}</small>`, 'longwatch')}
-          ${ch.length ? btn(`Challenges <small>${chOpen ? `${chDone}/${ch.length} cleared, one rule each` : esc((ch[0] && ch[0].lockText) || 'locked')}</small>`, 'challenges') : ''}
-          ${btn(`Races and arcade <small>ring courses, Blitz, Pursuit, Duel, free flight</small>`, 'races')}
-          ${game.hangar ? btn(`Hangar <small>airframe: ${esc(frameName())}</small>`, 'hangar') : ''}
-          ${btn('Settings <small>flight mode, comfort, sound, look</small>', 'settings')}
-          ${btn(`Controls <small>${touchOn() ? 'touch, keyboard and gamepad' : 'keyboard and gamepad'}</small>`, 'controls')}
-          <div class="fm-foot fm-navstats">
-            <div class="fm-best"><b>${fmt(bestScore())}</b><span>Long Watch best</span></div>
-            <div class="fm-best"><b>${medals}/${list.length}</b><span>Medals</span></div>
-          </div>
+      const list = campaignList(), next = list.find(m => m.unlocked && !m.done);
+      const ch = challengeList(), am = mapInfo(activeMap()), lw = lwBestsFor(activeMap()).reduce((a, r) => Math.max(a, r.wave || 0), 0);
+      let allDone = 0;
+      for (const p of packList() || []) allDone += p.done || 0;
+      const firstRun = !allDone && !list.some(m => m.done), first = list[0] || { id: 'm1', name: 'First Light' };
+      return `<div class="fm-page fm-p-title fm-scroll">
+        <header class="fm-logo">${markSvg('fm-mark')}<h1>${esc(GAME_TITLE)}</h1></header>
+        <nav class="fm-list">
+          ${firstRun ? bigItem('Play', 'First mission: ' + esc(first.name), 'firstrun', `data-id="${esc(first.id)}"`) : bigItem('Play', next ? 'Next mission: ' + esc(next.name) : 'Choose a map', 'play')}
+          ${firstRun ? '<p class="fm-premise">Take off, hunt down the raiders and ram them out of the sky before they reach what you defend.</p>' : ''}
+          ${listItem('Long Watch', lw ? 'Best wave ' + lw : 'Endless waves on ' + esc(am.name), 'longwatch')}
+          ${ch.length ? listItem('Challenges', ch.some(c => c.unlocked) ? `${ch.filter(c => c.done).length} of ${ch.length} cleared` : esc(ch[0].lockText || 'Locked'), 'challenges') : ''}
+          ${listItem('Races and arcade', '', 'races')}
+          ${game.hangar ? listItem('Hangar', 'Flying ' + esc(frameName()), 'hangar') : ''}
+          <div class="fm-minor">${btn('Settings', 'settings')}${btn('Controls', 'controls')}</div>
         </nav>
-      </div>${hints()}`;
+        ${keys([['Click', 'or Enter to select'], ['&uarr; &darr;', 'to move']])}
+      </div>`;
     },
 
     maps(data) {
-      const act0 = activeMap();
       // a first-time player: the first mission's map carries a "Start here" tag and takes the focus
       const fid = data && data.first, fm = fid ? missionById(fid) : null, fMap = fm ? (missionMapOf(fid) || 'valley') : null;
-      let cards = '';
-      for (const m of mapsList()) {
+      const cards = mapsList().map(m => {
         let d = 0, t = 0; for (const p of packsFor(m.id)) { d += p.done || 0; t += p.total || 0; }
-        const lw = lwBestsFor(m.id), wave = lw.reduce((a, r) => Math.max(a, r.wave || 0), 0);
-        const first = fMap === m.id;
-        cards += `<button class="fm-card fm-mapcard fm-nav" data-act="map" data-id="${esc(m.id)}"${first ? ' data-first' : ''}>
-          <span class="fm-mapimg"><img src="${imgOf(m.id)}" alt="" onerror="this.remove()"><span class="fm-maptag">${m.id === act0 ? 'LOADED' : 'LOADS ON LAUNCH'}</span>${first ? `<span class="fm-starthere">Start here: ${esc(fm.name)}</span>` : ''}</span>
-          <span class="fm-cname">${esc(m.name)}</span>
-          <span class="fm-tag">${esc(m.description || '')}</span>
-          <span class="fm-msites">${(m.sites || []).map(x => `<i>${esc(x.name)}</i>`).join('')}</span>
-          <span class="fm-cfoot"><span class="fm-cbest">MISSIONS ${d}/${t}</span><span class="fm-cbest">LONG WATCH ${wave ? 'BEST WAVE ' + wave : 'NOT FLOWN'}</span></span>
+        const wave = lwBestsFor(m.id).reduce((a, r) => Math.max(a, r.wave || 0), 0), first = fMap === m.id;
+        return `<button class="fm-tile fm-maptile fm-nav" data-act="map" data-id="${esc(m.id)}"${first || (!fMap && m.id === activeMap()) ? ' data-first' : ''}>
+          <span class="fm-pic"><img src="${imgOf(m.id)}" alt="" onerror="this.remove()">${first ? `<span class="fm-tag">Start here: ${esc(fm.name)}</span>` : ''}</span>
+          <span class="fm-tname"><span>${esc(m.name)}</span></span>
+          <span class="fm-tdesc">${esc(m.description || '')}</span>
+          <span class="fm-tmeta"><span>${d} of ${t} missions done</span><span>${wave ? 'Long Watch: best wave ' + wave : 'Long Watch: not flown'}</span></span>
         </button>`;
-      }
-      return `${header('PLAY // CHOOSE A MAP', 'LOADED: ' + esc(mapInfo(act0).name).toUpperCase())}
-      <div class="fm-panel fm-wide">
-        <p class="fm-sub">Each map has its own missions and its own Long Watch. A map other than the loaded one takes a few seconds to load when you launch.</p>
-        <div class="fm-cards fm-mapcards">${cards}</div>
-        <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
-      </div>${hints('back')}`;
+      }).join('');
+      return page('maps', { title: 'Choose a map', body: `<div class="fm-maptiles">${cards}</div>`,
+        info: '<p>Each map has its own missions, races and Long Watch.</p>', acts: btn('Back', 'title', 'data-back') });
     },
 
     loading(data) {
       const m = mapInfo((data && data.map) || 'valley');
-      return `${header('LINK // RETUNING', 'LOADING')}
-      <div class="fm-panel fm-narrow fm-loading" style="width:min(560px,92vw)">
-        ${markSvg('fm-mark fm-loadmark', osd)}
-        <h1 class="fm-big">Loading ${esc(m.name)}</h1>
-        <p class="fm-sub">${data && data.mission === 'endless' ? 'Long Watch starts as soon as the map is up.' : 'The map loads fresh: a few seconds.'}</p>
-        <div class="fm-loadbar"><i></i></div>
-      </div>`;
+      return `<div class="fm-page fm-p-loading">${markSvg('fm-mark')}
+        <h1 class="fm-h1">Loading ${esc(m.name)}</h1>
+        <p>${data && data.mission === 'endless' ? 'Long Watch starts as soon as the map is up.' : 'This takes a few seconds.'}</p>
+        <div class="fm-loadbar"><i></i></div></div>`;
     },
 
     missions(data) {
@@ -532,203 +516,133 @@ export function createMenus(game) {
       const mp = mapInfo(mapSel), here = mapSel === activeMap();
       const packs = packsFor(mapSel), chs = challengesFor(mapSel), rcs = racesFor(mapSel), arcs = arcadeFor(mapSel);
       const ids = packs.map(p => p.id).concat(['lw'], chs.length ? ['chal'] : [], rcs.length ? ['race'] : [], arcs.length ? ['arc'] : []);
-      if (!ids.some(x => String(x) === String(packSel))) packSel = packs.length ? packs[0].id : 'lw';
-      else packSel = ids.find(x => String(x) === String(packSel));
-      const pk = packs.find(p => p.id === packSel);
-      const list = pk ? campaignList(packSel) : [];
-      const tab = (label, sub, id, on, locked) => btn(`${esc(label)} <small>${sub}</small>`, 'pack', `data-id="${esc(id)}" role="tab" aria-selected="${on}"${on ? ' data-on' : ''}${locked ? ' data-lockedtab' : ''}`);
-      const lwB = lwBestsFor(mapSel), lwWave = lwB.reduce((a, r) => Math.max(a, r.wave || 0), 0);
-      const tabs = `<div class="fm-tabs" role="tablist">${packs.map(p => tab(p.name, p.unlocked ? p.done + '/' + p.total + ' done' : 'Locked: view only', p.id, p.id === packSel, !p.unlocked)).join('')}${tab('Long Watch', lwWave ? 'best wave ' + lwWave : 'endless waves', 'lw', packSel === 'lw')}${chs.length ? tab('Challenges', chs.filter(c => c.done).length + '/' + chs.length + ' cleared', 'chal', packSel === 'chal', chs.every(c => !c.unlocked)) : ''}${rcs.length ? tab('Races', rcs.length + ' ring courses', 'race', packSel === 'race') : ''}${arcs.length ? tab('Arcade', arcs.length + ' modes', 'arc', packSel === 'arc') : ''}</div>`;
-      let body = '';
-      if (packSel === 'lw') body = lwSection(mapSel, lwB);
-      else if (packSel === 'chal') body = chalCards(chs);
-      else if (packSel === 'race') body = freeCards(rcs, 'race');
-      else if (packSel === 'arc') body = freeCards(arcs, 'arcade');
-      else {
-      let cards = '';
-      for (let li = 0; li < list.length; li++) {
-        const m = list[li], lock = !m.unlocked, pm = list[li - 1];
-        const netUnlock = !lock && pm && !pm.done && (pm.fails || 0) >= 3; // the safety net opened it
-        // locked cards stay readable (name, pitch, conditions) and open their briefing with Launch disabled
-        cards += `<button class="fm-card fm-nav${lock ? ' fm-locked' : ''}${m.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(m.id)}">
-          <span class="fm-num">${String(m.index || '').padStart(2, '0')}</span>
-          <span class="fm-cname">${esc(m.name)}</span>
-          <span class="fm-tag">${esc(m.tagline || '')}</span>
-          <span class="fm-ccond">${esc(condName(m))}</span>
-          ${lock ? `<span class="fm-tag fm-note fm-lockrule">${esc(lockRule(m.id) || 'Locked')}</span>` : m.ruleLocked ? '<span class="fm-tag fm-note fm-testnote">Open for testing</span>' : ''}
-          <span class="fm-cfoot">${lock ? '<span class="fm-lock">LOCKED</span>' : medal(m.medal) + `<span class="fm-cbest">${m.best ? 'BEST ' + fmt(m.best) : m.done ? 'DONE' : 'NEW'}</span>${m.attempts ? `<span class="fm-cbest">TRIES ${m.attempts}</span>` : ''}`}</span>
-          ${netUnlock || m.unlockedBy === 'attempts' || m.assistUnlock ? '<span class="fm-tag fm-note">Unlocked after 3 attempts</span>' : ''}
-          ${m.assistOffered ? '<span class="fm-tag fm-note fm-assistnote">Reduced threat available</span>' : ''}
-        </button>`;
-      }
-      body = `${pk && !pk.unlocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(pk.lockText || 'not open yet')}. Every mission can be read; none can be launched yet.</p>` : ''}
-        <div class="fm-cards">${cards}</div>`;
-      }
-      const tabName = packSel === 'lw' ? 'LONG WATCH' : packSel === 'chal' ? 'CHALLENGES' : packSel === 'race' ? 'RACES' : packSel === 'arc' ? 'ARCADE' : packs.length > 1 ? String((pk && pk.name) || 'Campaign').toUpperCase() + ' // SELECT MISSION' : 'SELECT MISSION';
-      return `${header(esc(mp.name).toUpperCase() + ' // ' + esc(tabName), here ? 'MAP LOADED' : 'LOADS ON LAUNCH')}
-      <div class="fm-panel fm-wide fm-mapview">
-        ${tabs}
-        ${body}
-        <div class="fm-row">${packSel === 'lw' ? btn('Start watch', 'lwstart', `data-primary data-map="${esc(mapSel)}"`) : ''}${btn('Maps', 'play', 'data-back')}<span class="fm-hint" data-msg>${here ? '' : esc(mp.name) + ' loads when you launch.'}</span></div>
-      </div>${hints('maps')}`;
+      packSel = ids.find(x => String(x) === String(packSel)) ?? (packs.length ? packs[0].id : 'lw');
+      const pk = packs.find(p => p.id === packSel), lwB = lwBestsFor(mapSel), lwWave = lwB.reduce((a, r) => Math.max(a, r.wave || 0), 0);
+      const tab = (label, sub, id, locked) => `<button class="fm-tab fm-nav" data-act="pack" data-id="${esc(id)}" role="tab" aria-selected="${id === packSel}"${id === packSel ? ' data-on' : ''}>${esc(label)}<small>${sub}</small>${locked ? LOCK_ICON : ''}</button>`;
+      const tabs = `<div class="fm-tabs" role="tablist">${packs.map(p => tab(p.name, p.done + '/' + p.total, p.id, !p.unlocked)).join('')}${tab('Long Watch', lwWave ? 'Wave ' + lwWave : 'Endless', 'lw')}${chs.length ? tab('Challenges', chs.filter(c => c.done).length + '/' + chs.length, 'chal', chs.every(c => !c.unlocked)) : ''}${rcs.length ? tab('Races', rcs.length, 'race') : ''}${arcs.length ? tab('Arcade', arcs.length, 'arc') : ''}</div>`;
+      const lw = packSel === 'lw', list = lw ? [] : packSel === 'chal' ? chs : packSel === 'race' ? rcs : packSel === 'arc' ? arcs : pk ? campaignList(packSel) : [];
+      const cur = pickedOf(list), loads = here ? '' : `${esc(mp.name)} loads when you start.`;
+      return page('missions', { title: esc(mp.name), tabs, body: lw ? lwSection(mapSel, lwB) : tiles(list),
+        info: lw ? `<p>${loads}</p>` : cur ? stripInfo(cur) : '',
+        acts: btn('Maps', 'play', 'data-back') + (lw ? btn('Start watch', 'lwstart', `${PRIMARY} data-map="${esc(mapSel)}"`) : cur ? btn('Briefing', 'brief', `${PRIMARY} data-id="${esc(cur)}"`) : ''),
+        keys: [['Enter', lw ? 'start' : 'briefing'], ['Q E', 'change tab'], ['Esc', 'maps']] });
     },
 
     briefing(data) {
-      const id = (data && data.id) || 'm1';
-      const d = missionById(id) || {};
+      const id = (data && data.id) || 'm1', d = missionById(id) || {};
+      if (briefId !== id) { briefId = id; briefPane = 'main'; }
       mapSel = missionMapOf(id) || activeMap();
-      if (d.kind === 'challenge' || d.kind === 'race' || d.kind === 'arcade') { packSel = CARD_KINDS[d.kind].tab; return challengeBrief(id, d); }
-      packSel = d.pack != null ? d.pack : 1;
-      const launch = padById((d.pads || [])[0]);
-      const cond = CONDITIONS[d.conditions] || [d.conditions || 'Day', ''];
-      const paras = d.briefing && d.briefing.length ? d.briefing
-        : [d.tagline ? d.tagline + '.' : '', 'Arm on the pad, lift off and follow the objective markers. Ram hostiles at speed: slow bumps damage you. Land on a pad to recharge.'];
-      const objs = d.objectives || [];
-      let objH = '';
-      for (const o of objs) if (!o.hidden) objH += `<li class="${o.kind === 'bonus' ? 'fm-bonus' : ''}">${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(nb(o.text))}</li>`;
-      if (!objH) objH = '<li>Objectives are given over the radio once you are airborne.</li>';
-      const sites = (d.sites || []).map(s => (LAYOUT.sites[s] && LAYOUT.sites[s].name) || s).join(', ');
-      const rows = [
-        ['Conditions', esc(cond[0]) + (cond[1] ? ` <small>${esc(cond[1])}</small>` : '')],
-        ['Launch', launch ? esc(launch.name) + ` <small>${esc(launch.label || '')}</small>` : '-'],
-        (d.pads || []).length > 1 ? ['Pads', (d.pads || []).map(p => esc((padById(p) || {}).name || p)).join(' / ')] : null,
-        sites ? ['Defend', esc(sites)] : null,
-        d.airframes != null && d.airframes !== Infinity ? ['Spare drones', String(d.airframes)] : null,
-        d.par && d.par.time ? ['Par time', clock(d.par.time)] : null,
-      ].filter(Boolean);
-      const brief = paras.filter(p => p && !(d.rules && /^Win: /.test(p))).map(p => `<p>${esc(nb(p))}</p>`).join('');
-      const ctl = ctlRows();
+      const K = CARD_KINDS[d.kind], free = d.kind === 'race' || d.kind === 'arcade', row = rowOf(id);
+      packSel = K ? K.tab : d.pack != null ? d.pack : 1;
+      picked[packSel] = id;
+      const cond = CONDITIONS[d.conditions] || [cap(d.conditions || 'Day'), ''], R = d.rules || {};
+      // the time limit and the drone count have their own places, so the losing list keeps to what is special here
+      const lose = (R.lose || []).map(String), limit = lose.map(t => /not done after ([\d:]+)/.exec(t)).find(Boolean);
+      const special = lose.filter(t => !/not done after|airframes? (is )?lost$/.test(t));
+      const drones = d.airframes == null ? 1 : d.airframes;
+      const fact = (h, t) => `<div><h3>${h}</h3><p>${t}</p></div>`;
+      const facts = [fact(esc(cond[0]), esc(cond[1])),
+        fact(esc(cap(R.length || 'No set length')), (Number.isFinite(drones) ? drones + (drones === 1 ? ' drone' : ' drones') : 'Unlimited drones') + (limit ? ', ' + limit[1] + ' limit' : '')),
+        fact('You lose if', esc(nb(special.length ? cap(special.join('; ')) : drones === 1 ? 'You lose the drone' : 'You lose every drone')))].join('');
+      const objs = (d.objectives || []).filter(o => !o.hidden), li = k => objs.filter(o => (o.kind === 'bonus') === k).map(o => `<li>${esc(nb(o.text))}</li>`).join('');
+      const ml = d.medalLines || d.medals, medals = ml ? `<p class="fm-medals">${MEDALS.slice().reverse().map(k => ml[k] != null ? `<span>${medal(k)} ${typeof ml[k] === 'number' ? fmt(ml[k]) : esc(ml[k])}</span>` : '').join('')}${row.bestStat || row.best ? `<span>Your best ${esc(row.bestStat || fmt(row.best))}</span>` : ''}</p>` : '';
+      const paras = d.briefing && d.briefing.length ? d.briefing : ['Arm on the pad, lift off and follow the objective markers. Ram hostiles at speed: slow bumps damage you. Land on a pad to recharge.'];
       const idea = d.newIdea || NEW_IDEA[id];
-      const geo = mapGeometry(id, d);
-      const rules = d.rules ? `<div class="fm-rules"><div><b>Win</b><span>${esc(nb(cap(d.rules.win)))}</span></div><div><b>Lose</b><span>${esc(nb((d.rules.lose || []).map(cap).join('; ')))}</span></div>${d.rules.length ? `<div><b>Length</b><span>${esc(nb(cap(d.rules.length)))}</span></div>` : ''}</div>` : '';
-      let lg = '';
-      for (const r of geo.routes) lg += `<span style="color:${r.color}"><i class="lg-route"></i><em style="color:var(--col);font-style:normal">${esc(r.label)}</em></span>`;
-      if (geo.points.some(p => p.kind === 'gate')) lg += '<span><i class="lg-gate"></i>Rings</span>';
-      return `${header('BRIEFING // MISSION ' + String(d.index || '').padStart(2, '0'), esc(cond[0]).toUpperCase())}
-      <div class="fm-panel fm-wide fm-brief"><div class="fm-bgrid">
-        <div class="fm-bcol">
-          <p class="fm-kicker">Mission ${esc(d.index || '')}</p>
-          <h1 class="fm-big">${esc(d.name || id)}</h1>
-          ${d.tagline ? `<p class="fm-tagline">${esc(d.tagline)}</p>` : ''}
-          ${idea ? `<p class="fm-new"><b>New:</b> ${esc(idea)}</p>` : ''}
-          <h3 class="fm-h3">Objectives</h3>
-          <ul class="fm-objs">${objH}</ul>
-          <div class="fm-btext fm-btop">${brief}</div>
-          ${rules}
-          <table class="fm-facts">${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</table>
-          ${d.medals ? `<div class="fm-medals"><span>Medals</span>${MEDALS.map(k => d.medals[k] != null ? `<b>${medal(k)} ${fmt(d.medals[k])}</b>` : '').join('')}</div>` : ''}
+      const pane = briefPane === 'keys' ? controlsTable()
+        : briefPane === 'text' ? `<div class="fm-text">${paras.filter(p => p && !(d.rules && /^Win: /.test(p))).map(p => `<p>${esc(nb(p))}</p>`).join('')}${R.win ? `<p><b>To win:</b> ${esc(nb(R.win))}.</p>` : ''}${lose.length ? `<p><b>You lose if:</b> ${esc(nb(lose.join('; ')))}.</p>` : ''}</div>`
+        : `${K && d.rule ? `<p class="fm-rule">${esc(nb(d.rule))}</p>` : idea ? `<p class="fm-rule">${esc(nb(cap(idea)))}</p>` : ''}
+          <div class="fm-objs"><div><h2 class="fm-h3">Objectives</h2><ul>${li(false) || '<li>Given over the radio once you are airborne</li>'}</ul></div>${li(true) ? `<div><h2 class="fm-h3">Bonus</h2><ul>${li(true)}</ul></div>` : ''}</div>
+          <div class="fm-facts">${facts}</div>${medals}`;
+      const rule = lockRule(id), back = p => btn(K ? K.list : 'Missions', 'missions', 'data-back' + (p ? ' ' + PRIMARY : ''));
+      return `<div class="fm-page fm-p-briefing">
+        <div class="fm-mapbox"><canvas class="fm-map" data-map="${esc(id)}" role="img" aria-label="Map of the mission"></canvas></div>
+        <div class="fm-side">
+          <header><p class="fm-n${K ? ' fm-kind' : ''}">${K ? K.word + ' ' : ''}${esc(d.index || '')}</p><h1 class="fm-title">${esc(d.name || id)}</h1><p class="fm-tagline">${esc(d.tagline || '')}</p></header>
+          <div class="fm-pane fm-scroll">${pane}</div>
+          <nav class="fm-links">${PANES.map(([k, l]) => btn(briefPane === k ? 'Objectives' : l, 'bpane', `data-link data-id="${k}"`)).join('')}${assistOffered(id) ? btn(assistLabel(), 'assist', 'data-link' + (game.campaign.assist ? ' data-on' : '')) : ''}</nav>
+          <div class="fm-launch">${rule ? `<p class="fm-warn" data-msg>${esc(rule)}</p>` : btn('Launch', 'launch', `${PRIMARY} data-id="${esc(id)}"`)}
+            ${game.hangar ? `<button class="fm-drone fm-nav" data-act="hangar" data-from="briefing" data-id="${esc(id)}"><span data-thumb="${esc(game.hangar.selected)}"></span><span><b>${esc(frameName())}</b>Change</span></button>` : ''}
+            ${back(!!rule)}</div>
+          ${rule ? '' : `<p class="fm-small fm-ground">${esc(groundHint())}</p>`}
         </div>
-        <div class="fm-bcol fm-mapcol">
-          <canvas class="fm-map" width="560" height="560" data-map="${esc(id)}"></canvas>
-          <div class="fm-legend"><span><i class="lg-pad lg-launch"></i>Launch pad</span><span><i class="lg-pad"></i>Pad</span><span><i class="lg-site lg-def"></i>Defend</span><span><i class="lg-water"></i>${ACTIVE_MAP && ACTIVE_MAP.water && ACTIVE_MAP.water.sea ? 'Sea / creek' : 'River / lake'}</span>${lg}</div>
-          ${controlsCompact(ctl)}
-        </div></div>
-        <div class="fm-row fm-span">${launchRow(id, p => btn('Back', 'missions', 'data-back' + (p ? ' data-primary' : '')), game.hangar ? `<span class="fm-frameline">Airframe: <b>${esc(frameName())}</b>${btn('Change', 'hangar', `data-small data-from="briefing" data-id="${esc(id)}"`)}</span>` : '')}${assistOffered(id) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}<span class="fm-hint">${esc(touchOn() ? touchGround('You start on the ground') : rateMode() ? `You start on the ground: ${kl('arm')} to arm, then raise the throttle (${kl('forward')}).` : `You start on the ground: ${kl('arm')} to arm, hold ${kl('up')} to lift off.`)}</span><span class="fm-scrollhint">${touchOn() ? 'swipe to scroll' : '&uarr;&darr; / right stick: scroll'}</span></div>
-      </div>${hints('back')}`;
+        ${keys([['Enter', 'launch'], ['Esc', K ? K.list.toLowerCase() : 'missions']])}
+      </div>`;
     },
 
     pause() {
       const m = game.mission, d = m && m.def, camp = game.mode === 'campaign' && d && d.id !== 'endless';
-      let objs = '';
-      for (const o of (m && m.objectives) || []) {
-        if (!o || o.state === 'hidden') continue;
-        objs += `<li class="fm-o-${esc(o.state)}${o.kind === 'bonus' ? ' fm-bonus' : ''}"><span class="fm-ostate">${o.state === 'done' ? 'DONE' : o.state === 'failed' ? 'FAILED' : o.count ? esc(o.count) : o.progress != null ? pct(o.progress) + '%' : ''}</span>${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(o.text)}</li>`;
-      }
-      return `${header('LINK ON HOLD', camp ? ({ challenge: 'C', race: 'R', arcade: 'A' }[d.kind] || 'M') + esc(d.index) + ' ' + esc(d.name).toUpperCase() : 'LONG WATCH')}
-      <div class="fm-panel fm-narrow">
-        <p class="fm-kicker">${camp ? esc(d.name) : 'Long Watch'}${m && m.phase && m.phase.name ? ' // ' + esc(m.phase.name) : ''}</p>
-        <h1 class="fm-big">Paused</h1>
-        ${objs ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs fm-live">${objs}</ul>` : ''}
-        <nav class="fm-menu">
-          ${btn('Resume', 'resume', 'data-primary')}
-          ${btn('Restart', 'retry')}
-          ${btn('Settings', 'settings')}
-          ${btn('Controls', 'controls')}
-          ${game.audio && game.audio.toggleMute ? btn(muteLabel(), 'mute') : ''}
-          ${btn(camp ? 'Abort to missions' : 'Quit to title', camp ? 'abort' : 'title')}
+      const objs = objList(((m && m.objectives) || []).map(o => o && { ...o, note: o.state === 'done' ? 'Done' : o.state === 'failed' ? 'Failed' : o.count ? esc(o.count) : o.progress != null ? pct(o.progress) + '%' : '' }));
+      return `<div class="fm-page fm-p-pause fm-scroll">
+        <header class="fm-top"><h1 class="fm-h1">Paused</h1></header>
+        <nav class="fm-list">
+          ${bigItem('Resume', '', 'resume')}
+          ${listItem('Restart', '', 'retry')}
+          ${listItem('Settings', '', 'settings')}
+          ${listItem('Controls', '', 'controls')}
+          ${game.audio && game.audio.toggleMute ? listItem('Sound', muteText(), 'mute') : ''}
+          ${listItem(camp ? 'Quit to missions' : 'Quit to main menu', '', camp ? 'abort' : 'title')}
         </nav>
-      </div>${hints('resume')}`;
+        <section class="fm-now"><h2 class="fm-h2">${camp ? esc(d.name) : 'Long Watch'}</h2>${m && m.phase && m.phase.name ? `<p>${esc(m.phase.name)}</p>` : ''}${objs ? `<ul class="fm-olist">${objs}</ul>` : ''}</section>
+        ${keys([['Enter', 'select'], ['Esc', 'resume']])}
+      </div>`;
     },
 
     debrief(data) {
       const r = (data && data.result) || {};
       const d = missionById(r.missionId) || {};
       const ok = !!r.success, st = r.stats || {};
-      const reason = failText(r), cc = r.campaignComplete || (data && data.campaignComplete);
+      const cc = r.campaignComplete || (data && data.campaignComplete);
       const assist = r.assist || (game.campaign && game.campaign.assist);
       const missed = Array.isArray(r.missed) ? r.missed : [];
       const par = d.par && d.par.time;
       let integ = '';
       for (const id in r.integrity || {}) {
-        const v = r.integrity[id], nm = (LAYOUT.sites[id] && LAYOUT.sites[id].name) || id;
-        integ += `<div class="fm-ibar"><span>${esc(nm)}</span><i><b style="width:${pct(v)}%"></b></i><em>${pct(v)}%</em></div>`;
+        const v = r.integrity[id], nm = (LAYOUT.sites[id] && LAYOUT.sites[id].name) || cap(id);
+        integ += `<div class="fm-stat"><span>${esc(nm)}</span><b>${pct(v)}<small> %</small></b><i><b style="width:${pct(v)}%"></b></i></div>`;
       }
-      let objs = '';
-      for (const o of r.objectives || []) {
-        if (!o || o.state === 'hidden') continue;
-        const s = o.state === 'done' ? 'done' : o.state === 'failed' ? 'failed' : 'open';
-        objs += `<li class="fm-o-${s}${o.kind === 'bonus' ? ' fm-bonus' : ''}"><span class="fm-ostate">${s === 'done' ? 'DONE' : s === 'failed' ? 'FAILED' : 'MISSED'}</span>${o.kind === 'bonus' ? '<i>Bonus</i> ' : ''}${esc(o.text)}</li>`;
+      const objs = objList((r.objectives || []).map(o => o && { ...o, note: o.state === 'done' ? 'Done' : o.state === 'failed' ? 'Failed' : 'Missed' }));
+      const tag = (label, v) => `<span>${esc(label)} <b>${v}</b></span>`;
+      let skills = '', kills = '', total = 0, rating = '';
+      for (const k in st.skill || {}) {
+        const v = st.skill[k], n = typeof v === 'number' ? v : v && (v.count != null ? v.count : v.n);
+        if (n) skills += tag(SKILL_NAMES[k] || k, 'x' + n);
       }
-      let skills = '';
-      const sk = st.skill || {};
-      for (const k in sk) {
-        const v = sk[k], n = typeof v === 'number' ? v : v && (v.count != null ? v.count : v.n), pts = v && typeof v === 'object' ? v.points : null;
-        if (!n) continue;
-        skills += `<span><i>${esc(SKILL_NAMES[k] || k)}</i>x${n}${pts ? ' <small>+' + fmt(pts) + '</small>' : ''}</span>`;
-      }
-      let kills = '', total = 0;
-      const by = st.byType || {};
-      for (const k in by) { if (typeof by[k] !== 'number' || !by[k]) continue; total += by[k]; kills += `<span><i>${esc(TYPE_NAMES[k] || k)}</i>${by[k]}</span>`; }
-      const timeStr = clock(r.time) + (par && ok ? ` <small>par ${clock(par)}</small>` : '');
-      const under = par && r.time != null && r.time <= par;
-      let rating = '';
-      for (const p of r.ratingParts || []) rating += `<span><i>${esc(p.label)}</i>${fmt(p.points)}</span>`;
+      for (const k in st.byType || {}) { const n = st.byType[k]; if (typeof n !== 'number' || !n) continue; total += n; kills += tag(TYPE_NAMES[k] || k, n); }
+      for (const p of r.ratingParts || []) rating += tag(p.label, fmt(p.points));
       const rv = r.rating != null ? r.rating : r.score || 0;
       const medalNext = d.medals ? MEDALS.find(k => d.medals[k] != null && rv < d.medals[k]) : null;
       const kind = d.kind || r.kind, free = kind === 'race' || kind === 'arcade';
       const chal = kind === 'challenge' || free, broken = kind === 'challenge' && r.reason === 'rule';
       const K = CARD_KINDS[kind] || CARD_KINDS.challenge;
       const word = free ? (kind === 'race' ? 'Race' : 'Run') : chal ? 'Challenge' : 'Mission';
-      const ruleBox = kind === 'challenge' && d.rule ? `<div class="fm-rulebox${broken ? ' fm-broken' : ''}"><span class="fm-rulelab">The rule</span><b>${esc(nb(d.rule))}</b><span class="fm-rulestate">${broken ? 'Broken' : ok ? 'Kept' : 'Kept, but the card was lost'}</span></div>` : '';
-      return `${header('DEBRIEF // ' + (chal ? K.word.toUpperCase() + ' ' + K.letter + esc(d.index || '') : 'MISSION ' + String(d.index || '').padStart(2, '0')), ok ? word.toUpperCase() + ' COMPLETE' : broken ? 'RULE BROKEN' : word.toUpperCase() + ' FAILED')}
-      <div class="fm-panel fm-wide fm-debrief">
-        <div class="fm-dhead">
-          ${medal(r.medal, true)}
-          <div>
-            <p class="fm-kicker">${esc(d.name || r.missionId || 'Mission')}</p>
-            <h1 class="fm-big${ok ? '' : ' fm-bad'}">${ok ? word + ' complete' : broken ? 'Rule broken' : word + ' failed'}</h1>
-            ${assist ? '<span class="fm-tagbox">Reduced threat</span>' : ''}
-            <p class="fm-sub">${ok ? (r.medal ? esc(r.medal[0].toUpperCase() + r.medal.slice(1)) + ' medal' : d.medalLines ? 'No medal this time' : 'Flight logged') + (free ? (d.medalLines ? ' - medals ' + MEDALS.map(k => d.medalLines[k] != null ? esc(d.medalLines[k]) : '').filter(Boolean).join(' / ') : '') : '') + (!free && medalNext && d.medals ? ` - ${medalNext} at ${fmt(d.medals[medalNext])} (you: ${fmt(r.rating != null ? r.rating : r.score || 0)})` : '') : esc(reason)}</p>
-            ${r.tip ? `<p class="fm-tip">${esc(r.tip)}</p>` : ''}
-            ${!ok && assistOffered(r.missionId) ? '<p class="fm-tip">Struggling? Switch Reduced threat on below, then Retry.</p>' : ''}
-            ${missed.length && ok && !free ? `<ul class="fm-missed">${missed.map(x => `<li>For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(cap(x.part || ''))} ${x.have != null ? esc(fmtv(x.have)) + ' / ' + esc(fmtv(x.need)) : ''}${x.tip ? ' <small>' + esc(x.tip) + '</small>' : ''}</li>`).join('')}</ul>` : ''}
-          </div>
-        </div>
-        ${ruleBox}
-        <div class="fm-stats">
-          ${chal && r.stat ? `<div class="fm-stat fm-hi fm-statwide"><b>${esc(r.stat)}</b><span>This run</span></div>` : ''}
-          <div class="fm-stat${chal && r.stat ? '' : ' fm-hi'}"><b>${fmt(r.score)}</b><span>Score</span></div>
-          <div class="fm-stat"><b>${timeStr}</b><span>Time${par && ok ? (under ? ' - under par' : ' - over par') : ''}</span></div>
-          <div class="fm-stat"><b>${fmt(total)}</b><span>Drones downed</span></div>
-          <div class="fm-stat"><b>${fmt(st.rams)}</b><span>Rams${st.boostedRams ? ' (' + fmt(st.boostedRams) + ' boosted)' : ''}</span></div>
-          ${chal && r.stat ? '' : `<div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Drones lost</span></div>`}
-        </div>
-        <div class="fm-dcols">
-          <div>${objs ? `<h3 class="fm-h3">Objectives</h3><ul class="fm-objs">${objs}</ul>` : ''}</div>
-          <div>${integ ? `<h3 class="fm-h3">Site integrity</h3>${integ}` : ''}
-            ${rating && ok && !free ? `<h3 class="fm-h3">Rating ${fmt(r.rating)}${d.medals ? ' <small>medals ' + MEDALS.map(k => d.medals[k] != null ? fmt(d.medals[k]) : '').filter(Boolean).join(' / ') + '</small>' : ''}</h3><div class="fm-rating">${rating}</div>` : ''}
-            ${skills ? `<h3 class="fm-h3">Skill bonuses</h3><div class="fm-kills">${skills}</div>` : ''}
-            ${kills ? `<h3 class="fm-h3">Kills</h3><div class="fm-kills">${kills}</div>` : ''}</div>
-        </div>
-        ${cc ? `<div class="fm-campaign"><h3 class="fm-h3">Campaign complete</h3><p>All eight missions flown. Medals: ${MEDALS.slice().reverse().map(k => cc.medals && cc.medals[k] != null ? `${medal(k)} ${cc.medals[k]}` : '').join(' ')}${cc.total != null ? ` <small>${esc(cc.total)} in all</small>` : ''}</p><p>Long Watch now fields every enemy type.</p></div>` : ''}
-        <div class="fm-row">
-          ${cc ? btn('Mission list', 'abort', 'data-primary data-back') : ''}
-          ${data && data.next && !cc ? btn('Next mission', 'next', 'data-primary') : ''}
-          ${btn('Retry', 'retry', (data && data.next) || cc ? '' : 'data-primary')}
-          ${!ok && !cc && assistOffered(r.missionId) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : ''}
-          ${cc ? '' : chal ? btn(K.list, 'abortc', 'data-back data-tab="' + K.tab + '"') : btn('Missions', 'abort', 'data-back')}
-        </div>
-      </div>${hints(chal ? K.list.toLowerCase() : 'missions')}`;
+      const under = par && r.time != null && r.time <= par;
+      const part = (p, v) => (p === 'time' && v > 10 ? clock(v) : v > 0 && v < 1 ? pct(v) + '%' : esc(fmtv(v)));
+      const lines = [];
+      if (ok) {
+        lines.push((r.medal ? MEDAL_NAMES[r.medal] : d.medals || d.medalLines ? 'No medal this time' : 'Flight logged') + (!free && medalNext ? `. ${cap(medalNext)} at ${fmt(d.medals[medalNext])}, you have ${fmt(rv)}` : free && d.medalLines ? '. Gold is ' + esc(d.medalLines.gold) : '') + '.');
+        if (!free) for (const x of missed) lines.push(`For ${esc(x.medal || medalNext || 'a better medal')}: ${esc(x.part || '')}${x.have != null ? ' ' + part(x.part, x.have) + ', needs ' + part(x.part, x.need) : ''}${x.tip ? '. ' + esc(cap(x.tip)) : ''}.`);
+      } else {
+        lines.push(esc(failText(r)).replace(/\.?$/, '.'));
+        if (assistOffered(r.missionId)) lines.push('Struggling? Switch Reduced threat on below, then retry.');
+      }
+      if (r.tip) lines.push(esc(r.tip));
+      const sec = (h, body, cls) => (body ? `<section><h2 class="fm-h3">${h}</h2><div class="${cls}">${body}</div></section>` : '');
+      const next = data && data.next && !cc;
+      return page('debrief', {
+        body: `<header class="fm-dhead">${ok ? medal(r.medal, true) : ''}<div>
+            <p class="fm-n">${esc(d.name || r.missionId || 'Mission')}${assist ? ' <span class="fm-tag">Reduced threat</span>' : ''}</p>
+            <h1 class="fm-title${ok ? '' : ' fm-bad'}">${ok ? word + ' complete' : broken ? 'Rule broken' : word + ' failed'}</h1>
+            ${kind === 'challenge' && d.rule ? `<p class="fm-tagline">${esc(nb(d.rule))}: ${broken ? 'broken' : 'kept'}.</p>` : ''}
+            ${lines.map((t, i) => `<p${i ? ' class="fm-sec"' : ''}>${t}</p>`).join('')}</div></header>
+          <div class="fm-nums">${chal && r.stat ? stat(esc(r.stat), 'This run', true) : ''}${stat(fmt(r.score), 'Score', !(chal && r.stat))}${stat(clock(r.time), par && ok ? `Time, ${under ? 'under' : 'over'} the ${clock(par)} par` : 'Time')}${stat(fmt(total), 'Drones downed')}${stat(fmt(st.rams), 'Rams' + (st.boostedRams ? `, ${fmt(st.boostedRams)} boosted` : ''))}${chal && r.stat ? '' : stat(fmt(st.lostDrones), 'Drones lost')}</div>
+          ${cc ? `<section class="fm-cc"><h2 class="fm-h2">Campaign complete</h2><p>All eight missions flown. Long Watch now fields every enemy type.</p><p class="fm-medals">${MEDALS.slice().reverse().map(k => cc.medals && cc.medals[k] != null ? `<span>${medal(k)} ${cc.medals[k]}</span>` : '').join('')}</p></section>` : ''}
+          <div class="fm-dcols"><div>${sec('Objectives', objs ? `<ul class="fm-olist">${objs}</ul>` : '', '')}</div><div>
+            ${sec('Sites', integ, 'fm-bars')}${ok && !free ? sec(`Rating ${fmt(r.rating)}`, rating, 'fm-tags') : ''}${sec('Skill bonuses', skills, 'fm-tags')}${sec('Kills', kills, 'fm-tags')}</div></div>`,
+        info: '',
+        acts: (!ok && !cc && assistOffered(r.missionId) ? btn(assistLabel(), 'assist', game.campaign.assist ? 'data-on' : '') : '')
+          + (cc ? btn('Retry', 'retry') + btn('Mission list', 'abort', PRIMARY + ' data-back')
+            : (chal ? btn(K.list, 'abortc', `data-back data-tab="${K.tab}"`) : btn('Missions', 'abort', 'data-back')) + (next ? btn('Retry', 'retry') + btn('Next mission', 'next', PRIMARY) : btn('Retry', 'retry', PRIMARY))),
+        keys: [['Enter', next ? 'next mission' : cc ? 'mission list' : 'retry'], ['Esc', chal ? K.list.toLowerCase() : 'missions']] });
     },
 
     gameover(data) {
@@ -736,115 +650,62 @@ export function createMenus(game) {
       const st = data.stats || {};
       const score = st.score != null ? st.score : (game.systems && game.systems.score ? game.systems.score.score : 0);
       const best = Math.max(st.best || 0, bestScore(), score || 0);
-      const ls = LAYOUT.sites || {}, reason = data.reason ? (ls[data.reason] && ls[data.reason].name ? ls[data.reason].name + ' has fallen' : String(data.reason)) : (activeMap() === 'valley' ? 'The valley has fallen' : 'The line has fallen');
+      const ls = LAYOUT.sites || {}, reason = data.reason ? (ls[data.reason] && ls[data.reason].name ? ls[data.reason].name + ' has fallen' : String(data.reason)) : 'The line has fallen';
       const by = st.byType || st.kills || {};
       let kills = '', total = 0;
-      for (const k in by) { if (typeof by[k] !== 'number') continue; total += by[k]; kills += `<span><i>${esc(TYPE_NAMES[k] || k)}</i>${by[k]}</span>`; }
+      for (const k in by) { if (typeof by[k] !== 'number' || !by[k]) continue; total += by[k]; kills += `<span>${esc(TYPE_NAMES[k] || k)} <b>${by[k]}</b></span>`; }
       const newBest = score > 0 && score >= best;
       const lwB = lwBests();
       let hiB = performance.now() - lwPlaceT < 20000 && lwPlace > 0 ? lwPlace - 1 : -1;
       if (hiB < 0 && lwB.length) { let k = 0; for (let i = 1; i < lwB.length; i++) if (String(lwB[i].date) > String(lwB[k].date)) k = i; if (lwB[k].score === Math.round(score || 0)) hiB = k; }
-      return `${header('LONG WATCH // END OF WATCH', 'SIGNAL LOST')}
-      <div class="fm-panel fm-narrow" style="width:min(680px,94vw)">
-        <p class="fm-kicker">Long Watch over</p>
-        <h1 class="fm-big fm-bad">Valley lost</h1>
-        <p class="fm-sub">${esc(reason)}.</p>
-        <div class="fm-stats">
-          <div class="fm-stat fm-hi"><b>${fmt(score)}</b><span>Score${newBest ? ' - new best' : ''}</span></div>
-          <div class="fm-stat"><b>${fmt(best)}</b><span>Best</span></div>
-          <div class="fm-stat"><b>${fmt(st.wavesCleared)}</b><span>Waves cleared</span></div>
-          <div class="fm-stat"><b>${fmt(total)}</b><span>Drones downed</span></div>
-          <div class="fm-stat"><b>${fmt(st.lostDrones)}</b><span>Drones lost</span></div>
-          <div class="fm-stat"><b>${clock(st.time)}</b><span>Time</span></div>
-        </div>
-        ${kills ? `<div class="fm-kills">${kills}</div>` : ''}
-        <h3 class="fm-h3">Personal bests${hiB >= 0 ? ` <small>- this watch placed #${hiB + 1}</small>` : ''}</h3>
-        ${bestsTable(lwB, hiB)}
-        <div class="fm-row">${btn('Restart', 'restart', 'data-primary')}${btn('Title', 'title', 'data-back')}</div>
-      </div>${hints('title')}`;
-    },
-
-    challenges() {
-      const list = challengeList(), allLocked = list.length && list.every(c => !c.unlocked);
-      let cards = '';
-      for (const c of list) {
-        const lock = !c.unlocked, n = String(c.id || '').replace(/^c/i, '');
-        cards += `<button class="fm-card fm-chal fm-nav${lock ? ' fm-locked' : ''}${c.done ? ' fm-done' : ''}" data-act="brief" data-id="${esc(c.id)}">
-          <span class="fm-num">C${esc(n)}</span>
-          <span class="fm-cname">${esc(c.name)}</span>
-          <span class="fm-crule">${esc(nb(c.rule || ''))}</span>
-          ${`<span class="fm-tag">${esc(c.tagline || '')}${c.length ? ` <small>${esc(c.length)}</small>` : ''}</span>`}
-          <span class="fm-cfoot">${lock ? `<span class="fm-lock">LOCKED</span>${allLocked ? '' : `<span class="fm-funlock">${esc(c.lockText || '')}</span>`}` : medal(c.medal) + `<span class="fm-cbest">${c.bestStat ? esc(c.bestStat) : c.best ? 'BEST ' + fmt(c.best) : c.done ? 'DONE' : 'NEW'}</span>${c.attempts ? `<span class="fm-cbest">TRIES ${c.attempts}</span>` : ''}`}</span>
-        </button>`;
-      }
-      return `${header('CHALLENGES // ONE RULE EACH', 'CLEARED ' + list.filter(c => c.done).length + '/' + list.length)}
-      <div class="fm-panel fm-wide">
-        <p class="fm-sub">Short runs of two to three minutes, one airframe, one rule. Break the rule and the card ends at once.</p>
-        ${allLocked ? `<p class="fm-new fm-lockban"><b>Locked:</b> ${esc(list[0].lockText || 'not open yet')}</p>` : ''}
-        <div class="fm-cards">${cards || '<p class="fm-sub">No challenge cards in this build.</p>'}</div>
-        <div class="fm-row">${btn('Back', 'title', 'data-back')}<span class="fm-hint" data-msg></span></div>
-      </div>${hints('back')}`;
-    },
-
-    longwatch() {
-      const b = lwBests();
-      return `${header('LONG WATCH', 'ENDLESS')}
-      <div class="fm-panel fm-narrow" style="width:min(760px,94vw)">
-        <p class="fm-kicker">Endless waves, all three sites</p>
-        <h1 class="fm-big">Long Watch</h1>
-        <p class="fm-sub">Hold ${esc(Object.values(LAYOUT.sites || {}).filter(x => !x.extra).map(x => x.name).join(', ').replace(/, ([^,]*)$/, ' and $1'))} against wave after wave. The watch ends when a site falls. Every few waves a heavier raid comes in.</p>
-        <h3 class="fm-h3">Personal bests</h3>
-        ${bestsTable(b, -1)}
-        <div class="fm-row">${btn('Start watch', 'endless', 'data-primary')}${btn('Back', 'title', 'data-back')}</div>
-      </div>${hints('back')}`;
+      return page('debrief', {
+        body: `<header class="fm-dhead"><div><p class="fm-n">Long Watch</p><h1 class="fm-title fm-bad">Watch over</h1><p>${esc(reason)}.${hiB >= 0 ? ` This watch placed number ${hiB + 1}.` : ''}</p></div></header>
+          <div class="fm-nums">${stat(fmt(score), newBest ? 'Score, a new best' : 'Score', true)}${stat(fmt(best), 'Best')}${stat(fmt(st.wavesCleared), 'Waves cleared')}${stat(fmt(total), 'Drones downed')}${stat(fmt(st.lostDrones), 'Drones lost')}${stat(clock(st.time), 'Time')}</div>
+          <div class="fm-dcols"><section><h2 class="fm-h3">Your best watches</h2>${bestsTable(lwB, hiB)}</section>${kills ? `<section><h2 class="fm-h3">Kills</h2><div class="fm-tags">${kills}</div></section>` : ''}</div>`,
+        acts: btn('Main menu', 'title', 'data-back') + btn('Restart', 'restart', PRIMARY),
+        keys: [['Enter', 'restart'], ['Esc', 'main menu']] });
     },
 
     hangar(data) {
       const list = game.hangar ? game.hangar.list() : [];
-      const open = list.filter(a => a.unlocked).length, cur = list.find(a => a.selected) || list[0] || {};
-      const fromBrief = data && data.from === 'briefing';
-      const launchable = fromBrief && data.id && !lockRule(data.id);
-      return `${header('HANGAR // SELECT AIRFRAME', 'AIRFRAMES ' + open + '/' + list.length)}
-      <div class="fm-panel fm-wide fm-hangar">
-        <div class="fm-hgrid">
-          <div class="fm-hleft">
-            <div class="fm-turn" data-turn><span class="fm-turnname" data-turnname>${esc(cur.name || '')} <small>${esc(cur.role || '')}</small></span><span class="fm-turnhint">Drag to spin</span></div>
-            <div class="fm-finfo" data-turndesc>${frameInfo(cur)}</div>
-          </div>
-          <div class="fm-hright">${frameRows(list)}</div>
+      frameSel = game.hangar.selected;
+      const a = list.find(x => x.id === frameSel) || list[0] || {};
+      return `<div class="fm-page fm-p-hangar">
+        <header class="fm-top"><h1 class="fm-h1">Hangar</h1>${markSvg('fm-mark')}</header>
+        <div class="fm-bay">
+          <div class="fm-frameinfo fm-scroll" data-frameinfo>${frameInfo(a)}</div>
+          <div class="fm-turn" data-turn></div>
+          <div class="fm-framebars fm-scroll" data-framebars>${frameBars(a)}</div>
         </div>
-        <div class="fm-row">${btn(fromBrief ? 'Back to briefing' : 'Done', 'hangarback', 'data-back' + (launchable ? '' : ' data-primary'))}${launchable ? btn('Launch', 'launch', `data-primary data-id="${esc(data.id)}"`) : ''}<span class="fm-hint" data-msg>Flying: ${esc(cur.name || '')}${cur.role ? ' (' + esc(cur.role) + ')' : ''}. Select a row to fly it.</span></div>
-      </div>${hints('back')}`;
+        <nav class="fm-acts">${frameActs(a, data)}</nav>
+        <div class="fm-frames">${list.map(x => `<button class="fm-tile fm-frame fm-nav${x.unlocked ? '' : ' fm-locked'}${x.id === frameSel ? ' fm-cur' : ''}" data-act="${x.unlocked ? 'frame' : 'framelocked'}" data-id="${esc(x.id)}" aria-pressed="${!!x.selected}">
+          <span class="fm-fpic" data-thumb="${esc(x.id)}">${hangarThumbs[x.id] ? `<img alt="" src="${hangarThumbs[x.id]}">` : ''}</span><span class="fm-tname"><span>${esc(x.name)}</span>${x.unlocked ? '' : LOCK_ICON}</span>${x.selected ? '<span class="fm-flying">Flying</span>' : ''}</button>`).join('')}</div>
+        ${keys([['Enter', 'fly it'], ['Drag', 'to spin'], ['Esc', 'back']])}
+      </div>`;
     },
 
     controls() {
-      const rows = ctlRows();
       let kb = '', pad = '';
       for (const a of REBINDABLE) {
         const changed = keysOf(a).join() !== defaultKeysOf(a).join();
-        kb += `<button class="fm-bind fm-nav${changed ? ' fm-changed' : ''}" data-act="rebind" data-action="${a}"><span>${esc(ACTION_NAMES[a] || a)}</span><span class="fm-bkeys">${bindWait === a ? '<em>Press a key... (Esc cancels)</em>' : kbdOf(a)}</span></button>`;
+        kb += `<button class="fm-set fm-bind fm-nav${changed ? ' fm-changed' : ''}" data-act="rebind" data-action="${a}"><span class="fm-slabel">${esc(ACTION_NAMES[a] || a)}</span><span>${bindWait === a ? '<em>Press a key</em>' : kbdOf(a)}</span></button>`;
       }
-      kb += '<div class="fm-bind fm-fixed"><span>Pause</span><span class="fm-bkeys"><kbd>Esc</kbd> or <kbd>P</kbd></span></div><div class="fm-bind fm-fixed"><span>Mute sound</span><span class="fm-bkeys"><kbd>N</kbd></span></div><div class="fm-bind fm-fixed"><span>Confirm (angle: also arms)</span><span class="fm-bkeys"><kbd>Enter</kbd> or <kbd>Space</kbd></span></div>';
-      for (const r of rows) pad += `<tr><td>${r[0]}</td><td>${esc(r[2])}</td></tr>`;
-      return `${header('CONTROLS', rateMode() ? 'ACRO MODE' : 'ANGLE MODE')}
-      <div class="fm-panel fm-narrow fm-settings" style="width:min(940px,96vw)">
-        <h1 class="fm-big">Controls</h1>
-        <p class="fm-sub">${touchOn() ? 'Touch: thumb sticks appear wherever your thumbs land on each half of the screen. Keyboard: ' : ''}Select an action and press a key to rebind it. A key already in use swaps over. Pause, mute and confirm keys and all gamepad buttons are fixed. ${rateMode() ? 'Acro layout: arming is its own press.' : 'Angle layout: the mouse or right stick steers.'}</p>
-        <div class="fm-setlist">${touchOn() ? touchTable() : ''}<div class="fm-cols fm-ctlpage"><div class="fm-binds"><div class="fm-cap">Keyboard + mouse</div>${kb}</div><table class="fm-controls"><caption>Gamepad (fixed)</caption>${pad}</table></div></div>
-        <p class="fm-sub fm-sethelp" data-bindmsg>${esc(bindMsg)}</p>
-        <div class="fm-row">${btn('Back', 'back', 'data-back data-primary')}${btn('Reset to defaults', 'keyreset')}</div>
-      </div>${hints('back')}`;
+      const fixed = (l, k) => `<div class="fm-set fm-bind fm-fixed"><span class="fm-slabel">${l}</span><span>${k}</span></div>`;
+      kb += fixed('Pause', '<kbd>Esc</kbd> or <kbd>P</kbd>') + fixed('Mute sound', '<kbd>N</kbd>') + fixed('Confirm (angle: also arms)', '<kbd>Enter</kbd> or <kbd>Space</kbd>');
+      for (const r of ctlRows()) if (r[2] !== '-') pad += `<tr><td>${r[0]}</td><td>${esc(r[2])}</td></tr>`;
+      return page('controls', { title: 'Controls',
+        body: `${touchOn() ? `<section class="fm-touchctl"><h2 class="fm-h3">Touch screen</h2><p class="fm-sec">Thumb sticks appear wherever your thumbs land on each half of the screen.</p>${touchTable()}</section>` : ''}
+          <div class="fm-ctlcols"><section><h2 class="fm-h3">Keyboard and mouse</h2>${kb}</section><section><h2 class="fm-h3">Gamepad, ${rateMode() ? 'acro' : 'angle'} mode</h2><table class="fm-table"><tbody>${pad}</tbody></table></section></div>`,
+        info: `<p data-bindmsg>${bindMsg ? esc(bindMsg) : 'Select an action, then press the key you want. A key already in use swaps over.'}</p>`,
+        acts: btn('Reset keys', 'keyreset') + btn('Done', 'back', 'data-back ' + PRIMARY),
+        keys: [['Enter', 'change a key'], ['Esc', 'back']] });
     },
 
     settings() {
-      const rows = SETTINGS.map(s => (s.group ? `<div class="fm-group">${esc(s.group)}</div>` : '') + settingRow(s)).join('');
-      return `${header('SETTINGS', game.state === 'paused' ? 'LINK ON HOLD' : 'GROUND STATION')}
-      <div class="fm-panel fm-narrow fm-settings" style="width:min(700px,94vw)">
-        <h1 class="fm-big">Settings</h1>
-        <div class="fm-setlist">${rows}</div>
-        <p class="fm-sub fm-sethelp" data-help></p>
-        <div class="fm-row">${btn('Done', 'back', 'data-back')}${hasPadSetup() ? btn('Gamepad / radio setup', 'padsetup') : ''}</div>
-      </div>${hints('back')}`;
+      const rows = SETTINGS.map(s => (s.group ? `<h2 class="fm-h3">${esc(s.group)}</h2>` : '') + settingRow(s)).join('');
+      return page('settings', { title: 'Settings', body: `<div class="fm-setlist">${rows}</div>`, info: '<p data-help></p>',
+        acts: (hasPadSetup() ? btn('Gamepad / radio setup', 'padsetup') : '') + btn('Done', 'back', 'data-back ' + PRIMARY),
+        keys: [['&uarr; &darr;', 'move'], ['&larr; &rarr;', 'change'], ['Esc', 'done']] });
     },
 
     padsetup() {
@@ -852,18 +713,13 @@ export function createMenus(game) {
       let rows = '';
       for (const a of PAD_AXES) {
         const m = map && map[a[0]];
-        rows += `<div class="fm-padrow" data-ax="${a[0]}"><span class="fm-slabel">${a[1]}</span><span class="fm-padbar"><i></i><b></b></span>
-          <span class="fm-padax">${m ? 'Axis ' + m.axis + (m.invert ? ' inv' : '') : 'Standard'}</span>
-          ${btn('Assign', 'padassign', `data-ax="${a[0]}"`)}${btn(m && m.invert ? 'Inverted' : 'Normal', 'padinv', `data-ax="${a[0]}"${m ? '' : ' disabled'}`)}</div>`;
+        rows += `<div class="fm-padrow" data-ax="${a[0]}"><span class="fm-slabel">${a[1]}</span><span class="fm-padbar"><i></i></span>
+          <span class="fm-padax">${m ? 'Axis ' + m.axis : 'Standard'}</span>
+          ${btn('Assign', 'padassign', `data-link data-ax="${a[0]}"`)}${btn(m && m.invert ? 'Inverted' : 'Normal', 'padinv', `data-link data-ax="${a[0]}"${m ? '' : ' disabled'}`)}</div>`;
       }
-      return `${header('GAMEPAD / RADIO SETUP', map ? 'CUSTOM MAP' : 'STANDARD MAPPING')}
-      <div class="fm-panel fm-narrow fm-settings" style="width:min(760px,94vw)">
-        <h1 class="fm-big">Gamepad / radio</h1>
-        <p class="fm-sub">For a radio in joystick mode or a non-standard pad. Press Assign, then move that stick fully in the direction shown. Standard gamepads need nothing here.</p>
-        <div class="fm-setlist">${rows}<div class="fm-padraw" data-raw></div></div>
-        <p class="fm-sub fm-sethelp" data-padmsg></p>
-        <div class="fm-row">${btn('Back', 'settings', 'data-back data-primary')}${btn('Reset to standard', 'padreset')}</div>
-      </div>${hints('back')}`;
+      return page('padsetup', { title: 'Gamepad and radio',
+        body: `<p class="fm-lead">For a radio in joystick mode or a non-standard pad. Press Assign, then move that stick fully in the direction shown. Standard gamepads need nothing here.</p>${rows}<p class="fm-small" data-raw></p>`,
+        info: '<p data-padmsg></p>', acts: btn('Reset to standard', 'padreset') + btn('Done', 'settings', 'data-back ' + PRIMARY) });
     },
   };
 
@@ -887,7 +743,7 @@ export function createMenus(game) {
     const a = PAD_AXES.find(x => x[0] === key); if (!a) return;
     padDetectKey = key;
     padMsg(a[2] + '...  (Esc / B to cancel)');
-    const b = root.querySelector(`[data-act="padassign"][data-ax="${key}"]`); if (b) b.textContent = 'Move it...';
+    const b = root.querySelector(`[data-act="padassign"][data-ax="${key}"]`); if (b) b.firstElementChild.textContent = 'Move it';
     padDetect = game.input.detectAxis(r => {
       padDetect = null; padDetectKey = null;
       if (!r || !Number.isInteger(r.axis)) return;
@@ -956,7 +812,7 @@ export function createMenus(game) {
       val = `<span class="fm-slider2"><span class="fm-segs">${seg}</span><output>${esc(s.show(v))}</output></span>`;
     }
     const off = s.key === 'look' && lookLocked();
-    return `<div class="fm-set fm-nav${off ? ' fm-disabled' : ''}" tabindex="0" data-key="${s.key}" data-help="${esc(off ? 'Change the look from the main menu.' : s.help || '')}"${off ? ' aria-disabled="true"' : ''}><span class="fm-slabel">${esc(s.label)}${off ? ' <small>Change the look from the main menu</small>' : ''}</span>${val}</div>`;
+    return `<div class="fm-set fm-nav${off ? ' fm-disabled' : ''}" tabindex="0" data-key="${s.key}"${s === SETTINGS[0] ? ' data-first' : ''} data-help="${esc(off ? 'Change the look from the main menu.' : s.help || '')}"${off ? ' aria-disabled="true"' : ''}><span class="fm-slabel">${esc(s.label)}${off ? ' <small>Change the look from the main menu</small>' : ''}</span>${val}</div>`;
   }
   // main.js ignores ui:theme unless game.state === 'menu' (the look is chosen on the ground)
   const lookLocked = () => !!game.state && game.state !== 'menu';
@@ -987,14 +843,15 @@ export function createMenus(game) {
   function mapGeometry(id, d) {
     const W = game.world || {}, R = W.routes || {}, L = W.landmarks || {};
     const xz = list => (list || []).map(p => (Array.isArray(p) ? [p[0], p[p.length === 3 ? 2 : 1]] : [p.x, p.z]));
-    const hot = osd ? '#f04c3c' : (hud().enemy || '#ff5a4a'), acc = osd ? '#f4f4f4' : (hud().accent || '#ffd24a');
+    const hot = '#ff7a45', acc = '#ece8de';   // raiders' routes in orange, your side's in bone
     const routes = [], points = [];
     const add = (name, pts, color) => { if (pts && pts.length > 1) routes.push({ name, label: ROUTE_NAMES[name] || cap(name), pts, color, river: name === 'river' }); };
     const lm = (k, fx, fz) => (L[k] && L[k].pos ? [L[k].pos.x, L[k].pos.z] : fx != null ? [fx, fz] : null);
     if (d.mapRoutes && d.mapRoutes.length && typeof d.mapRoutes[0] === 'object' && !Array.isArray(d.mapRoutes[0])) {
-      for (const r of d.mapRoutes) add(r.name || 'route', xz(r.points || r.pts), r.color || hot);
+      for (const r of d.mapRoutes) add(r.name || 'route', xz(r.points || r.pts), r.color || (/course/i.test(r.name || '') ? acc : hot));
     } else if (d.mapRoutes) for (const rn of d.mapRoutes) add(rn, xz(R[rn]), rn === 'convoy' ? acc : hot);
     if (d.mapPoints) for (const p of d.mapPoints) points.push({ x: p.x ?? p[0], z: p.z ?? p[1], label: p.label || '', kind: p.kind || 'point' });
+    if (d.kind === 'race') { const rn = ['river', 'gorge', 'convoy'][d.index - 1]; if (rn && R[rn]) add(rn, xz(R[rn]), acc); for (const r of routes) r.label = 'Course'; }
     if (!d.mapRoutes && !d.mapPoints) {
       const B = LAYOUT.bridge, V = LAYOUT.sites.village;
       if (id === 'm1') {
@@ -1010,7 +867,7 @@ export function createMenus(game) {
         add('river', xz(R.river), hot);
         add('hills', [[-250, 1000], [-700, 640], [-1000, 200], [-1020, -300], [-820, -820]], hot);
         const lk = xz(R.lakeside); add('lakeside', lk.length ? [...lk, [780, 860]] : [[370, -290], [520, 200], [520, 600], [780, 860]], hot);
-        if (pass) points.push({ x: pass[0], z: pass[1], label: osd ? 'GOAL: PASS GATE' : 'Goal: pass gate', kind: 'goal' });
+        if (pass) points.push({ x: pass[0], z: pass[1], label: 'Goal: pass gate', kind: 'goal' });
       } else if (id === 'm8') {
         const gorge = xz(R.gorge).filter(p => Math.hypot(p[0], p[1]) < LAYOUT.playRadius - 120).reverse(), river = xz(R.river);
         const near = (x, z) => river.reduce((b, p, i) => (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(river[b][0] - x, river[b][1] - z) ? i : b), 0);
@@ -1034,183 +891,165 @@ export function createMenus(game) {
     const gz = mid(GORGE); if (gz) out.push([ACTIVE_MAP.id === 'coast' ? 'The Wyke' : 'Ravine', gz[0] - 40, gz[1], 'right']);
     return out;
   }
-  let relief = null, reliefOsd = null;
-  const EXT = 1080;  // map half-extent in metres (the play area plus the gorge exit)
-  function reliefCanvas(isOsd) {
-    if (relief && reliefOsd === isOsd) return relief;
-    const N = 220, c = document.createElement('canvas'); c.width = c.height = N;
-    const x2 = c.getContext('2d'), img = x2.createImageData(N, N), D = img.data;
-    const step = (EXT * 2) / N;
+  let relief = null;
+  const EXT = 1350;  // map half-extent in metres (the play area)
+  /** Shaded greyscale relief with contour lines and dark water, drawn once per page load. */
+  function reliefCanvas() {
+    if (relief) return relief;
+    const N = 500, c = document.createElement('canvas'); c.width = c.height = N;
+    const x2 = c.getContext('2d'), img = x2.createImageData(N, N), D = img.data, step = (EXT * 2) / N;
+    // one height per cell corner, shared by its neighbours
+    const H = new Float32Array((N + 1) * (N + 1));
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) H[j * (N + 1) + i] = heightAt(-EXT + (i + 0.5) * step, -EXT + (j + 0.5) * step);
+    // how wet each cell is, softened and sharpened again so the shore is a smooth line instead of steps
+    let wet = new Float32Array(N * N).map((_, i) => (H[Math.floor(i / N) * (N + 1) + i % N] < WATER_LEVEL + 0.3 ? 1 : 0));
+    for (let pass = 0; pass < 2; pass++) wet = wet.map((v, i) => {
+      const x = i % N; if (x < 1 || x > N - 2 || i < N || i >= N * (N - 1)) return v;
+      return (v * 4 + 2 * (wet[i - 1] + wet[i + 1] + wet[i - N] + wet[i + N]) + wet[i - N - 1] + wet[i - N + 1] + wet[i + N - 1] + wet[i + N + 1]) / 16;
+    });
+    const band = h => Math.floor(Math.max(0, h) / 40);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const x = -EXT + (i + 0.5) * step, z = -EXT + (j + 0.5) * step;
-      const h = heightAt(x, z), hx = heightAt(x + step, z), hz = heightAt(x, z + step);
-      const shade = Math.max(-1, Math.min(1, ((h - hx) + (h - hz)) * 0.05));
-      const band = Math.floor(Math.max(0, h) / 40) !== Math.floor(Math.max(0, hx) / 40) || Math.floor(Math.max(0, h) / 40) !== Math.floor(Math.max(0, hz) / 40);
-      const water = h < WATER_LEVEL + 0.3;
-      let r, g, b;
-      if (isOsd) {
-        const L = water ? 34 : 46 + Math.min(70, Math.max(0, h) * 0.22) + shade * 40 + (band ? 26 : 0);
-        r = g = b = L; if (water) { r = 30; g = 38; b = 44; }
-      } else {
-        if (water) { r = 40; g = 96; b = 140; }
-        else { const k = Math.min(1, Math.max(0, h) / 260); r = 70 + k * 90 + shade * 40; g = 100 + k * 60 + shade * 40; b = 62 + k * 70 + shade * 30; if (band) { r += 22; g += 22; b += 22; } }
-      }
-      const o = (j * N + i) * 4; D[o] = r; D[o + 1] = g; D[o + 2] = b; D[o + 3] = 255;
+      const k = j * (N + 1) + i, h = H[k], hx = H[k + 1], hz = H[k + N + 1];
+      const land = 42 + Math.min(54, Math.max(0, h) * 0.17) + Math.max(-1, Math.min(1, ((h - hx) + (h - hz)) * 0.09)) * 32 + (band(h) !== band(hx) || band(h) !== band(hz) ? 14 : 0);
+      const w = Math.max(0, Math.min(1, (wet[j * N + i] - 0.5) * 2 + 0.5)), L = land + (132 - land) * w;
+      const o = (j * N + i) * 4; D[o] = D[o + 1] = D[o + 2] = L; D[o + 3] = 255;
     }
     x2.putImageData(img, 0, 0);
-    relief = c; reliefOsd = isOsd;
-    return c;
+    return (relief = c);
   }
+  /** The briefing map: framed on what this mission is about (its pads, sites, routes and marks), north up. */
   function drawMap(cv, id) {
-    const d = missionById(id) || {};
-    // backing store at devicePixelRatio x the CSS size; drawing stays in a 560-unit logical square
-    const cssW = cv.getBoundingClientRect().width || 400, dprM = Math.min(3, window.devicePixelRatio || 1);
-    cv.width = cv.height = Math.max(200, Math.round(cssW * dprM));
-    const ctx = cv.getContext('2d'), S = 560;
-    ctx.setTransform(cv.width / S, 0, 0, cv.width / S, 0, 0);
-    const fpx = Math.max(15, Math.round(13 * S / cssW)); // labels at least 13 CSS px
-    const P = (x, z) => [(x + EXT) / (EXT * 2) * S, (z + EXT) / (EXT * 2) * S];
-    const ink = osd ? '#f4f4f4' : '#ffffff', hot = osd ? '#f04c3c' : (hud().enemy || '#ff5a4a'), acc = osd ? '#f4f4f4' : (hud().accent || '#ffd24a');
-    const mono = osd ? `700 ${fpx}px Consolas, "Courier New", monospace` : `600 ${fpx}px "Segoe UI", system-ui, sans-serif`;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(reliefCanvas(osd), 0, 0, S, S);
+    const d = missionById(id) || {}, box = cv.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    // drawing units are 1/16 of the page's rem, so labels keep the size of the menu text; the backing store is at device pixels
+    const u = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16, dpr = Math.min(3, window.devicePixelRatio || 1);
+    const W = box.width / u, S = box.height / u;
+    cv.width = Math.round(box.width * dpr); cv.height = Math.round(box.height * dpr);
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr * u, 0, 0, dpr * u, 0, 0);
+    const geo = mapGeometry(id, d), defend = d.sites || [], mp = d.pads || [], ink = '#ece8de', hot = '#ff7a45';
+    // frame: everything the mission uses, with room for labels; never closer than a kilometre or so
+    const pts = [...allPads().filter(p => mp.includes(p.id)).map(p => [p.x, p.z]), ...defend.map(s => LAYOUT.sites[s]).filter(Boolean).map(s => [s.x, s.z]),
+      ...geo.points.map(p => [p.x, p.z]), ...geo.routes.flatMap(r => r.pts)].map(p => p.map(v => Math.max(-EXT, Math.min(EXT, v))));
+    if (!pts.length) pts.push([0, 0]);
+    const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    const cover = Math.max(W, S) / (EXT * 2), k = Math.max(cover, Math.min(0.62, (W - 130) / Math.max(1, x1 - x0), (S - 150) / Math.max(1, z1 - z0)));
+    const inside = (c, half) => (half >= EXT ? 0 : Math.max(-EXT + half, Math.min(EXT - half, c)));
+    const cx = inside((x0 + x1) / 2, W / 2 / k), cz = inside((z0 + z1) / 2, S / 2 / k);
+    const P = (x, z) => [(x - cx) * k + W / 2, (z - cz) * k + S / 2];
+    const fpx = 16, face = (size, weight = 600) => `${weight} ${size}px Barlow, "Segoe UI", sans-serif`;
+    ctx.fillStyle = '#1c1c1c'; ctx.fillRect(0, 0, W, S);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    { const [a, b] = P(-EXT, -EXT); ctx.drawImage(reliefCanvas(), a, b, EXT * 2 * k, EXT * 2 * k); }
+    const line = list => { ctx.beginPath(); list.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     // play area
-    ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(S / 2, S / 2, LAYOUT.playRadius / (EXT * 2) * S, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-    // river + lake
-    const water = osd ? 'rgba(170,190,205,.9)' : 'rgba(110,190,255,.95)';
-    ctx.strokeStyle = water; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath(); RIVER.forEach((p, i) => { const [x, y] = P(p[0], p[1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke();
-    ctx.fillStyle = water; ctx.beginPath();
-    if (!ACTIVE_MAP || !ACTIVE_MAP.water || ACTIVE_MAP.water.lake !== false) for (let a = 0; a <= 64; a++) {
-      const t = a / 64 * Math.PI * 2; let r = 1;
-      for (let k = 0; k < 12 && Math.abs(lakeField(LAKE.x + Math.cos(t) * LAKE.rx * r, LAKE.z + Math.sin(t) * LAKE.rz * r) - 1) > 0.01; k++) r /= lakeField(LAKE.x + Math.cos(t) * LAKE.rx * r, LAKE.z + Math.sin(t) * LAKE.rz * r);
-      const [x, y] = P(LAKE.x + Math.cos(t) * LAKE.rx * r, LAKE.z + Math.sin(t) * LAKE.rz * r); if (a) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    }
-    ctx.fill();
-    // gorge: walls as dashed lines either side of the floor
-    ctx.strokeStyle = osd ? 'rgba(255,255,255,.75)' : 'rgba(255,240,210,.85)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.setLineDash([6, 6]); ctx.lineWidth = 1.5;
+    { const [a, b] = P(0, 0); ctx.beginPath(); ctx.arc(a, b, LAYOUT.playRadius * k, 0, Math.PI * 2); ctx.stroke(); }
+    // gorge walls, dashed either side of the floor
+    ctx.strokeStyle = 'rgba(236,232,222,.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 5]);
     for (const side of [-1, 1]) {
-      ctx.beginPath();
-      GORGE.forEach((p, i) => {
+      line(GORGE.map((p, i) => {
         const q = GORGE[Math.min(GORGE.length - 1, i + 1)], o = GORGE[Math.max(0, i - 1)];
         let dx = q[0] - o[0], dz = q[1] - o[1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-        const [x, y] = P(p[0] - dz * 40 * side, p[1] + dx * 40 * side); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      });
+        return P(p[0] - dz * 40 * side, p[1] + dx * 40 * side);
+      }));
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    // mission routes (dashed; routes along the river sit beside it so the water stays visible) and points
-    const geo = mapGeometry(id, d);
-    for (const r of geo.routes) {
-      const pts = r.pts.map(p => P(p[0], p[1]));
-      if (r.river) { // offset sideways by 9 units in screen space
-        for (let i = 0; i < pts.length; i++) {
-          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-          let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-          pts[i] = [pts[i][0] - dy * 9, pts[i][1] + dx * 9];
-        }
-      }
-      ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 5; ctx.setLineDash([10, 6]);
-      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
-      ctx.strokeStyle = r.color; ctx.lineWidth = 2.5; ctx.stroke();
-      ctx.setLineDash([]);
-      // chevron at the end shows the direction of travel
-      const e = pts[pts.length - 1], f = pts[Math.max(0, pts.length - 4)];
-      const ang = Math.atan2(e[1] - f[1], e[0] - f[0]);
-      ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(ang);
-      ctx.beginPath(); ctx.moveTo(-10, -7); ctx.lineTo(0, 0); ctx.lineTo(-10, 7); ctx.strokeStyle = r.color; ctx.lineWidth = 3; ctx.stroke();
-      ctx.restore();
-    }
     // bridge
     const B = LAYOUT.bridge;
     if (B) {
-      const [a1, b1] = P(B.x - B.axis[0] * B.length / 2, B.z - B.axis[1] * B.length / 2), [a2, b2] = P(B.x + B.axis[0] * B.length / 2, B.z + B.axis[1] * B.length / 2);
-      ctx.strokeStyle = '#000'; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.stroke();
-      ctx.strokeStyle = ink; ctx.lineWidth = 3.5; ctx.stroke();
+      line([P(B.x - B.axis[0] * B.length / 2, B.z - B.axis[1] * B.length / 2), P(B.x + B.axis[0] * B.length / 2, B.z + B.axis[1] * B.length / 2)]);
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = ink; ctx.lineWidth = 3.5; ctx.stroke();
     }
-    ctx.font = mono; ctx.textBaseline = 'middle';
-    const placed = [];
-    // labels avoid everything placed before them (with a small margin, so they never touch); one pushed well away
-    // from its symbol gets a thin leader line back to it. ax/ay = the symbol it names (default: the anchor point).
-    const label = (str, x, y, c, al = 'left', ax, ay, optional) => {
-      ctx.textAlign = al;
-      const w = ctx.measureText(str).width, h = fpx + 2, m = 4, y00 = y;
-      let x0 = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
-      const ox = x0;
-      const hitAt = (xa, ya) => placed.some(r => xa - m < r[0] + r[2] && xa + w + m > r[0] && ya - h / 2 - m < r[1] + r[3] && ya + h / 2 + m > r[1]);
-      // a left-anchored label may flip to the other side of its symbol first; then nudge down / up, then sideways
-      if (al === 'left' && hitAt(x0, y) && !hitAt(x - 44 - w, y)) x0 = x - 44 - w;
-      let ok = !hitAt(x0, y);
-      for (let k = 0; k < 10 && !ok; k++) { const yy = y00 + (k % 2 ? -1 : 1) * (h * 0.6) * (Math.floor(k / 2) + 1); if (!hitAt(x0, yy)) { y = yy; ok = true; } }
-      if (!ok && optional) return;   // a scenery name that cannot sit near its place is left out rather than misplaced
-      for (let k = 0; k < 8 && !ok; k++) { const xx = ox + (k % 2 ? -1 : 1) * (w * 0.35 + 8) * (Math.floor(k / 2) + 1), yy = y00 + h * 0.8 * (k % 4 < 2 ? 1 : -1); if (!hitAt(xx, yy)) { x0 = xx; y = yy; ok = true; } }
-      x0 = Math.max(2, Math.min(S - w - 2, x0));
-      placed.push([x0, y - h / 2, w, h]);
-      const sx = ax != null ? ax : (al === 'left' ? x - 14 : x), sy = ay != null ? ay : y00;
-      const lx = Math.max(x0, Math.min(x0 + w, sx)), ly = sy < y ? y - h / 2 : y + h / 2;
-      if (Math.abs(y - y00) > h * 1.2 && Math.hypot(lx - sx, ly - sy) > h * 1.6) {   // leader line (only for a label pushed up or down)
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(lx, ly); ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.lineWidth = 3; ctx.stroke(); ctx.strokeStyle = c; ctx.lineWidth = 1.2; ctx.stroke();
+    // mission routes: dashed, with an arrow head at the end (a route along the river sits beside the water)
+    const ends = [];
+    for (const r of geo.routes) {
+      const q = [];
+      r.pts.forEach((p, i) => { const a = P(p[0], p[1]), b = q[q.length - 1]; if (!b || i === r.pts.length - 1 || Math.hypot(a[0] - b[0], a[1] - b[1]) > 22) q.push(a); });
+      if (r.river) for (let i = 0; i < q.length; i++) {
+        const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+        q[i] = [q[i][0] - dy / l * 9, q[i][1] + dx / l * 9];
       }
-      ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText(str, x0, y); ctx.fillStyle = c; ctx.fillText(str, x0, y);
+      const e = q[q.length - 1], f = q[Math.max(0, q.length - 3)];
+      for (const [c, w] of [['rgba(0,0,0,.8)', 6], [r.color, 2.5]]) {
+        ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash([9, 8]); line(q); ctx.stroke(); ctx.setLineDash([]);
+        ctx.save(); ctx.translate(e[0], e[1]); ctx.rotate(Math.atan2(e[1] - f[1], e[0] - f[0])); line([[-10, -7], [0, 0], [-10, 7]]); ctx.stroke(); ctx.restore();
+      }
+      // named once, at the point nearest the middle that is in view
+      const seen = q.filter(p => p[0] > 70 && p[0] < W - 70 && p[1] > 40 && p[1] < S - 40), at = seen[Math.floor(seen.length / 2)];
+      if (at && !ends.some(x => x[0] === r.label)) ends.push([r.label, at[0], at[1], r.color]);
+    }
+    // labels avoid everything placed before them, nudging up, down or sideways; an optional one with no room is left out
+    ctx.textBaseline = 'middle';
+    const placed = [];
+    const label = (str, x, y, c, al = 'left', optional) => {
+      ctx.font = face(fpx);
+      const w = ctx.measureText(str).width, h = fpx + 3, y00 = y;
+      let bx = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
+      const fit = (a, b) => a > 6 && a + w < W - 6 && b > 12 && b < S - 12 && !placed.some(r => a - 4 < r[0] + r[2] && a + w + 4 > r[0] && b - h / 2 - 2 < r[1] + r[3] && b + h / 2 + 2 > r[1]);
+      let ok = fit(bx, y);
+      if (!ok && al === 'left' && fit(2 * x - bx - w - 44, y)) { bx = x - 44 - w; ok = true; }
+      for (let n = 0; n < 14 && !ok; n++) { const yy = y00 + (n % 2 ? -1 : 1) * h * 0.55 * (Math.floor(n / 2) + 1); for (const a of [bx, x - w / 2, x - 44 - w]) if (!ok && fit(a, yy)) { bx = a; y = yy; ok = true; } }
+      if (!ok && optional) return;
+      bx = Math.max(6, Math.min(W - w - 6, bx));
+      placed.push([bx, y - h / 2, w, h]);
+      ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(14,14,14,.92)'; ctx.strokeText(str, bx, y); ctx.fillStyle = c; ctx.fillText(str, bx, y);
     };
-    const defend = d.sites || [];
-    placed.push([S - 36, 8, 30, 50], [8, S - 32, 500 / (EXT * 2) * S + 8, 24]); // north arrow, scale bar
-    // reserve every pad and site symbol before any label is placed
-    for (const p of allPads()) { const i = (d.pads || []).indexOf(p.id); if (i < 0) continue; const [x, y] = P(p.x, p.z), r = i === 0 ? 18 : 10; placed.push([x - r, y - r, r * 2, r * 2]); }
-    // reserve the geometry first, then labels avoid it
+    const inView = (x, y) => x > -20 && x < W + 20 && y > -20 && y < S + 20;
+    const km = 500 * k;
+    placed.push([W - 44, 8, 36, 54], [10, S - 40, km + 70, 34]);
+    // every symbol is reserved before any label is placed
+    const sites = Object.keys(LAYOUT.sites).map(sid => ({ s: LAYOUT.sites[sid], def: defend.includes(sid) })).filter(x => x.def || !x.s.extra)
+      .map(x => ({ ...x, at: P(x.s.x, x.s.z), r: Math.max(26, x.s.radius * k * 0.72) }));
+    for (const x of sites) if (x.def) placed.push([x.at[0] - 9, x.at[1] - 9, 18, 18]);
+    const pads = allPads().filter(p => mp.includes(p.id)).map(p => ({ p, at: P(p.x, p.z), launch: mp[0] === p.id }));
+    for (const x of pads) placed.push([x.at[0] - 12, x.at[1] - 12, 24, 24]);
+    // rings in order, joined up; other marks as diamonds
+    const gates = geo.points.filter(p => p.kind === 'gate');
+    if (gates.length > 1 && !geo.routes.length) { ctx.setLineDash([3, 6]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5; line(gates.map(p => P(p.x, p.z))); ctx.stroke(); ctx.setLineDash([]); }
+    const names = [];
     for (const pt of geo.points) {
       const [x, y] = P(pt.x, pt.z);
       if (pt.kind === 'gate') {
-        const gr = Math.max(9, fpx * 0.72); ctx.beginPath(); ctx.arc(x, y, gr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fill(); ctx.strokeStyle = acc; ctx.lineWidth = 2.5; ctx.stroke();
-        ctx.fillStyle = acc; ctx.textAlign = 'center'; ctx.font = mono.replace(`${fpx}px`, `${Math.round(fpx * 0.9)}px`); ctx.fillText(pt.label, x, y + 1); ctx.font = mono;
-        placed.push([x - gr, y - gr, gr * 2, gr * 2]);
+        ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.fillStyle = '#161616'; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.font = face(15); ctx.fillText(pt.label, x, y + 1); placed.push([x - 13, y - 13, 26, 26]);
       } else {
-        ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.fillStyle = hot; ctx.fill();
-        placed.push([x - 10, y - 10, 20, 20]);
-        if (pt.label) label(pt.label, x + 14, y, hot);
+        const c = pt.kind === 'goal' ? hot : ink;
+        line([[x, y - 8], [x + 8, y], [x, y + 8], [x - 8, y]]); ctx.closePath(); ctx.fillStyle = c; ctx.fill(); ctx.strokeStyle = '#111'; ctx.lineWidth = 2; ctx.stroke();
+        placed.push([x - 9, y - 9, 18, 18]);
+        if (pt.label && !names.some(n => n[0] === pt.label)) names.push([pt.label, x + 15, y, c]);
       }
     }
-    if (geo.points.length > 1 && geo.points[0].kind === 'gate') {
-      ctx.setLineDash([3, 5]); ctx.strokeStyle = acc; ctx.lineWidth = 1.5; ctx.beginPath();
-      geo.points.forEach((pt, i) => { const [x, y] = P(pt.x, pt.z); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }); ctx.stroke(); ctx.setLineDash([]);
+    // pads: the launch pad solid, the others outlined
+    for (const { p, at: [x, y], launch } of pads) {
+      const r = launch ? 10 : 8;
+      ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.fillStyle = launch ? ink : '#161616'; ctx.fill(); ctx.strokeStyle = launch ? '#111' : ink; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = launch ? '#111' : ink; ctx.textAlign = 'center'; ctx.font = face(launch ? 15 : 12); ctx.fillText('H', x, y + 1);
     }
-    // pads (labels first: the launch pad label gets the best spot)
-    const mp = d.pads || [];
-    for (const p of allPads()) {
-      const i = mp.indexOf(p.id); if (i < 0) continue;
-      const [x, y] = P(p.x, p.z), launch = i === 0, r = launch ? 9 : 7;
-      ctx.fillStyle = launch ? ink : 'rgba(0,0,0,.6)'; ctx.strokeStyle = ink; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = launch ? '#000' : ink; ctx.textAlign = 'center'; ctx.font = mono.replace(`${fpx}px`, '12px'); ctx.fillText('H', x, y + 1); ctx.font = mono;
-      placed.push([x - r - 2, y - r - 2, r * 2 + 4, r * 2 + 4]);
-      if (launch) { ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke(); }
-      label((launch ? (osd ? 'LAUNCH ' : 'Launch: ') : '') + p.name, x + 22, y, ink);
+    // what you defend sits in the reticle
+    for (const { at: [x, y], r, def } of sites) if (def) {
+      const l = Math.min(16, r * 0.7); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+      for (const [c, w] of [['rgba(0,0,0,.6)', 7], [hot, 4]]) { ctx.strokeStyle = c; ctx.lineWidth = w; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { line([[x + a * r, y + b * (r - l)], [x + a * r, y + b * r], [x + a * (r - l), y + b * r]]); ctx.stroke(); } }
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fillStyle = hot; ctx.fill();
     }
-    // sites
-    for (const sid in LAYOUT.sites) {
-      const s = LAYOUT.sites[sid], [x, y] = P(s.x, s.z), def = defend.includes(sid);
-      if (s.extra && !def) continue;
-      const r = Math.max(9, s.radius / (EXT * 2) * S);
-      ctx.lineWidth = def ? 3 : 1.5; ctx.strokeStyle = def ? hot : 'rgba(255,255,255,.7)';
-      ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.stroke();
-      label((osd ? s.name.toUpperCase() : s.name), x, y - r - 10, def ? hot : 'rgba(255,255,255,.8)', 'center', x, y - r);
-    }
-    // other landmarks: per map (the valley's two as before; other maps from their feature data)
-    const lmc = 'rgba(255,255,255,.85)', up = t => (osd ? t.toUpperCase() : t);
-    if (activeMap() === 'valley') {
-      label(up('Kestrel Gap'), P(700, -720)[0] + 22, P(700, -720)[1], lmc);
-      label(up('Lake Marrow'), P(LAKE.x, LAKE.z)[0], P(LAKE.x, LAKE.z)[1] + 46, lmc, 'center');
-    } else for (const [t, x, z, al] of mapLandmarks()) { const [px, py] = P(x, z); label(up(t), px, py, lmc, al || 'center', undefined, undefined, true); }
-    // north + scale
-    ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.9)'; ctx.strokeText('N', S - 22, 22); ctx.fillStyle = ink; ctx.fillText('N', S - 22, 22);
-    ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(S - 22, 52); ctx.lineTo(S - 22, 34); ctx.moveTo(S - 28, 40); ctx.lineTo(S - 22, 33); ctx.lineTo(S - 16, 40); ctx.stroke();
-    const km = 500 / (EXT * 2) * S;
-    ctx.beginPath(); ctx.moveTo(16, S - 18); ctx.lineTo(16 + km, S - 18); ctx.moveTo(16, S - 24); ctx.lineTo(16, S - 12); ctx.moveTo(16 + km, S - 24); ctx.lineTo(16 + km, S - 12); ctx.stroke();
-    label(osd ? '500M' : '500 m', 16 + km + 8, S - 18, ink);
-    ctx.restore();
+    for (const { p, at: [x, y], launch } of pads) if (launch) label('Launch: ' + padName(p), x + 20, y, ink);
+    for (const { s, at: [x, y], r, def } of sites) if (def) label(s.name, x, y - r - 13, hot, 'center');
+    for (const n of names) label(...n);
+    for (const { p, at: [x, y], launch } of pads) if (!launch) label(padName(p), x + 18, y, ink);
+    for (const n of ends) label(n[0], n[1] + 14, n[2], n[3]);
+    const dim = '#c9c5bb';
+    for (const { s, at: [x, y], def } of sites) if (!def && inView(x, y)) label(s.name, x, y, dim, 'center', true);
+    const marks = activeMap() === 'valley' ? [['Kestrel Gap', 700, -720], ['Lake Marrow', LAKE.x, LAKE.z]] : mapLandmarks();
+    for (const [t, x, z] of marks) { const [a, b] = P(x, z); if (inView(a, b)) label(t, a, b, dim, 'center', true); }
+    // north and scale
+    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 2; ctx.font = face(15); ctx.textAlign = 'center'; ctx.fillText('N', W - 26, 22);
+    line([[W - 26, 54], [W - 26, 36]]); ctx.stroke(); line([[W - 32, 42], [W - 26, 35], [W - 20, 42]]); ctx.stroke();
+    line([[18, S - 28], [18, S - 22], [18 + km, S - 22], [18 + km, S - 28]]); ctx.stroke(); ctx.textAlign = 'left'; ctx.fillText('500 m', 26 + km, S - 24);
   }
+  /** Pad names as words: "PAD A" is Pad A, "KESTREL POST" is Kestrel Post. */
+  const padName = p => String(p.name || p.id).toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
 
   // ------------------------------------------------------------ show / hide / focus
   const lastFocus = {};   // view -> focus selector, so Back returns to the item you came from
@@ -1228,66 +1067,56 @@ export function createMenus(game) {
     if (api.current && api.current !== name && document.activeElement && root.contains(document.activeElement)) lastFocus[api.current] = focusKey(document.activeElement);
     const same = api.current === name;
     const prevFocus = same && document.activeElement && root.contains(document.activeElement) ? focusKey(document.activeElement) : null;
+    const scrolls = same ? [...root.querySelectorAll('.fm-scroll')].map(s => s.scrollTop) : null;
     if (same && (data === undefined || (name === 'briefing' && !(data && data.id)) || name === 'settings' || name === 'title' || name === 'missions')) data = api.data;
     api.current = name; api.data = data;
     root.innerHTML = views[name](data);
     root.dataset.view = name;
     root.classList.add('fm-open');
-    const cv = root.querySelector('canvas[data-map]');
-    if (cv) { drawMap(cv, cv.dataset.map); requestAnimationFrame(() => { if (cv.isConnected) drawMap(cv, cv.dataset.map); }); } // again once the stylesheet has sized it
+    document.documentElement.classList.add('fm-on');   // ui.css: the readouts step aside and the analog feed goes grey
+    root.classList.toggle('fm-enter', !same);          // the entrance plays when the page changes, not when it redraws itself
+    if (scrolls && name !== 'briefing' && name !== 'missions') root.querySelectorAll('.fm-scroll').forEach((s, i) => { s.scrollTop = scrolls[i] || 0; });
+    redrawMap(); requestAnimationFrame(redrawMap);     // again once the stylesheet has sized it
     const key = prevFocus || (name !== 'briefing' && name !== 'debrief' ? lastFocus[name] : null);
     const restore = key && root.querySelector(key);
-    focusEl(restore || root.querySelector('[data-primary]') || root.querySelector('[role="tab"][data-on]') || root.querySelector('.fm-nav'));
+    focusEl(restore || root.querySelector('.fm-tile.fm-cur') || root.querySelector('[data-first]') || root.querySelector('[data-primary]') || root.querySelector('.fm-nav'));
+    const on = root.querySelector('.fm-tab[data-on]'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
     scrollCue();
     hangarViewSync();                                  // the hangar's 3D view lives only while its page is open
+    thumbSync();
     if (!same || name !== 'padsetup') padCancel();
     if (name === 'padsetup' && !padLoop && hasPadSetup()) { padLoop = true; requestAnimationFrame(padTick); }
     startPadPoll(!same); // a new view ignores whatever was held when it opened; a re-render keeps repeats going
   }
-  /** A panel whose content runs under its pinned action row shows "more below" until it is scrolled to the end. */
+  function redrawMap() { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); }
+  if (document.fonts && document.fonts.load) document.fonts.load('600 16px Barlow').then(redrawMap, () => {});   // the map's labels are drawn, so they wait for the font
+  /** A scrolling area with more below fades out at its foot. */
   function scrollCue() {
-    const pn = root.querySelector('.fm-panel'); if (!pn) return;
-    if (pn.classList.contains('fm-brief') || root.querySelector('.fm-cbrief')) {   // briefings: each column scrolls on its own
-      const cols = [...root.querySelectorAll('.fm-bcol, .fm-cbrief')], hint = root.querySelector('.fm-scrollhint');
-      const upd = () => {
-        let any = false;
-        for (const c of cols) { const more = c.scrollHeight - c.clientHeight - c.scrollTop > 6; c.classList.toggle('fm-more', more); any = any || more; }
-        if (hint) { hint.classList.toggle('fm-morecue', any); hint.textContent = touchOn() ? (any ? 'More below: swipe up' : 'Swipe to scroll') : any ? 'More below: \u2191\u2193 / right stick' : '\u2191\u2193 / right stick: scroll'; }
-      };
-      for (const c of cols) c.addEventListener('scroll', upd, { passive: true });
+    for (const s of root.querySelectorAll('.fm-scroll')) {
+      const upd = () => s.classList.toggle('fm-more', s.scrollHeight - s.clientHeight - s.scrollTop > 6);
+      s.addEventListener('scroll', upd, { passive: true });
       requestAnimationFrame(upd); upd();
-      if (pn.classList.contains('fm-brief')) return;
     }
-    const row = pn.querySelector(':scope > .fm-row:last-child'); if (!row) return;
-    let cue = row.querySelector('.fm-morecue');
-    const upd = () => {
-      const more = pn.scrollHeight - pn.clientHeight - pn.scrollTop > 6;
-      if (more && !cue) { cue = document.createElement('span'); cue.className = 'fm-morecue'; cue.textContent = touchOn() ? 'More below: swipe up' : 'More below: scroll or arrow keys'; row.appendChild(cue); }
-      if (cue) cue.hidden = !more;
-    };
-    pn.addEventListener('scroll', upd, { passive: true });
-    requestAnimationFrame(upd); upd();
   }
-  window.addEventListener('resize', () => { const cv = root.querySelector('canvas[data-map]'); if (cv) drawMap(cv, cv.dataset.map); });
+  window.addEventListener('resize', () => { redrawMap(); for (const s of root.querySelectorAll('.fm-scroll')) s.classList.toggle('fm-more', s.scrollHeight - s.clientHeight - s.scrollTop > 6); });
   function refresh() { if (api.current) show(api.current, api.data); }
-  function hide() { api.current = null; api.data = null; root.classList.remove('fm-open'); root.innerHTML = ''; hangarViewSync(); }
+  function hide() { api.current = null; api.data = null; root.classList.remove('fm-open'); document.documentElement.classList.remove('fm-on'); root.innerHTML = ''; hangarViewSync(); }
   function focusKey(el) {
     if (el.dataset.key) return `.fm-set[data-key="${el.dataset.key}"]`;
-    if (el.dataset.id && el.dataset.act) return `[data-act="${el.dataset.act}"][data-id="${el.dataset.id}"]`;
+    const own = el.classList.contains('fm-tile') ? '.fm-tile' : '';
+    if (el.dataset.id && el.dataset.act) return `${own}[data-act="${el.dataset.act}"][data-id="${el.dataset.id}"]`;
     if (el.dataset.action && el.dataset.act) return `[data-act="${el.dataset.act}"][data-action="${el.dataset.action}"]`;
     if (el.dataset.act) return `[data-act="${el.dataset.act}"]`;
     return null;
   }
-  function focusEl(el) {
+  function focusEl(el, still) {
     if (!el) return;
     el.focus({ preventScroll: true });
-    // the pinned action row is always on screen: scrolling to it would only push the tabs off the top
-    const pinned = el.parentElement && el.parentElement.matches('.fm-panel > .fm-row:last-child');
-    if (!pinned) el.scrollIntoView?.({ block: 'nearest' });
+    if (!still) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     const help = root.querySelector('[data-help]:not(.fm-set)');
-    if (help) help.textContent = el.dataset.help || '';
+    if (help && el.dataset.help) help.textContent = el.dataset.help;
   }
-  function navItems() { return [...root.querySelectorAll('.fm-nav')]; }
+  function navItems() { return [...root.querySelectorAll('.fm-nav:not([disabled])')].filter(e => e.offsetParent !== null); }
   function move(dx, dy) {
     const items = navItems(); if (!items.length) return;
     const cur = document.activeElement;
@@ -1296,84 +1125,100 @@ export function createMenus(game) {
     let best = null, bs = Infinity;
     for (const it of items) {
       if (it === cur) continue;
-      const q = it.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2;
-      const along = (x - x0) * dx + (y - y0) * dy;
-      if (along <= 4) continue;
-      const across = Math.abs((x - x0) * dy) + Math.abs((y - y0) * dx);
-      const sc = along + across * 2.2;
+      const q = it.getBoundingClientRect(), box = it.closest('.fm-scroll');
+      if (box && !box.contains(cur) && q.top >= box.getBoundingClientRect().bottom) continue; // scrolled out of sight below
+      // how far on it is along the arrow, and how far off to the side (nothing when the two overlap on that axis)
+      const along = dx ? (q.left + q.width / 2 - x0) * dx : (q.top + q.height / 2 - y0) * dy;
+      if (along <= 4 || (dy && (dy > 0 ? q.top < r.bottom - 6 : q.bottom > r.top + 6))) continue;
+      const gap = dx ? Math.max(0, q.top - r.bottom, r.top - q.bottom) : Math.max(0, q.left - r.right, r.left - q.right);
+      const off = dx ? Math.abs(q.top + q.height / 2 - y0) : Math.abs(q.left + q.width / 2 - x0);
+      // left and right stay on the row; only a row with nothing further along looks elsewhere
+      const sc = along + gap * 2.5 + off * 0.35 + (dx && gap ? 1e5 : 0);
       if (sc < bs) { bs = sc; best = it; }
     }
+    // past the end of a row of tiles comes the next tile, not a tab or a button
+    if (dx && cur.classList.contains('fm-tile') && !(bs < 1e5)) {
+      const tiles = items.filter(e => e.classList.contains('fm-tile')); best = tiles[tiles.indexOf(cur) + dx] || null;
+    }
+    // the tabs are one row: up from anywhere lands on the open one
+    if (best && dy < 0 && best.classList.contains('fm-tab')) best = root.querySelector('.fm-tab[data-on]') || best;
+    // and down from the tabs lands on the selected tile
+    if (best && dy > 0 && cur.classList.contains('fm-tab') && best.classList.contains('fm-tile')) best = root.querySelector('.fm-tile.fm-cur') || best;
     if (!best && dy) { // wrap vertically through the list
       const i = items.indexOf(cur); best = items[(i + (dy > 0 ? 1 : -1) + items.length) % items.length];
     }
     if (best) focusEl(best);
   }
-  /** Scroll both briefing columns (each clamped), so everything is reachable without a mouse. */
-  function scrollBrief(dy) {
-    for (const c of root.querySelectorAll('.fm-bcol, .fm-bgrid, .fm-cbrief')) c.scrollBy({ top: dy, behavior: Math.abs(dy) > 100 ? 'smooth' : 'auto' });
+  /** Scroll the text on pages that are read rather than picked from. False when it cannot go further that way. */
+  function scrollText(dy, smooth) {
+    if (!['briefing', 'debrief', 'gameover', 'pause'].includes(api.current)) return false;
+    for (const s of root.querySelectorAll('.fm-scroll')) {
+      const room = dy > 0 ? s.scrollHeight - s.clientHeight - s.scrollTop : s.scrollTop;
+      if (s.scrollHeight - s.clientHeight > 6 && room > 1) { s.scrollBy({ top: dy, behavior: smooth ? 'smooth' : 'auto' }); return true; }
+    }
+    return false;
+  }
+  /** The next or previous tab (Q / E, LB / RB). */
+  function stepTab(d) {
+    const tabs = [...root.querySelectorAll('.fm-tab')]; if (!tabs.length) return;
+    const i = tabs.findIndex(t => t.hasAttribute('data-on')); tabs[(i + d + tabs.length) % tabs.length].click();
   }
   function back() {
     if (api.current === 'pause') { emit('ui:resume'); return; }
     if (padDetectKey) { padCancel(); show('padsetup'); padMsg('Cancelled.'); return; }
+    if (api.current === 'briefing' && briefPane !== 'main') { briefPane = 'main'; show('briefing'); return; }
     const b = root.querySelector('[data-back]'); if (b) b.click();
   }
   function activate(el) {
     if (!el) el = root.querySelector('[data-primary]');
     if (!el) return;
-    if (el.classList.contains('fm-set')) { changeSetting(el.dataset.key, 1); return; }
+    if (el.dataset.key) { changeSetting(el.dataset.key, 1); return; }
     el.click();
   }
+  function shake(el) { el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); }
 
   // ------------------------------------------------------------ actions
   function act(a, el) {
     switch (a) {
-      case 'campaign': show('missions', { map: activeMap() }); break;
       case 'play': show('maps'); break;
       case 'map': {
         const first = el.hasAttribute('data-first') && api.data && api.data.first;
         mapSel = el.dataset.id; packSel = null; show('missions', { map: el.dataset.id });
-        if (first) focusEl(root.querySelector(`.fm-card[data-id="${first}"]`));
+        if (first) { const t = root.querySelector(`.fm-tile[data-id="${first}"]`); if (t) { pickTile(first); focusEl(t); } }
         break;
       }
-      case 'firstrun': show('maps', { first: el.dataset.id || 'm1' }); focusEl(root.querySelector('.fm-mapcard[data-first]') || root.querySelector('.fm-mapcard')); break;
+      case 'firstrun': show('maps', { first: el.dataset.id || 'm1' }); break;
       case 'lwstart': { const mm = el.dataset.map || activeMap(); if (mm !== activeMap()) goMap(mm, 'endless'); else emit('ui:start'); break; }
       case 'endless': emit('ui:start'); break;
       case 'longwatch': show('missions', { map: activeMap(), tab: 'lw' }); break;
       case 'challenges': show('missions', { map: 'valley', tab: 'chal' }); break;
       case 'abortc': { const mm = game.mission && game.mission.def && game.mission.def.map; mapSel = mm || activeMap(); packSel = el.dataset.tab || 'chal'; emit('ui:menu', { menu: 'missions' }); break; }
       case 'races': show('missions', { map: activeMap(), tab: 'race' }); break;
-      case 'pack': { const v = el.dataset.id; packSel = /^\d+$/.test(v) ? +v : v; api.data = { map: mapSel, tab: packSel }; show('missions'); focusEl(root.querySelector('[data-act="pack"][data-on]')); break; }
-      case 'packlocked': case 'chlocked': {
-        const m = root.querySelector('[data-msg]');
-        const t = el.dataset.act === 'packlocked' ? ((packList() || []).find(p => String(p.id) === el.dataset.id) || {}).lockText : (challengeList()[0] || {}).lockText;
-        if (m) m.textContent = 'Locked: ' + (t || 'not open yet');
-        el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break;
-      }
+      case 'pack': { const v = el.dataset.id; packSel = /^\d+$/.test(v) ? +v : v; api.data = { map: mapSel, tab: packSel }; show('missions'); focusEl(root.querySelector('.fm-tab[data-on]')); break; }
       case 'settings': show('settings'); break;
       case 'controls': bindWait = null; bindMsg = ''; show('controls'); break;
       case 'rebind': bindWait = el.dataset.action; bindMsg = 'Press the new key for ' + (ACTION_NAMES[bindWait] || bindWait) + '. Esc cancels.'; show('controls'); break;
       case 'keyreset': bindWait = null; saveKeys({}); bindMsg = 'All keys are back to the defaults.'; show('controls'); break;
       case 'padsetup': show('padsetup'); break;
-      case 'mute': if (game.audio && game.audio.toggleMute) { game.audio.toggleMute(); el.innerHTML = muteLabel(); } break;
+      case 'mute': if (game.audio && game.audio.toggleMute) { game.audio.toggleMute(); el.lastElementChild.textContent = muteText(); } break;
       case 'padassign': padAssign(el.dataset.ax); break;
       case 'padinv': { const map = Object.assign({}, (game.settings && game.settings.padMap) || {}), k = el.dataset.ax; if (map[k]) { map[k] = { axis: map[k].axis, invert: !map[k].invert }; savePadMap(map); show('padsetup'); } break; }
       case 'padreset': padCancel(); savePadMap(null); show('padsetup'); padMsg('Back to the standard gamepad mapping.'); break;
-      case 'assist': if (game.campaign) { game.campaign.assist = !game.campaign.assist; el.innerHTML = assistLabel(); el.toggleAttribute('data-on', !!game.campaign.assist); } break;
-      case 'ctlfull': { ctlFull = !ctlFull; const t = root.querySelector('.fm-ctl'); if (t) t.classList.toggle('fm-ctlfull', ctlFull); el.innerHTML = ctlFull ? 'Fewer controls' : 'Full controls'; break; }
+      case 'assist': if (game.campaign) { game.campaign.assist = !game.campaign.assist; el.firstElementChild.textContent = assistLabel(); el.toggleAttribute('data-on', !!game.campaign.assist); } break;
+      case 'bpane': briefPane = briefPane === el.dataset.id ? 'main' : el.dataset.id; show('briefing'); break;
+      case 'allstats': allStats = !allStats; root.querySelector('[data-framebars]').innerHTML = frameBars(game.hangar.list().find(x => x.id === frameSel)); focusEl(root.querySelector('[data-act="allstats"]')); scrollCue(); break;
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
       case 'brief': { const id = el.dataset.id, mm = missionMapOf(id); if (mm && mm !== activeMap()) goMap(mm, null, 'briefing:' + id); else show('briefing', { id }); break; }
-      case 'locked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = packSel === 2 ? 'Locked: ' + (((packList() || []).find(p => p.id === 2) || {}).lockText || 'not open yet') : 'Locked: complete mission ' + String(Math.max(1, ((campaignList().find(x => x.id === el.dataset.id) || {}).index || 2) - 1)).padStart(2, '0') + ' first.'; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
-      case 'launchlocked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = lockRule(el.dataset.id) || ''; el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
       case 'hangar': {
         if (!game.hangar) break;
         show('hangar', el.dataset.from === 'briefing' ? { from: 'briefing', id: el.dataset.id } : { from: 'title' });
-        focusEl(root.querySelector('.fm-frame.fm-sel') || root.querySelector('.fm-frame'));
+        focusEl(root.querySelector('.fm-frame.fm-cur'));
         break;
       }
-      case 'frame': if (game.hangar && game.hangar.select(el.dataset.id)) show('hangar', api.data); break;
-      case 'framelocked': { const m = root.querySelector('[data-msg]'); if (m) m.textContent = 'Locked: ' + (game.hangar ? game.hangar.unlockRule : ''); el.classList.remove('fm-shake'); void el.offsetWidth; el.classList.add('fm-shake'); break; }
+      case 'frame': if (game.hangar && game.hangar.select(el.dataset.id)) { show('hangar', api.data); focusEl(root.querySelector(el.hasAttribute('data-fly') ? '[data-primary]' : '.fm-frame.fm-cur')); } break;
+      case 'framelocked': showFrame(el.dataset.id); shake(el); break;
       case 'hangarback': { const d = api.data || {}; if (d.from === 'briefing') show('briefing', { id: d.id }); else show('title'); break; }
       case 'resume': emit('ui:resume'); break;
       case 'retry': emit('ui:retry'); break;
@@ -1386,7 +1231,7 @@ export function createMenus(game) {
   }
   root.addEventListener('click', e => {
     const opt = e.target.closest('.fm-opt');
-    const row = e.target.closest('.fm-set');
+    const row = e.target.closest('.fm-set[data-key]');
     if (row) {
       const s = SETTINGS.find(x => x.key === row.dataset.key);
       if (opt && s && s.opts) { const i = s.opts.findIndex(o => String(o[0]) === opt.dataset.opt); changeSetting(s.key, 0, i < 0 ? 0 : i); }
@@ -1400,11 +1245,24 @@ export function createMenus(game) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     act(b.dataset.act, b);
   });
-  // the hangar turntable follows the focused airframe card (keyboard, gamepad, mouse)
-  root.addEventListener('focusin', e => { const c = e.target.closest && e.target.closest('.fm-frame'); if (c && api.current === 'hangar' && hangarView) hangarViewSync(c.dataset.id); });
+  // a focused tile is the selected one (keyboard, gamepad, touch)
+  root.addEventListener('focusin', e => {
+    const t = e.target.closest && e.target.closest('.fm-tile'); if (!t) return;
+    if (t.classList.contains('fm-frame')) showFrame(t.dataset.id); else if (api.current === 'missions') pickTile(t.dataset.id);
+  });
+  // the mouse selects what it is over. A picture tile waits a moment, so crossing the others on the way to the
+  // foot's button does not change the selection
+  let hoverT = 0, mouseAt = '';
+  const mouseMoved = e => { const at = e.clientX + ',' + e.clientY, moved = at !== mouseAt; mouseAt = at; return moved; };
+  window.addEventListener('mousemove', mouseMoved, { passive: true });
   root.addEventListener('mouseover', e => {
+    // a page that opens or scrolls under a resting mouse is not the mouse choosing something
+    if (!mouseMoved(e) || touchOn()) return;
+    clearTimeout(hoverT);
     const n = e.target.closest('.fm-nav');
-    if (n && n !== document.activeElement) focusEl(n);
+    if (!n || n === document.activeElement) return;
+    if (n.classList.contains('fm-tile')) hoverT = setTimeout(() => { if (n.isConnected && n.matches(':hover')) focusEl(n, true); }, 130);
+    else focusEl(n, true);
   });
 
   // keyboard: capture phase so game input never sees menu keys (Enter must not arm the drone on launch)
@@ -1421,12 +1279,13 @@ export function createMenus(game) {
     const k = e.key, f = document.activeElement;
     const inRoot = f && root.contains(f);
     let handled = true;
-    if ((k === 'ArrowUp' || k === 'ArrowDown' || k === 'PageUp' || k === 'PageDown') && api.current === 'briefing') scrollBrief((k === 'ArrowUp' || k === 'PageUp' ? -1 : 1) * (k.startsWith('Page') ? 260 : 70));
-    else if (k === 'ArrowUp') move(0, -1);
-    else if (k === 'ArrowDown') move(0, 1);
+    if (k === 'PageUp' || k === 'PageDown') scrollText(k === 'PageUp' ? -260 : 260, true);
+    else if (k === 'ArrowUp') { if (!scrollText(-70)) move(0, -1); }
+    else if (k === 'ArrowDown') { if (!scrollText(70)) move(0, 1); }
+    else if ((e.code === 'KeyQ' || e.code === 'KeyE') && root.querySelector('.fm-tab')) { if (!e.repeat) stepTab(e.code === 'KeyQ' ? -1 : 1); }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') {
       const d = k === 'ArrowLeft' ? -1 : 1;
-      if (inRoot && f.classList.contains('fm-set')) changeSetting(f.dataset.key, d); else move(d, 0);
+      if (inRoot && f.dataset.key) changeSetting(f.dataset.key, d); else move(d, 0);
     } else if (k === 'Enter' || k === ' ' || e.code === 'Space') { if (!e.repeat) activate(inRoot ? f : null); }
     else if (k === 'Escape' || k === 'Backspace') {
       if (api.current === 'pause' && k === 'Escape') handled = false; // main resumes on its pause key
@@ -1456,7 +1315,7 @@ export function createMenus(game) {
     try { for (const p of navigator.getGamepads() || []) if (p && p.connected) { gp = p; break; } } catch (e) { gp = null; }
     if (!gp) return;
     const b = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
-    const now2 = [b(0), b(1), b(12), b(13), b(14), b(15)];
+    const now2 = [b(0), b(1), b(12), b(13), b(14), b(15), b(4), b(5)];
     if (!prev) { // menu just opened: a direction or A still held from before is ignored until released
       prev = now2;
       const ax0 = gp.axes[0] || 0, ay0 = gp.axes[1] || 0;
@@ -1469,19 +1328,20 @@ export function createMenus(game) {
     let dir = now2[2] ? 1 : now2[3] ? 2 : now2[4] ? 3 : now2[5] ? 4 : 0;
     if (!dir) dir = ay < -0.6 ? 1 : ay > 0.6 ? 2 : ax < -0.6 ? 3 : ax > 0.6 ? 4 : 0;
     const ry = gp.axes[3] || 0;
-    if (api.current === 'briefing' && Math.abs(ry) > 0.25) scrollBrief(ry * 900 * dt);
+    if (Math.abs(ry) > 0.25) scrollText(ry * 900 * dt);
     if (dir && dir !== holdDir) { holdDir = dir; holdT = 0.42; step(dir); }
     else if (dir) { holdT -= dt; if (holdT <= 0) { holdT = 0.12; step(dir); } }
     else holdDir = 0;
     if (now2[0] && !prev[0]) aArmed = true;
     if (prev[0] && !now2[0] && aArmed) aArmed = false, activate(root.contains(document.activeElement) ? document.activeElement : null);
     if (now2[1] && !prev[1]) back();
+    if (now2[6] && !prev[6]) stepTab(-1); else if (now2[7] && !prev[7]) stepTab(1);
     prev = now2;
   }
   function step(dir) {
-    const f = document.activeElement, set = f && root.contains(f) && f.classList.contains('fm-set');
-    if ((dir === 1 || dir === 2) && api.current === 'briefing') scrollBrief(dir === 1 ? -70 : 70);
-    else if (dir === 1) move(0, -1); else if (dir === 2) move(0, 1);
+    const f = document.activeElement, set = f && root.contains(f) && f.dataset.key;
+    if ((dir === 1 || dir === 2) && scrollText(dir === 1 ? -70 : 70)) return;
+    if (dir === 1) move(0, -1); else if (dir === 2) move(0, 1);
     else if (set) changeSetting(f.dataset.key, dir === 3 ? -1 : 1);
     else move(dir === 3 ? -1 : 1, 0);
   }

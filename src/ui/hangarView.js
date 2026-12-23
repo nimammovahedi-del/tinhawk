@@ -29,12 +29,6 @@ export function createHangarView({ airframes = [] } = {}) {
   const key = new THREE.DirectionalLight('#fff4e6', 3.4); key.position.set(-1.2, 2.2, -0.8); scene.add(key);
   const rim = new THREE.DirectionalLight('#8fb4ff', 2.2); rim.position.set(1.5, 0.8, 1.6); scene.add(rim);
   const fill = new THREE.DirectionalLight('#ffffff', 1.4); camera.add(fill); fill.position.set(0, 0.3, 1); scene.add(camera);   // from the viewer: no black faces
-  // turntable plate
-  const plateGeo = new THREE.CylinderGeometry(0.36, 0.38, 0.02, 40), plateMat = new THREE.MeshStandardMaterial({ color: '#0c0e11', roughness: 0.9, metalness: 0.1 });
-  const plate = new THREE.Mesh(plateGeo, plateMat); plate.position.y = -0.09; scene.add(plate);
-  const ringGeo = new THREE.RingGeometry(0.345, 0.358, 48), ringMat = new THREE.MeshBasicMaterial({ color: '#c8d0da', side: THREE.DoubleSide });
-  const ring = new THREE.Mesh(ringGeo, ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = -0.079; scene.add(ring);
-
   const pivot = new THREE.Group(); scene.add(pivot);
   const models = {};
   function model(id) {
@@ -50,12 +44,12 @@ export function createHangarView({ airframes = [] } = {}) {
   }
   let current = null, yaw = 0.6, drag = null, idleT = 0, raf = 0, last = 0, disposed = false;
 
-  // the camera backs off until a 0.42 m radius (the largest airframe and its plate) fits the view's narrow side
-  function frameCamera(w, h, R = 0.42, el = 0.42) {
+  // the camera backs off until a flat craft of radius R fits: its full width across, and the lower height it shows from this angle
+  function frameCamera(w, h, R = 0.36, el = 0.42, tall = 0.68) {
     camera.aspect = w / Math.max(1, h); camera.updateProjectionMatrix();
-    const dist = R / (Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
+    const dist = R * Math.max(tall, 1 / camera.aspect) / Math.tan(camera.fov * Math.PI / 360);
     camera.position.set(0, Math.sin(el) * dist, Math.cos(el) * dist);
-    camera.lookAt(0, -0.03, 0);
+    camera.lookAt(0, -0.02, 0);
   }
   function size() {
     const r = canvas.getBoundingClientRect(), w = Math.max(2, Math.round(r.width)), h = Math.max(2, Math.round(r.height));
@@ -92,19 +86,17 @@ export function createHangarView({ airframes = [] } = {}) {
     const need = airframes.filter(a => !thumbCache[a.id]);
     if (need.length) {
       const prev = current, py = pivot.rotation.y, pw = canvas.width, ph = canvas.height, pr = renderer.getPixelRatio();
-      renderer.setPixelRatio(1); renderer.setSize(TW, TH, false); frameCamera(TW, TH, 0.3, 0.5);
-      plate.visible = ring.visible = false;
+      renderer.setPixelRatio(1); renderer.setSize(TW, TH, false); frameCamera(TW, TH, 0.3, 0.5, 1);
       for (const a of need) {
         if (current) pivot.remove(current);
         current = model(a.id); pivot.add(current); pivot.rotation.y = 0.75;
         for (const p of current.userData.props) p.obj.rotation.y = 0.4;
         pivot.updateMatrixWorld(true);
         const sph = new THREE.Box3().setFromObject(current).getBoundingSphere(new THREE.Sphere());   // each thumbnail fills its frame
-        frameCamera(TW, TH, sph.radius * 0.72, 0.5);   // tight: the thumbnail is the airframe, not the space round it
+        frameCamera(TW, TH, sph.radius * 0.72, 0.5, 1);   // tight: the thumbnail is the airframe, not the space round it
         renderer.render(scene, camera);
         try { thumbCache[a.id] = canvas.toDataURL('image/png'); } catch (e) { thumbCache[a.id] = ''; }
       }
-      plate.visible = ring.visible = true;
       if (current) pivot.remove(current);
       current = null; pivot.rotation.y = py;
       renderer.setPixelRatio(pr); canvas.width = pw; canvas.height = ph;
@@ -118,7 +110,6 @@ export function createHangarView({ airframes = [] } = {}) {
     if (disposed) return;
     disposed = true; cancelAnimationFrame(raf);
     for (const k in models) models[k].userData.dispose();
-    plateGeo.dispose(); plateMat.dispose(); ringGeo.dispose(); ringMat.dispose();
     renderer.dispose();
     try { renderer.forceContextLoss(); } catch (e) { /* already gone */ }
     canvas.remove();

@@ -256,6 +256,11 @@ theme.hud = { col, enemy, accent, warn, font /* CSS font-family */, weight, lw /
 Until the theme file exists, fall back to:
 `{ col: '#ffffff', enemy: '#ff5a4a', accent: '#ffd24a', warn: '#ffb020', font: '"Segoe UI", system-ui, sans-serif', weight: 600, lw: 1.5, glow: 0, outline: null, osd: false, panel: 'rgba(20,30,40,.35)' }`.
 
+The menus are the exception: they keep one look (white condensed italics, logo orange for what is selected, corner
+brackets) over every art theme, set in `src/ui/ui.css`. Sizes are in rem, scaled to the window; phones and tablets get
+their own layouts at the end of that file (sideways: `max-height: 520px`, upright: `orientation: portrait`). Mission
+pictures are `src/ui/img/scenes/<mission id>.jpg`, 640x360.
+
 ## Testing and tooling
 
 - Unit tests: `tests/unit/<module>.test.js`, Node's built-in runner (`node:test`, `node:assert/strict`).
