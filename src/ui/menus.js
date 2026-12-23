@@ -229,9 +229,17 @@ export function createMenus(game) {
     if (touchOn()) return '';
     return `<div class="fm-keys">${list.map(k => `<span><b>${k[0]}</b> ${k[1]}</span>`).join('')}</div>`;
   }
+  const ARROW = '<svg class="fm-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H4M11.5 4.5 4 12l7.5 7.5" fill="none" stroke="currentColor" stroke-width="3"/></svg>';
+  /** The arrow at the top left of every page below the main menu: one page back, the same as Esc. */
+  const arrow = () => `<button class="fm-btn fm-nav fm-goback" data-act="goback" aria-label="Back" title="Back">${ARROW}</button>`;
+  /** Straight to the main menu. Left out while a mission is paused: leaving it is a choice on the pause page. */
+  const homeBtn = () => (game.state === 'paused' ? markSvg('fm-mark') : `<button class="fm-btn fm-nav fm-home" data-act="title"><span>Main menu</span>${markSvg('fm-mark')}</button>`);
+  const topBar = title => `<header class="fm-top">${arrow()}${title ? `<h1 class="fm-h1">${title}</h1>` : ''}${homeBtn()}</header>`;
+  // the published game sits at /play/ under the website; anywhere else there is no site to go back to
+  const siteUrl = () => (/\/play\/(index\.html)?$/.test(location.pathname) ? '../' : null);
   function page(cls, o) {
     return `<div class="fm-page fm-p-${cls}">
-      ${o.title ? `<header class="fm-top"><h1 class="fm-h1">${o.title}</h1>${markSvg('fm-mark')}</header>` : ''}${o.tabs || ''}
+      ${topBar(o.title)}${o.tabs || ''}
       <div class="fm-body fm-scroll">${o.body}</div>
       <footer class="fm-foot"><div class="fm-info" data-strip>${o.info || ''}</div><nav class="fm-acts">${o.acts}</nav></footer>
       ${keys(o.keys || [['Enter', 'select'], ['Esc', 'back']])}
@@ -478,7 +486,7 @@ export function createMenus(game) {
           ${ch.length ? listItem('Challenges', ch.some(c => c.unlocked) ? `${ch.filter(c => c.done).length} of ${ch.length} cleared` : esc(ch[0].lockText || 'Locked'), 'challenges') : ''}
           ${listItem('Races and arcade', '', 'races')}
           ${game.hangar ? listItem('Hangar', 'Flying ' + esc(frameName()), 'hangar') : ''}
-          <div class="fm-minor">${btn('Settings', 'settings')}${btn('Controls', 'controls')}</div>
+          <div class="fm-minor">${btn('Settings', 'settings')}${btn('Controls', 'controls')}${siteUrl() ? `<button class="fm-btn fm-nav fm-site" data-act="site">${ARROW}<span>Website</span></button>` : ''}</div>
         </nav>
         ${keys([['Click', 'or Enter to select'], ['&uarr; &darr;', 'to move']])}
       </div>`;
@@ -555,7 +563,7 @@ export function createMenus(game) {
           <div class="fm-facts">${facts}</div>${medals}`;
       const rule = lockRule(id), back = p => btn(K ? K.list : 'Missions', 'missions', 'data-back' + (p ? ' ' + PRIMARY : ''));
       return `<div class="fm-page fm-p-briefing">
-        <div class="fm-mapbox"><canvas class="fm-map" data-map="${esc(id)}" role="img" aria-label="Map of the mission"></canvas></div>
+        <div class="fm-mapbox"><canvas class="fm-map" data-map="${esc(id)}" role="img" aria-label="Map of the mission"></canvas><nav class="fm-mapnav">${arrow()}${homeBtn()}</nav></div>
         <div class="fm-side">
           <header><p class="fm-n${K ? ' fm-kind' : ''}">${K ? K.word + ' ' : ''}${esc(d.index || '')}</p><h1 class="fm-title">${esc(d.name || id)}</h1><p class="fm-tagline">${esc(d.tagline || '')}</p></header>
           <div class="fm-pane fm-scroll">${pane}</div>
@@ -671,7 +679,7 @@ export function createMenus(game) {
       frameSel = game.hangar.selected;
       const a = list.find(x => x.id === frameSel) || list[0] || {};
       return `<div class="fm-page fm-p-hangar">
-        <header class="fm-top"><h1 class="fm-h1">Hangar</h1>${markSvg('fm-mark')}</header>
+        ${topBar('Hangar')}
         <div class="fm-bay">
           <div class="fm-frameinfo fm-scroll" data-frameinfo>${frameInfo(a)}</div>
           <div class="fm-turn" data-turn></div>
@@ -1209,6 +1217,8 @@ export function createMenus(game) {
       case 'allstats': allStats = !allStats; root.querySelector('[data-framebars]').innerHTML = frameBars(game.hangar.list().find(x => x.id === frameSel)); focusEl(root.querySelector('[data-act="allstats"]')); scrollCue(); break;
       case 'title': if (game.state === 'paused' || game.state === 'gameover' || game.state === 'debrief') emit('ui:menu', { menu: 'title' }); else show('title'); break;
       case 'missions': show('missions'); break;
+      case 'goback': back(); break;
+      case 'site': if (siteUrl()) location.href = siteUrl(); break;
       case 'brief': { const id = el.dataset.id, mm = missionMapOf(id); if (mm && mm !== activeMap()) goMap(mm, null, 'briefing:' + id); else show('briefing', { id }); break; }
       case 'launch': emit('ui:launch', { id: el.dataset.id }); break;
       case 'hangar': {

@@ -92,6 +92,15 @@ html { font-size: clamp(12px, min(1.25vw, 2.2222vh), 40px); }
 @keyframes fm-in { from { opacity: 0; transform: translateX(-1rem); } }
 .fm-top { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--mr) 0 var(--ml); flex: none; }
 .fm-mark { width: 2.75rem; height: 2.75rem; flex: none; }
+/* back arrow on the left, main menu on the right */
+.fm-top { gap: 1.1rem; justify-content: flex-start; }
+.fm-top > .fm-mark, .fm-top > .fm-home { margin-left: auto !important; }
+.fm-goback { display: grid; place-items: center; width: 3.1rem; height: 3.1rem; min-width: 44px; min-height: 44px; padding: 0 !important; margin-left: -.55rem !important; flex: none; }
+.fm-arrow { display: block; width: 1.9rem; height: 1.9rem; flex: none; }
+.fm-home, .fm-site { display: flex; align-items: center; gap: .8rem; }
+.fm-home { padding: .2rem .5rem !important; margin-right: -.5rem !important; }
+.fm-site .fm-arrow { width: 1.2rem; height: 1.2rem; }
+.fm-site { gap: .5rem; }
 .fm-body { flex: 1; min-height: 0; padding: 1.4rem var(--mr) 1.4rem var(--ml); }
 .fm-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #6a675f transparent; }
 .fm-scroll.fm-more { -webkit-mask-image: linear-gradient(#000 calc(100% - 3rem), rgba(0, 0, 0, .1)); mask-image: linear-gradient(#000 calc(100% - 3rem), rgba(0, 0, 0, .1)); }
@@ -197,6 +206,10 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
 .fm-p-briefing { flex-direction: row; padding: 0; }
 .fm-mapbox { flex: none; width: 43.75%; position: relative; background: #1c1c1c; }
 .fm-map { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fm-mapnav { position: absolute; left: max(1.4rem, env(safe-area-inset-left)); top: max(1.4rem, env(safe-area-inset-top)); display: flex; align-items: center; gap: .8rem; }
+.fm-mapnav .fm-btn { background: #171717; margin: 0 !important; }
+.fm-mapnav .fm-home { min-height: 3.1rem; padding: 0 1rem !important; }
+.fm-mapnav .fm-mark { display: none; }
 .fm-side { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: max(2.4rem, env(safe-area-inset-top)) var(--mr) 2.9rem 3.5rem; }
 .fm-side header { flex: none; display: grid; grid-template-columns: auto 1fr; column-gap: .9rem; align-items: baseline; }
 .fm-kind { grid-column: 1 / -1; }
@@ -385,7 +398,7 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-frames { gap: .7rem; padding-top: .6rem; }
   .tc-touch .fm-frames { padding-bottom: max(.6rem, var(--mb)); }
   .fm-p-hangar > .fm-acts { position: absolute; right: var(--mr); top: .5rem; padding: 0; flex-direction: row; z-index: 3; }
-  .fm-p-hangar > .fm-top .fm-mark { display: none; }
+  .fm-p-hangar > .fm-top .fm-mark, .fm-p-hangar > .fm-top .fm-home { display: none; }
   .fm-p-hangar .fm-btn[data-primary] { min-height: 3rem; font-size: 1.5rem !important; }
   .fm-set, .fm-bind { min-height: 44px; }
   .fm-bigmedal { width: 5rem; height: 5rem; }
@@ -400,6 +413,9 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-h1 { font-size: 2.5rem; }
   .fm-title, .fm-name { font-size: 3.4rem; }
   .fm-mark { width: 2.2rem; height: 2.2rem; }
+  .fm-top { gap: .8rem; }
+  .fm-top .fm-h1 { font-size: 1.9rem; white-space: nowrap; }
+  .fm-home .fm-mark { display: none; }
   .fm-body { padding-top: 1.2rem; }
   .fm-btn { min-height: 44px; }
   .fm-foot { flex-wrap: wrap; gap: .8rem 1rem; min-height: 0; padding-top: .9rem; }
