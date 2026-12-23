@@ -398,6 +398,7 @@ function frame(nowMs) {
 // ------------------------------------------------------------ go
 game.startRun = startRun; game.startMission = startMission; game.pause = pause; game.resume = resume; game.toMenu = toMenu;
 document.getElementById('boot')?.remove();
+try { sessionStorage.removeItem('tinhawk.reloaded'); } catch { /* storage blocked */ }   // set by index.html when it reloads after a failed file
 toMenu();
 if (Q.get('mission')) startMission(Q.get('mission'));
 else if (Q.get('autostart') === '1' || game.bot) startRun();

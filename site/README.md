@@ -105,6 +105,10 @@ Each page carries Open Graph and Twitter card tags. Their absolute URLs are writ
 `build.cjs` replaces with the `SITE_URL` constant at the top of that file (default
 `https://tinhawk.pages.dev`). Change the constant when the site gets its own domain.
 
+The build also puts `style.css` and the header logo inside every page it writes, so a deployed page keeps its
+look when the browser gets the page but none of its files. Give any new inline `<svg>` a `width` and `height`
+for the same reason: without them an icon grows to fill the window when no CSS applies.
+
 ## The name
 
 The working title is written literally as `Tinhawk` (always this exact spelling; headings show

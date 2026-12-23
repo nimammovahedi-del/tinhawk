@@ -39,6 +39,30 @@ if (OUT === ROOT || !OUT.startsWith(ROOT + path.sep) || [SITE, BRAND, ...GAME.ma
   process.exit(1);
 }
 
+// Each deployed page carries its own styling and header logo, so it still looks right when the browser can fetch
+// nothing but the page itself: a dropped connection, a content filter, a message preview, a saved copy.
+// site/ keeps the plain <link> and <img>, which is what you edit and open locally.
+const ORIGIN = SITE_URL.replace(/\/+$/, '');
+const LOGO = path.join(BRAND, 'tinhawk-lockup-on-dark.svg');
+const CSS = fs.readFileSync(path.join(SITE, 'style.css'), 'utf8');
+if (/<\/style/i.test(CSS)) { console.error('build: style.css contains "</style", which cannot be put inside a page'); process.exit(1); }
+const logoData = fs.existsSync(LOGO) ? 'data:image/svg+xml;base64,' + fs.readFileSync(LOGO).toString('base64') : null;
+// Outside http(s) (a saved file, a preview pane) relative links lead nowhere, so point them at the live site.
+const BASE = `<script>if(!/^http/.test(location.protocol))document.write('<base href="${ORIGIN}/">')</script>`;
+
+function embedLogo(html) {
+  return logoData ? html.replace(/(<img src=")\/?brand\/tinhawk-lockup-on-dark\.svg"/g, (m, a) => a + logoData + '"') : html;
+}
+function sitePage(html, name) {
+  const once = (re, text) => {
+    if (!re.test(html)) { console.error(`build: ${name} has no ${re}`); process.exit(1); }
+    html = html.replace(re, () => text);
+  };
+  once(/<meta charset="utf-8">/, '<meta charset="utf-8">\n' + BASE);
+  once(/<link rel="stylesheet" href="\/?style\.css">/, `<style>\n${CSS}</style>`);
+  return embedLogo(html).split('%SITE_URL%').join(ORIGIN);
+}
+
 let files = 0, bytes = 0;
 function copy(src, dst) {
   const st = fs.statSync(src);
@@ -48,7 +72,7 @@ function copy(src, dst) {
   } else {
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     if (/\.html$/i.test(src) && src.startsWith(SITE + path.sep)) {
-      fs.writeFileSync(dst, fs.readFileSync(src, 'utf8').split('%SITE_URL%').join(SITE_URL.replace(/\/+$/, '')));
+      fs.writeFileSync(dst, sitePage(fs.readFileSync(src, 'utf8'), path.basename(src)));
     } else fs.copyFileSync(src, dst);
     files++; bytes += st.size;
   }
@@ -74,6 +98,9 @@ for (const g of GAME) {
   if (!fs.existsSync(src)) { console.error(`build: missing game file ${g}`); process.exit(1); }
   copy(src, path.join(OUT, 'play', g));
 }
+
+const playIndex = path.join(OUT, 'play', 'index.html');
+fs.writeFileSync(playIndex, embedLogo(fs.readFileSync(playIndex, 'utf8')));
 
 // Cloudflare Pages serves 404.html (at the output root) for any unknown path; without it the host answers
 // unknown paths with the home page. It is copied with the rest of site/; make sure it is there.

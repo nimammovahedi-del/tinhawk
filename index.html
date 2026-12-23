@@ -19,10 +19,29 @@
   #fatal { position: fixed; left: 12px; bottom: 12px; max-width: 70vw; padding: 10px 14px; background: rgba(120, 20, 20, .92); color: #fff; font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; border-radius: 6px; z-index: 100; display: none; }
 </style>
 <script>
+  // Say what went wrong in place of LOADING, when the game cannot start.
+  function __bootMsg(html) {
+    var s = document.querySelector('#boot span');
+    if (!s) return;
+    s.style.cssText = 'letter-spacing:.05em;max-width:520px;padding:0 20px;text-align:center;line-height:1.6';
+    s.innerHTML = html;
+  }
+  // A game file did not arrive. Reload once by itself, which is enough for a dropped request; then explain.
+  function __loadFailed() {
+    var tried = true;
+    try { tried = sessionStorage.getItem('tinhawk.reloaded') === '1'; sessionStorage.setItem('tinhawk.reloaded', '1'); } catch (e) { /* storage blocked: do not loop */ }
+    if (!tried) { setTimeout(function () { location.reload(); }, 1200); return; }
+    __bootMsg('Some of the game\'s files did not load.<br>Check your connection and pause any content blocker or VPN for this site. A school or work network may be blocking it.<br><br><button type="button" onclick="location.reload()" style="font:inherit;color:#111;background:#e2673a;border:0;padding:12px 22px;cursor:pointer">Try again</button>');
+  }
   // Collect errors early so the headless bot test and the on-screen box can report them.
   window.__errors = [];
   function __report(msg) {
     window.__errors.push(String(msg));
+    // Browsers from before import maps (Safari 16.3 and older) stop at the first "three" import.
+    if (document.getElementById('boot') && !(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) {
+      __bootMsg('This browser is too old to run the game. Update it, or open the page in a current Chrome, Edge, Firefox or Safari.');
+      return;
+    }
     var el = document.getElementById('fatal');
     if (el && !window.__noWebgl) { el.style.display = 'block'; el.textContent = window.__errors.slice(-4).join('\n'); }
   }
@@ -40,9 +59,9 @@
 <noscript>This game needs JavaScript.</noscript>
 <script>
   if (location.protocol === 'file:') {
-    document.getElementById('boot').innerHTML = '<img src="brand/tinhawk-lockup-on-dark.svg" width="260" height="64" alt="Tinhawk"><span style="letter-spacing:.05em;max-width:520px;text-align:center;line-height:1.6">Browsers block game modules when opened straight from a file. Double-click <u>start.bat</u> in this folder (or run <u>npm start</u>) and the game opens at http://localhost:8080</span>';
+    document.getElementById('boot').innerHTML = '<img src="brand/tinhawk-lockup-on-dark.svg" width="260" height="64" alt="Tinhawk"><span style="letter-spacing:.05em;max-width:520px;text-align:center;line-height:1.6">Browsers block the game when it is opened straight from a file. Play it at <a href="https://tinhawk.pages.dev/play/" style="color:#e2673a">tinhawk.pages.dev/play</a>.<br><br>Working on the code? Double-click <u>start.bat</u> in this folder (or run <u>npm start</u>) and the game opens at http://localhost:8080</span>';
   }
 </script>
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js" onerror="if (location.protocol !== 'file:') __loadFailed()"></script>
 </body>
 </html>

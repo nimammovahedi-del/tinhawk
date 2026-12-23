@@ -106,8 +106,11 @@ const padById = id => allPads().find(p => p.id === id);
 
 export function createMenus(game) {
   if (!document.querySelector('link[data-fpv-ui]')) {
+    const href = new URL('./ui.css', import.meta.url).href;
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = new URL('./ui.css', import.meta.url).href; link.setAttribute('data-fpv-ui', '1');
+    let retries = 0;   // the menus are unusable without it, so a dropped request is asked for again
+    link.onerror = () => { if (retries < 3) setTimeout(() => { link.href = href + '?retry=' + retries; }, 500 * 2 ** retries++); };
+    link.rel = 'stylesheet'; link.href = href; link.setAttribute('data-fpv-ui', '1');
     document.head.appendChild(link);
   }
   const root = document.createElement('div');
