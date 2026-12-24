@@ -73,14 +73,15 @@ const game = {
   settings: { flightMode: 'angle', sensitivity: 1, invertY: false, quality: 'high', shadows: true, volume: 0.8, assist: 1, rigidCam: false, uptilt: 25, expo: 0.3, rates: 1, hudLadder: false, throttleMode: 'trigger', hudLayout: 'full', acroMouseRoll: false,
     shake: 1, feedFx: 'full', flashes: 'on', hudScale: 1,     // comfort: camera shake 0..1, feed effects full|light|off, flashes on|reduced, HUD text scale
     touchControls: 'auto',   // on-screen sticks: auto (touch screens) | on | off
+    touchAim: 'drag', touchAimSpeed: 1, touchSize: 1, touchHaptics: true,   // phones: drag-to-aim or aim stick, drag speed, control size, vibration
     camView: 'fpv',          // camera view: fpv | chase | far | cine | top (player/views.js)
     frameView: 'full',       // the drone's own frame in the FPV picture: full | minimal (props only) | off (player/fpvFrame.js)
     airframe: 'standard' },   // hangar selection (validated by systems/hangar.js; ?airframe=<id> picks one for this page only)
 };
 // every setting is checked against its default's type and a range or list, so a bad saved or URL value cannot break a frame
 const SETTING_DEFAULTS = { ...game.settings };
-const SETTING_RANGE = { sensitivity: [0.1, 5], volume: [0, 1], assist: [0, 1], uptilt: [0, 60], expo: [0, 1], rates: [0.3, 3], shake: [0, 1], hudScale: [0.6, 1.6], fov: [60, 120] };
-const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'], camView: VIEW_IDS, frameView: FRAME_MODES };
+const SETTING_RANGE = { touchAimSpeed: [0.3, 3], touchSize: [0.7, 1.4], sensitivity: [0.1, 5], volume: [0, 1], assist: [0, 1], uptilt: [0, 60], expo: [0, 1], rates: [0.3, 3], shake: [0, 1], hudScale: [0.6, 1.6], fov: [60, 120] };
+const SETTING_ENUM = { flightMode: ['angle', 'acro', 'rigid'], quality: ['low', 'medium', 'high'], feedFx: ['full', 'light', 'off'], flashes: ['on', 'reduced'], touchControls: ['auto', 'on', 'off'], touchAim: ['drag', 'stick'], camView: VIEW_IDS, frameView: FRAME_MODES };
 function saneSetting(k, v) {
   const d = SETTING_DEFAULTS[k];
   if (SETTING_ENUM[k]) return SETTING_ENUM[k].includes(v) ? v : d;

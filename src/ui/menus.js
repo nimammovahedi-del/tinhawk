@@ -401,7 +401,7 @@ export function createMenus(game) {
   function touchTable() {
     const rows = rateMode()
       ? [['Left stick', 'Throttle (up / down, stays where you leave it) and yaw'], ['Right stick', 'Roll and pitch (push forward to nose down)'], ['ARM', 'Arm / disarm; hold to flip back over'], ['CLIMB / DESC', 'Not used in acro: the throttle does it'], ['BOOST', 'Hold for boost']]
-      : [['Left stick', 'Move: forward, brake, strafe'], ['Right stick', 'Aim: where the drone flies'], ['CLIMB', 'Tap to arm, hold to lift off and climb'], ['DESC', 'Hold to descend and land'], ['BOOST', 'Hold for boost'], ['ARM', 'Arm / disarm; hold to flip back over']];
+      : [['Left stick', 'Move: forward, brake, strafe. Push out past the ring to boost'], ['Right thumb', (game.settings && game.settings.touchAim) === 'stick' ? 'Aim stick: where the drone flies' : 'Drag anywhere to aim, like a mouse'], ['CLIMB', 'Tap to arm, hold to lift off and climb'], ['DESC', 'Hold to descend and land'], ['BOOST', 'Hold for boost'], ['ARM', 'On the ground: arm / disarm; hold to flip back over']];
     rows.push(['II', 'Pause'], ['CAM', 'Next camera view: FPV, chase, high chase, cinematic, top-down'], ['OBJ', 'Show or hide the objectives'], ['SPARE', 'Hold: self-destruct and take a spare airframe'], ['PAD 1-3', 'Pick a launch pad after losing a drone']);
     return `<table class="fm-table"><tbody>${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</tbody></table>`;
   }
@@ -842,6 +842,10 @@ export function createMenus(game) {
     { key: 'acroMouseRoll', label: 'Acro mouse', opts: [[false, 'Yaw'], [true, 'Roll']], help: 'In acro, sideways mouse movement yaws the drone or rolls it.' },
     { key: 'throttleMode', label: 'Gamepad throttle', opts: [['trigger', 'Trigger'], ['stick', 'Stick']], help: 'Acro on a gamepad: throttle on RT, or on the left stick with centre = hover.' },
     { key: 'touchControls', label: 'Touch controls', opts: [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], def: 'auto', help: 'On-screen thumb sticks and buttons for phones and tablets. Auto shows them on a touch screen.' },
+    { key: 'touchAim', label: 'Touch aiming', opts: [['drag', 'Drag'], ['stick', 'Stick']], def: 'drag', help: 'Angle mode on a touch screen. Drag: slide your right thumb anywhere to aim, like a mouse (precise). Stick: a thumb stick that keeps turning while held.' },
+    { key: 'touchAimSpeed', label: 'Touch aim speed', min: 0.4, max: 2.5, step: 0.1, def: 1, show: v => v.toFixed(1) + 'x', help: 'How far the view turns per swipe when aiming by drag.' },
+    { key: 'touchSize', label: 'Touch control size', opts: [[0.85, 'Small'], [1, 'Normal'], [1.2, 'Large']], def: 1, help: 'Size of the on-screen sticks and buttons.' },
+    { key: 'touchHaptics', label: 'Touch vibration', opts: [[true, 'On'], [false, 'Off']], def: true, help: 'Short vibrations on button presses, hits and kills (phones that support it; not iPhone).' },
     { key: 'hudLayout', label: 'HUD layout', opts: [['full', 'Full'], ['objectives', 'Lean'], ['osd', 'OSD only']], help: 'Full: everything. Lean: objectives only while you hold Tab. OSD only: just the goggle readouts and targets (hold Tab for objectives).' },
     { key: 'hudLadder', label: 'HUD pitch ladder', opts: [[false, 'Off'], [true, 'On']], help: 'Off: a plain goggle horizon line and numbers. On: pitch ladder and speed / altitude tapes.' },
     { key: 'shake', group: 'Comfort', label: 'Screen shake', opts: [[0, '0%'], [0.25, '25%'], [0.5, '50%'], [0.75, '75%'], [1, '100%']], def: 1, help: 'How much the camera shakes on hits, wind and boost.' },

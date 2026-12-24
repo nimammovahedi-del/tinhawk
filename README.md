@@ -25,9 +25,9 @@ The game must be served over http (browsers block ES modules from `file://`), wh
 | Lift off / climb | hold Space | hold A | hold CLIMB |
 | Mute sound | N | (pause menu) | pause menu |
 | Forward / brake | W / S | RT / LT, left stick | left stick |
-| Steer | mouse | right stick | right stick |
+| Steer | mouse | right stick | drag right thumb |
 | Strafe | A / D | left stick X | left stick X |
-| Boost | Shift | X or RB | hold BOOST |
+| Boost | Shift | X or RB | hold BOOST, or push the left stick out |
 | Descend / land | C or Q | B or LB | hold DESC |
 | Angle / acro mode | M | L3 | Settings |
 | Camera view (FPV, chase, high chase, cinematic, top-down) | V | d-pad down | CAM |

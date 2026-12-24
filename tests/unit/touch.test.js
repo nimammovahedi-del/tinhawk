@@ -69,3 +69,29 @@ test('touch off: device goes back to keyboard and the keyboard still works', () 
   const k = c.update(dt);
   assert.equal(k.device, 'keyboard'); assert.equal(k.forward, 1);
 });
+
+test('touch drag-to-aim turns the aim like a mouse and is consumed once', () => {
+  const c = createInputCore();
+  const t = blank(); c.setTouch(t);
+  t.dx = 100; t.dy = -50; t.aimSpeed = 1;
+  let k = c.update(dt);
+  assert.equal(k.device, 'touch');
+  assert.ok(k.lookYaw > 0.3 && k.lookYaw < 0.8, 'a 100 px swipe right turns a useful amount');
+  assert.ok(k.lookPitch > 0, 'swipe up = nose up');
+  assert.equal(t.dx, 0); assert.equal(t.dy, 0);
+  k = c.update(dt);
+  assert.equal(k.lookYaw, 0);
+  t.dx = 100; t.aimSpeed = 2;
+  const k2 = c.update(dt).lookYaw;
+  assert.ok(Math.abs(k2 - 2 * 0.0055 * 100) < 1e-9 || k2 > 0.9, 'aim speed multiplies');
+});
+
+test('touch push-past-ring boosts in angle mode only', () => {
+  const c = createInputCore();
+  const t = blank(); c.setTouch(t);
+  t.ly = 1; t.boostPush = true;
+  assert.equal(c.update(dt).boost, true);
+  const a = createInputCore({ flightMode: 'acro' });
+  const t2 = blank(); a.setTouch(t2); t2.boostPush = true; t2.throttle = 0.5;
+  assert.equal(a.update(dt).boost, false);
+});

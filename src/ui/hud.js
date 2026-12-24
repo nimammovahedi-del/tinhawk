@@ -467,6 +467,7 @@ export function createHud(game) {
     lblAdd(cx - offT - 64 * u, cy - 14 * u, 64 * u, 60 * u); lblAdd(cx + offT, cy - 14 * u, 64 * u, 60 * u);
     const ps = game.player && game.player.state;
     if (ps === 'ready' || ps === 'landed' || ps === 'flipped') lblAdd(cx - 170 * u, cy - 92 * u, 340 * u, 270 * u); // ground panel
+    if (game.touchUi && game.touchUi.visible && game.touchUi.rects) { for (const r of game.touchUi.rects()) lblAdd(r[0], r[1], r[2], r[3]); lblAdd(W - 230 * u, 0, 230 * u, 120 * u); lblAdd(W - 140 * u - 32 * u, 120 * u, 140 * u, 125 * u); }   // thumb buttons, and the battery block they push labels toward
   }
   function measure(str, px) {
     if (H.osd) { if (px < 12 * u || px < 12) px = Math.max(12, Math.round(12 * u)); return str.length * px * 0.56; } // same floor as ot()

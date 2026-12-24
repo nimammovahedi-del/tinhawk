@@ -41,7 +41,9 @@
 //   throttle 0..1 drives forward (low = hold position), climb / descend on buttons (A / B or LB).
 // Touch (phones, tablets): ui/touch.js draws two thumb sticks and buttons and calls core.setTouch(state) every
 //   frame (null when the overlay is off). state = { lx, ly, rx, ry (-1..1, up and right are +), throttle (0..1, the
-//   rate layout's left stick, which stays where it is left), up, down, boost, arm, pause, cam, selfDestruct, pad (0..3), fresh (set when the overlay appears) }.
+//   rate layout's left stick, which stays where it is left), dx, dy (drag-to-aim
+//   pixels since the last frame, consumed here), aimSpeed (drag multiplier), boostPush (left stick pushed past its
+//   ring), up, down, boost, arm, pause, cam, selfDestruct, pad (0..3), fresh (set when the overlay appears) }.
 //   Angle layout mirrors the gamepad: left stick moves, right stick aims, CLIMB / DESCEND buttons (CLIMB also arms).
 //   Rate layout is mode 2: left stick throttle (Y) and yaw (X), right stick roll and pitch (forward = nose down).
 //   controls.device is 'touch' while the overlay is in use.
@@ -60,6 +62,7 @@ export const INPUT = registerTuning('input', {
   keyRampRate: 6,             // rate layout: a digital key moves the stick this much per second
   keyHalf: 0.5,               // ... toward this deflection first
   keyFullAfter: 0.4,          // s held before it goes to full deflection
+  touchAimRad: 0.0055,        // drag-to-aim on a touch screen: radians per CSS pixel of thumb travel (times touchAimSpeed)
   refFovDeg: 82,              // mouse sensitivity is as set at this field of view, scaled by tan(fov / 2)
   selfDestructHold: 0.8,      // s
 }, {
@@ -69,7 +72,7 @@ export const INPUT = registerTuning('input', {
   stickExpo: { min: 0, max: 1, step: 0.05 },
   throttleDeadband: { min: 0, max: 0.2, step: 0.005 },
   keyRampRate: { min: 1, max: 60, step: 0.5 }, keyHalf: { min: 0.1, max: 1, step: 0.05 }, keyFullAfter: { min: 0, max: 2, step: 0.05 },
-  refFovDeg: { min: 40, max: 130, step: 1 },
+  refFovDeg: { min: 40, max: 130, step: 1 }, touchAimRad: { min: 0.001, max: 0.02, step: 0.0005 },
   selfDestructHold: { min: 0.2, max: 3, step: 0.05 },
 });
 
@@ -409,7 +412,9 @@ export function createInputCore(opts = {}) {
         const t = touch;
         const on = v => !!v, edge = k => on(t[k]) && !touchPrev[k];
         const tl = Math.hypot(t.lx || 0, t.ly || 0) > 0.02, tr = Math.hypot(t.rx || 0, t.ry || 0) > 0.02;
-        if (tl || tr || t.up || t.down || t.boost || t.arm || t.pause || t.cam || t.selfDestruct || t.pad || t.fresh) device = 'touch';
+        const tdx = Number.isFinite(t.dx) ? t.dx : 0, tdy = Number.isFinite(t.dy) ? t.dy : 0;
+        t.dx = 0; t.dy = 0;                                          // drag deltas are consumed once
+        if (tdx || tdy || tl || tr || t.up || t.down || t.boost || t.arm || t.pause || t.cam || t.selfDestruct || t.pad || t.fresh) device = 'touch';
         t.fresh = false;                                             // the overlay just appeared: prompts switch to touch
         if (device === 'touch') {
           const pick = (k, g) => (Math.abs(g) > Math.abs(k) ? g : k);
@@ -426,9 +431,15 @@ export function createInputCore(opts = {}) {
             yawRate = pick(yawRate, rx);
             pitchRate = pick(pitchRate, invert ? -ry : ry);          // stick up = nose up unless inverted
           }
+          // drag-to-aim (angle layout): thumb travel turns the aim like a mouse, scaled with the field of view
+          if (!rate && (tdx || tdy)) {
+            const k = T.touchAimRad * (t.aimSpeed > 0 ? t.aimSpeed : 1) * fovK;
+            c.lookYaw += tdx * k;
+            c.lookPitch += tdy * k * (invert ? 1 : -1);
+          }
           const tv = (on(t.up) ? 1 : 0) - (on(t.down) ? 1 : 0);
           vertical = pick(vertical, tv);
-          boost = boost || on(t.boost);
+          boost = boost || on(t.boost) || (!rate && on(t.boostPush));   // left stick pushed out past its ring
           confirm = confirm || edge('up');
           arm = arm || edge('arm');
           armHeld = armHeld || on(t.arm);
