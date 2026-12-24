@@ -39,7 +39,8 @@ const store = { get(k, d) { try { return localStorage.getItem(k) ?? d; } catch {
 
 const G = registerTuning('game', {
   pixelRatioCap: 1.5, simStep: 1 / 90, overviewHeight: 430, overviewRadius: 760, overviewSpeed: 0.05,
-}, { pixelRatioCap: { min: 0.5, max: 3, step: 0.25 }, simStep: { min: 1 / 240, max: 1 / 30, step: 0.001 }, overviewHeight: { min: 100, max: 900, step: 10 }, overviewRadius: { min: 200, max: 1500, step: 10 }, overviewSpeed: { min: 0, max: 0.5, step: 0.01 } });
+  pausedFps: 20,            // the picture behind the pause menu stands still: draw it this often, not at the screen's rate
+}, { pausedFps: { min: 5, max: 240, step: 5 }, pixelRatioCap: { min: 0.5, max: 3, step: 0.25 }, simStep: { min: 1 / 240, max: 1 / 30, step: 0.001 }, overviewHeight: { min: 100, max: 900, step: 10 }, overviewRadius: { min: 200, max: 1500, step: 10 }, overviewSpeed: { min: 0, max: 0.5, step: 0.01 } });
 
 // ------------------------------------------------------------ renderer / scene
 const canvas = document.getElementById('game');
@@ -183,12 +184,14 @@ function cycleView(dir = 1) {
 game.cycleView = cycleView;
 
 // ------------------------------------------------------------ sizing
+let pausedDrawAt = -1e9;          // when the paused picture was last drawn
 function resize() {
   const qpr = Number(Q.get('pr'));
   const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), pr = Math.min(devicePixelRatio || 1, qpr > 0 ? Math.min(3, Math.max(0.25, qpr)) : game.settings.quality === 'low' ? Math.min(1, G.pixelRatioCap) : G.pixelRatioCap);
   renderer.setPixelRatio(pr); renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   game.post.resize(w, h, pr);
+  pausedDrawAt = -1e9;                                     // resizing clears the canvas: redraw even if paused
   game.hud.resize?.();
 }
 addEventListener('resize', resize);
@@ -330,6 +333,11 @@ function frame(nowMs) {
   if (controls.pause) { if (game.state === 'playing') pause(); else if (game.state === 'paused' && game.menus.current === 'pause' && !game.menus.keyHeldAt) resume(); }
   if (game.menus.keyHeldAt && nowMs - game.menus.keyHeldAt > 250) game.menus.keyHeldAt = 0;
   if (controls.lockLost && game.state === 'playing' && !game.bot) pause();
+
+  if (game.state === 'paused' && !game.freeCam) {
+    if (nowMs - pausedDrawAt < 1000 / G.pausedFps) { game.audio.update(real); return; }
+    pausedDrawAt = nowMs;
+  } else pausedDrawAt = -1e9;
 
   let simDt = 0;
   if (game.state === 'playing') {

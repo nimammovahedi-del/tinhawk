@@ -152,15 +152,57 @@ const FeedShader = {
     }`,
 };
 
+/**
+ * UnrealBloomPass without its last step. The stock pass blends the glow back over its input; here the input is the
+ * multisampled scene target, and drawing into that again costs a second full multisample resolve. The glow is left
+ * in glowTexture instead and the output pass adds it, which gives the same picture.
+ */
+class GlowPass extends UnrealBloomPass {
+  get glowTexture() { return this.renderTargetsHorizontal[0].texture; }
+  render(renderer, writeBuffer, readBuffer) {
+    renderer.getClearColor(this._oldClearColor);
+    const oldAlpha = renderer.getClearAlpha(), oldAutoClear = renderer.autoClear;
+    renderer.autoClear = false; renderer.setClearColor(this.clearColor, 0);
+    const draw = (material, target) => { this._fsQuad.material = material; renderer.setRenderTarget(target); renderer.clear(); this._fsQuad.render(renderer); };
+    // bright areas
+    this.highPassUniforms.tDiffuse.value = readBuffer.texture;
+    this.highPassUniforms.luminosityThreshold.value = this.threshold;
+    draw(this.materialHighPassFilter, this.renderTargetBright);
+    // blurred down the mip chain
+    let input = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) {
+      const m = this.separableBlurMaterials[i], h = this.renderTargetsHorizontal[i], v = this.renderTargetsVertical[i];
+      m.uniforms.colorTexture.value = input.texture; m.uniforms.direction.value = UnrealBloomPass.BlurDirectionX; draw(m, h);
+      m.uniforms.colorTexture.value = h.texture; m.uniforms.direction.value = UnrealBloomPass.BlurDirectionY; draw(m, v);
+      input = v;
+    }
+    // all mips together
+    const C = this.compositeMaterial.uniforms;
+    C.bloomStrength.value = this.strength; C.bloomRadius.value = this.radius; C.bloomTintColors.value = this.bloomTintColors;
+    draw(this.compositeMaterial, this.renderTargetsHorizontal[0]);
+    renderer.setClearColor(this._oldClearColor, oldAlpha); renderer.autoClear = oldAutoClear;
+  }
+}
+
 export function createPost(game) {
   const renderer = game.renderer;
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: Math.min(4, renderer.capabilities.maxSamples || 0) });
+  // Only the scene needs multisampling and depth. The passes after it draw one full-screen quad, so their target has
+  // neither: each extra multisampled target costs a full resolve per frame. The scene goes into the composer's read
+  // buffer; the depth is never sampled, so it is not resolved either.
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false });
   const composer = new EffectComposer(renderer, rt);
+  const postTarget = composer.renderTarget1, sceneTarget = composer.renderTarget2;
+  sceneTarget.depthBuffer = true; sceneTarget.resolveDepthBuffer = false;
+  sceneTarget.samples = Math.min(4, renderer.capabilities.maxSamples || 0);
   const renderPass = new RenderPass(game.scene, game.camera);
   let bloomWarm = 3;
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.4, 0.6, 0.82);
+  const bloomPass = new GlowPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.4, 0.6, 0.82);
   const outputPass = new OutputPass();
+  outputPass.uniforms.tGlow = { value: bloomPass.glowTexture }; outputPass.uniforms.glowOn = { value: 0 };
+  outputPass.material.fragmentShader = outputPass.material.fragmentShader
+    .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse; uniform sampler2D tGlow; uniform float glowOn;')
+    .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv ); gl_FragColor.rgb += glowOn * texture2D( tGlow, vUv ).rgb;');
   const shader = { ...FeedShader, uniforms: { ...FeedShader.uniforms, lensK: { value: 1 } },
     fragmentShader: FeedShader.fragmentShader.replace('uniform float grain,', 'uniform float lensK; uniform float grain,').replace('T_LENS', 'lensK') };
   const feedPass = new ShaderPass(shader);
@@ -191,7 +233,7 @@ export function createPost(game) {
     if (q === lowQ && qInit) return;
     lowQ = q; qInit = true;
     const samples = q ? 0 : Math.min(4, renderer.capabilities.maxSamples || 0);
-    for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== samples) { t.samples = samples; t.dispose(); }
+    if (sceneTarget.samples !== samples) { sceneTarget.samples = samples; sceneTarget.dispose(); }
     if (q) feedPass.material.defines.LOW = 1; else delete feedPass.material.defines.LOW;
     feedPass.material.needsUpdate = true;
     bloomPass.setSize(lastW * lastPR, lastH * lastPR);
@@ -253,7 +295,7 @@ export function createPost(game) {
     // the first frames run the bloom pass once at zero strength so its shaders compile during loading,
     // not on the first explosion (that was a 130 ms hitch on the first ram)
     bloomPass.enabled = T.bloom && (bloom > 0.03 || bloomWarm-- > 0);
-    bloomPass.strength = bloom;
+    bloomPass.strength = bloom; outputPass.uniforms.glowOn.value = bloomPass.enabled ? 1 : 0;
 
     if (!T.enabled) { renderer.render(game.scene, game.camera); return; }
     U.time.value = time; U.stat.value = post.staticLevel;
@@ -266,6 +308,7 @@ export function createPost(game) {
     U.ca.value = (P.ca ?? 0.0006) * T.distortionScale * L.ca; U.barrel.value = (P.barrel ?? 0.04) * T.distortionScale * L.barrel;
     U.vignette.value = (P.vignette ?? 0.3) * L.vignette; U.sat.value = P.sat ?? 1;
     U.flash.value = post.flash * (T.flashScale ?? 1); U.hurt.value = Math.min(0.8, post.hurt); U.dead.value = player && player.state === 'dead' ? 1 : post.dead * 0.6;
+    composer.readBuffer = sceneTarget; composer.writeBuffer = postTarget;      // the scene always lands in the multisampled target
     composer.render(dtReal);
   };
   return post;
