@@ -119,13 +119,13 @@ html { font-size: clamp(12px, min(1.25vw, 2.2222vh), 40px); }
 .fm-logo { display: flex; align-items: center; gap: 1.1rem; }
 .fm-logo .fm-mark { width: 3.6rem; height: 3.6rem; }
 .fm-logo h1 { font-size: 3.9rem; }
-.fm-list { display: flex; flex-direction: column; align-items: flex-start; gap: .55rem; padding: 2.6rem 0 1rem .9rem; }
-.fm-item { position: relative; display: flex; align-items: baseline; gap: 1rem; padding: .3rem .9rem !important; margin-left: -.9rem !important; }
+.fm-list { display: flex; flex-direction: column; align-items: flex-start; gap: .3rem; padding: 1.8rem 0 1rem .9rem; }
+.fm-item { position: relative; display: flex; align-items: baseline; gap: 1rem; padding: .2rem .9rem !important; margin-left: -.9rem !important; }
 .fm-item::before { --l: .8rem; --w: .22rem; inset: 0; }
 .fm-item > span { font-weight: 700; font-size: 2.5rem; }
 .fm-item > small { color: var(--soft); }
 .fm-item:focus > span { color: var(--orange); }
-.fm-hero { display: block; min-width: 25rem; padding: .9rem 1.4rem !important; margin-bottom: 1.3rem !important; }
+.fm-hero { display: block; min-width: 25rem; padding: .9rem 1.4rem !important; margin-bottom: 1rem !important; }
 .fm-hero::before { --l: 1.75rem; --w: .32rem; --c: var(--bone); opacity: 1; }
 .fm-hero:focus::before { --c: var(--orange); }
 .fm-hero > span { display: block; font-weight: 800; font-size: 6rem; line-height: .86; }
@@ -274,6 +274,17 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
 .fm-frame::before { --l: 1rem; --w: .24rem; inset: -.35rem; }
 .fm-flying { position: absolute; left: .45rem; top: .3rem; font-size: .95rem; font-weight: 600; color: #fff; }
 
+/* enemy drones: the hangar's page, with twice as many to pick from in two low rows */
+.fm-light { display: flex; align-items: baseline; gap: .6rem; }
+.fm-light > i { flex: none; width: .95rem; height: .95rem; border-radius: 50%; border: .2rem solid #000; box-shadow: 0 0 0 1px #6a675f; box-sizing: border-box; transform: translateY(.1rem); }
+.fm-p-enemies .fm-turn { margin-bottom: 1.4rem; }
+.fm-p-enemies .fm-frames { grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .7rem .8rem; }
+.fm-p-enemies .fm-frame { height: 4.9rem; }
+.fm-p-enemies .fm-frame .fm-tname { font-size: 1.15rem; bottom: .3rem; }
+.fm-p-enemies .fm-fpic img { filter: grayscale(1) brightness(1.5); }
+.fm-p-enemies .fm-frame:hover .fm-fpic img, .fm-p-enemies .fm-frame.fm-cur .fm-fpic img { filter: brightness(1.3); }
+.fm-p-enemies .fm-fpic { inset: .2rem .2rem 1.4rem; }
+
 /* ---- settings, controls, gamepad ---- */
 .fm-setlist { max-width: 62rem; }
 .fm-setlist .fm-h3, .fm-ctlcols .fm-h3 { padding: 1.4rem 0 .6rem; color: var(--bone); }
@@ -397,6 +408,8 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-fpic { inset: .2rem .2rem 1.5rem; }
   .fm-frames { gap: .7rem; padding-top: .6rem; }
   .tc-touch .fm-frames { padding-bottom: max(.6rem, var(--mb)); }
+  .fm-p-enemies .fm-frames { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .fm-p-enemies .fm-frame { flex: 0 0 7rem; height: 5rem; }
   .fm-p-hangar > .fm-acts { position: absolute; right: var(--mr); top: .5rem; padding: 0; flex-direction: row; z-index: 3; }
   .fm-p-hangar > .fm-top .fm-mark, .fm-p-hangar > .fm-top .fm-home { display: none; }
   .fm-p-hangar .fm-btn[data-primary] { min-height: 3rem; font-size: 1.5rem !important; }
@@ -461,7 +474,8 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-framebars { margin: 1.2rem 0; }
   .fm-p-hangar > .fm-acts { order: 5; padding: .3rem var(--mr) max(1rem, var(--mb)) var(--ml); background: var(--plate); }
   .fm-frames { display: flex; overflow-x: auto; scrollbar-width: none; gap: .9rem; padding-bottom: .9rem !important; }
-  .fm-frame { flex: 0 0 7.2rem; height: 6.4rem; }
+  .fm-frame, .fm-p-enemies .fm-frame { flex: 0 0 7.2rem; height: 6.4rem; }
+  .fm-p-enemies .fm-frames { display: flex; padding-bottom: max(.9rem, var(--mb)) !important; }
   .fm-ctlcols { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
   .fm-setlist .fm-set { flex-wrap: wrap; gap: .1rem 1rem; min-height: 48px; padding: .5rem .6rem; }
   .fm-opts { justify-content: flex-start; margin-left: -.5rem; }

@@ -9,6 +9,7 @@ import { LAYOUT } from '../world/layout.js';
 import { heightAt, RIVER, LAKE, GORGE, lakeField, WATER_LEVEL } from '../world/terrain.js';
 import { MISSIONS, missionById } from '../missions/missions.js';
 import { markSvg } from './brand.js';
+import { THREATS, threatName, threatStats, threatSize, threatSeen } from './threats.js';
 import { listMaps, ACTIVE_MAP } from '../world/maps/index.js';
 import { applyKeys, keysOf, defaultKeysOf, keyLabel, REBINDABLE, RESERVED_KEYS } from '../core/input.js';
 
@@ -321,14 +322,43 @@ export function createMenus(game) {
     }
     hangarViewSync();
   }
-  // ---- hangar 3D view (src/ui/hangarView.js): one small separate renderer while the Hangar page is open
-  let hangarView = null, hangarViewLoading = false;
+  // ---- enemy drones (src/ui/threats.js): the hangar's layout, for what you are up against
+  let foeSel = null;
+  const foeOf = id => THREATS.find(t => t.id === id) || THREATS[0];
+  const foeKey = id => 'foe-' + id;                       // their picture ids (an airframe and an enemy can share an id)
+  function foeInfo(t) {
+    return `<h2 class="fm-name">${esc(threatName(t))}</h2><p class="fm-role">${esc(t.role)}</p><p>${esc(t.does)}</p>
+      <p class="fm-sec"><b>Beat it</b> ${esc(t.beat)}</p>
+      <p class="fm-sec fm-light"><i style="background:${t.light[0]}"></i><span><b>Light</b> ${esc(t.light[1])}</span></p>
+      <p class="fm-sec"><b>Seen in</b> ${esc(threatSeen(t))}</p>`;
+  }
+  const foeBars = t => `<div class="fm-bars">${threatStats(t).map(s => `<div class="fm-stat"><span>${esc(s.label)}</span><b>${esc(s.text)}${s.unit ? ` <small>${s.unit}</small>` : ''}</b><i><b style="width:${(s.rel * 100).toFixed(1)}%"></b></i></div>`).join('')}</div>
+    <p class="fm-small">About ${threatSize(t)} m across. A boosted ram counts as two.</p>`;
+  function showFoe(id) {
+    if (api.current !== 'enemies') return;
+    if (foeSel !== id) {
+      foeSel = id;
+      const t = foeOf(id);
+      root.querySelector('[data-frameinfo]').innerHTML = foeInfo(t);
+      root.querySelector('[data-framebars]').innerHTML = foeBars(t);
+      for (const e of root.querySelectorAll('.fm-frame')) e.classList.toggle('fm-cur', e.dataset.id === id);
+    }
+    hangarViewSync();
+  }
+  // ---- hangar 3D view (src/ui/hangarView.js): one small separate renderer while the Hangar or Enemy drones page is open
+  let hangarView = null, hangarViewLoading = false, hangarViewFor = '';
+  const TURN_PAGES = {
+    hangar: { make: mod => mod.createHangarView({ airframes: game.hangar.list().map(a => ({ id: a.id, look: a.look })) }), id: () => frameSel || game.hangar.selected },
+    enemies: { make: mod => mod.createHangarView({ fit: true, airframes: THREATS.map(t => ({ id: foeKey(t.id), build: () => mod.ownEnemyMesh(t.id) })) }), id: () => foeKey(foeOf(foeSel).id) },
+  };
   const hangarThumbs = {};
   function putThumbs() {
     for (const s of root.querySelectorAll('[data-thumb]')) { const t = hangarThumbs[s.dataset.thumb]; if (t && !s.firstChild) s.innerHTML = `<img alt="" src="${t}">`; }
   }
   function hangarViewSync() {
-    if (api.current !== 'hangar') { if (hangarView) { hangarView.dispose(); hangarView = null; } return; }
+    const on = api.current, P = TURN_PAGES[on];
+    if (hangarView && hangarViewFor !== on) { hangarView.dispose(); hangarView = null; }
+    if (!P) return;
     const slot = root.querySelector('[data-turn]');
     if (!slot) return;
     if (!hangarView) {
@@ -336,8 +366,9 @@ export function createMenus(game) {
       hangarViewLoading = true;
       import('./hangarView.js').then(mod => {
         hangarViewLoading = false;
-        if (api.current !== 'hangar' || hangarView) return;
-        hangarView = mod.createHangarView({ airframes: game.hangar.list().map(a => ({ id: a.id, look: a.look })) });
+        if (hangarView) return;
+        if (api.current !== on) { hangarViewSync(); return; }   // moved on while it loaded
+        hangarView = P.make(mod); hangarViewFor = on;
         if (!hangarView) return;
         Object.assign(hangarThumbs, hangarView.thumbs());
         putThumbs();
@@ -346,7 +377,7 @@ export function createMenus(game) {
       return;
     }
     if (hangarView.canvas.parentNode !== slot) slot.prepend(hangarView.canvas);
-    hangarView.show(frameSel || game.hangar.selected);
+    hangarView.show(P.id());
   }
   /** The picture of the current airframe for the briefing: drawn once, then the small renderer is let go. */
   let thumbBusy = false;
@@ -489,6 +520,7 @@ export function createMenus(game) {
           ${ch.length ? listItem('Challenges', ch.some(c => c.unlocked) ? `${ch.filter(c => c.done).length} of ${ch.length} cleared` : esc(ch[0].lockText || 'Locked'), 'challenges') : ''}
           ${listItem('Races and arcade', '', 'races')}
           ${game.hangar ? listItem('Hangar', 'Flying ' + esc(frameName()), 'hangar') : ''}
+          ${listItem('Enemy drones', THREATS.length + ' types and how to beat them', 'enemies')}
           <div class="fm-minor">${btn('Settings', 'settings')}${btn('Controls', 'controls')}${siteUrl() ? `<button class="fm-btn fm-nav fm-site" data-act="site">${ARROW}<span>Website</span></button>` : ''}</div>
         </nav>
         ${keys([['Click', 'or Enter to select'], ['&uarr; &darr;', 'to move']])}
@@ -675,6 +707,21 @@ export function createMenus(game) {
           <div class="fm-dcols"><section><h2 class="fm-h3">Your best watches</h2>${bestsTable(lwB, hiB)}</section>${kills ? `<section><h2 class="fm-h3">Kills</h2><div class="fm-tags">${kills}</div></section>` : ''}</div>`,
         acts: btn('Main menu', 'title', 'data-back') + btn('Restart', 'restart', PRIMARY),
         keys: [['Enter', 'restart'], ['Esc', 'main menu']] });
+    },
+
+    enemies() {
+      const t = foeOf(foeSel); foeSel = t.id;
+      return `<div class="fm-page fm-p-hangar fm-p-enemies">
+        ${topBar('Enemy drones')}
+        <div class="fm-bay">
+          <div class="fm-frameinfo fm-scroll" data-frameinfo>${foeInfo(t)}</div>
+          <div class="fm-turn" data-turn></div>
+          <div class="fm-framebars fm-scroll" data-framebars>${foeBars(t)}</div>
+        </div>
+        <div class="fm-frames">${THREATS.map(x => `<button class="fm-tile fm-frame fm-nav${x.id === t.id ? ' fm-cur' : ''}" data-act="foe" data-id="${x.id}">
+          <span class="fm-fpic" data-thumb="${foeKey(x.id)}">${hangarThumbs[foeKey(x.id)] ? `<img alt="" src="${hangarThumbs[foeKey(x.id)]}">` : ''}</span><span class="fm-tname"><span>${esc(TYPE_NAMES[x.id])}</span></span></button>`).join('')}</div>
+        ${keys([['&larr; &rarr;', 'choose'], ['Drag', 'to spin'], ['Esc', 'back']])}
+      </div>`;
     },
 
     hangar(data) {
@@ -1178,7 +1225,7 @@ export function createMenus(game) {
     if (api.current === 'pause') { emit('ui:resume'); return; }
     if (padDetectKey) { padCancel(); show('padsetup'); padMsg('Cancelled.'); return; }
     if (api.current === 'briefing' && briefPane !== 'main') { briefPane = 'main'; show('briefing'); return; }
-    const b = root.querySelector('[data-back]'); if (b) b.click();
+    const b = root.querySelector('[data-back]'); if (b) b.click(); else if (api.current !== 'title') act('title');
   }
   function activate(el) {
     if (!el) el = root.querySelector('[data-primary]');
@@ -1231,6 +1278,8 @@ export function createMenus(game) {
         break;
       }
       case 'frame': if (game.hangar && game.hangar.select(el.dataset.id)) { show('hangar', api.data); focusEl(root.querySelector(el.hasAttribute('data-fly') ? '[data-primary]' : '.fm-frame.fm-cur')); } break;
+      case 'enemies': show('enemies'); focusEl(root.querySelector('.fm-frame.fm-cur')); break;
+      case 'foe': showFoe(el.dataset.id); break;
       case 'framelocked': showFrame(el.dataset.id); shake(el); break;
       case 'hangarback': { const d = api.data || {}; if (d.from === 'briefing') show('briefing', { id: d.id }); else show('title'); break; }
       case 'resume': emit('ui:resume'); break;
@@ -1261,7 +1310,7 @@ export function createMenus(game) {
   // a focused tile is the selected one (keyboard, gamepad, touch)
   root.addEventListener('focusin', e => {
     const t = e.target.closest && e.target.closest('.fm-tile'); if (!t) return;
-    if (t.classList.contains('fm-frame')) showFrame(t.dataset.id); else if (api.current === 'missions') pickTile(t.dataset.id);
+    if (t.classList.contains('fm-frame')) { if (api.current === 'enemies') showFoe(t.dataset.id); else showFrame(t.dataset.id); } else if (api.current === 'missions') pickTile(t.dataset.id);
   });
   // the mouse selects what it is over. A picture tile waits a moment, so crossing the others on the way to the
   // foot's button does not change the selection
