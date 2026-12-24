@@ -24,7 +24,7 @@ every page when the navigation changes. Each page sets `aria-current="page"` on 
 "Sheet NN / 06" and the page name in the ruler (the 404 is not a sheet: its ruler reads "Error 404").
 
 Navigation: the header (wordmark, six page links, Play) on every page; on phones a charcoal line under
-the header says the game needs a keyboard and mouse or a gamepad. Long pages have an "On this page" bar
+the header says the game plays on a phone held sideways. Long pages have an "On this page" bar
 that sticks to the top (one row, sideways-scrollable on phones, 49 px, with "Top" at the right);
 `html { scroll-padding-top }` keeps anchors and focused controls below it. Each page head has Play plus
 one secondary button (the next step); each page ends with the previous / Play / next pager and the

@@ -139,6 +139,7 @@ export function keyLabel(code) {
   if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
   if ((m = /^Digit(\d)$/.exec(code))) return m[1];
   if ((m = /^Numpad(\d)$/.exec(code))) return 'Num ' + m[1];
+  if (code === 'NumpadEnter') return 'Num Enter';
   if ((m = /^Arrow(\w+)$/.exec(code))) return m[1];
   if ((m = /^(Shift|Control|Alt|Meta)(Left|Right)$/.exec(code))) return m[1] === 'Control' ? 'Ctrl' : m[1];
   const named = { Space: 'Space', Backspace: 'Bksp', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\', BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=' };

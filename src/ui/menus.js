@@ -23,6 +23,7 @@ const SKILL_NAMES = {
   headon: 'Head-on ram', boostram: 'Boost ram', highg: 'High-g ram', butter: 'Butter landing', chain: 'Kill chain',
 };
 const CONDITIONS = {
+  overcast: ['Overcast', 'Grey sky, light wind'], seafog: ['Sea fog', 'Short view, steady breeze'],
   dawn: ['Dawn', 'Low sun, light air'], day: ['Day', 'Overcast, light wind'], clear: ['Clear', 'Good visibility'],
   haze: ['Haze', 'Soft light, light wind'], windy: ['Gale', 'Strong wind and gust fronts: fly into it'],
   rain: ['Rain', 'Wet lens, gusty, reduced visibility'], storm: ['Storm', 'Heavy gusts, lightning, poor visibility'],
@@ -319,6 +320,7 @@ export function createMenus(game) {
       root.querySelector('[data-framebars]').innerHTML = frameBars(a);
       root.querySelector('.fm-acts').innerHTML = frameActs(a, api.data);
       for (const t of root.querySelectorAll('.fm-frame')) t.classList.toggle('fm-cur', t.dataset.id === id);
+      bayTop();
     }
     hangarViewSync();
   }
@@ -342,6 +344,7 @@ export function createMenus(game) {
       root.querySelector('[data-frameinfo]').innerHTML = foeInfo(t);
       root.querySelector('[data-framebars]').innerHTML = foeBars(t);
       for (const e of root.querySelectorAll('.fm-frame')) e.classList.toggle('fm-cur', e.dataset.id === id);
+      bayTop();
     }
     hangarViewSync();
   }
@@ -824,7 +827,9 @@ export function createMenus(game) {
       if (bar) { const c = Math.max(-1, Math.min(1, v)); bar.style.left = (c < 0 ? 50 + c * 50 : 50) + '%'; bar.style.width = Math.abs(c) * 50 + '%'; }
     }
     const raw = root.querySelector('[data-raw]');
+    const said = raw && raw.textContent.length;
     if (raw) raw.textContent = ax && ax.length ? 'Raw axes: ' + Array.from(ax, (v, i) => i + ':' + (v >= 0 ? '+' : '') + v.toFixed(2)).join('  ') : 'No gamepad or radio detected: connect one and move a stick.';
+    if (raw && !said) cueAll();
   }
 
   // ------------------------------------------------------------ settings model
@@ -995,9 +1000,13 @@ export function createMenus(game) {
       ...geo.points.map(p => [p.x, p.z]), ...geo.routes.flatMap(r => r.pts)].map(p => p.map(v => Math.max(-EXT, Math.min(EXT, v))));
     if (!pts.length) pts.push([0, 0]);
     const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-    const cover = Math.max(W, S) / (EXT * 2), k = Math.max(cover, Math.min(0.62, (W - 130) / Math.max(1, x1 - x0), (S - 150) / Math.max(1, z1 - z0)));
+    // the back and main menu buttons lie over the map's top left corner: the mission sits below them
+    const nav = cv.parentNode.querySelector('.fm-mapnav'), nb0 = nav && nav.getBoundingClientRect();
+    const navR = nb0 ? (nb0.right - box.left) / u + 6 : 0, navB = nb0 ? (nb0.bottom - box.top) / u + 6 : 0;
+    const top = Math.max(75, navB + 40), foot = Math.min(75, S * 0.2), room = Math.max(60, S - top - foot);
+    const cover = Math.max(W, S) / (EXT * 2), k = Math.max(cover, Math.min(0.62, (W - 130) / Math.max(1, x1 - x0), room / Math.max(1, z1 - z0)));
     const inside = (c, half) => (half >= EXT ? 0 : Math.max(-EXT + half, Math.min(EXT - half, c)));
-    const cx = inside((x0 + x1) / 2, W / 2 / k), cz = inside((z0 + z1) / 2, S / 2 / k);
+    const cx = inside((x0 + x1) / 2, W / 2 / k), cz = inside(Math.min((z0 + z1) / 2 + (S / 2 - top - room / 2) / k, z0 + (S / 2 - top) / k), S / 2 / k);   // when it cannot all fit, the north end stays clear of the buttons
     const P = (x, z) => [(x - cx) * k + W / 2, (z - cz) * k + S / 2];
     const fpx = 16, face = (size, weight = 600) => `${weight} ${size}px Barlow, "Segoe UI", sans-serif`;
     ctx.fillStyle = '#1c1c1c'; ctx.fillRect(0, 0, W, S);
@@ -1050,7 +1059,7 @@ export function createMenus(game) {
       ctx.font = face(fpx);
       const w = ctx.measureText(str).width, h = fpx + 3, y00 = y;
       let bx = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
-      const fit = (a, b) => a > 6 && a + w < W - 6 && b > 12 && b < S - 12 && !placed.some(r => a - 4 < r[0] + r[2] && a + w + 4 > r[0] && b - h / 2 - 2 < r[1] + r[3] && b + h / 2 + 2 > r[1]);
+      const fit = (a, b) => a > 6 && a + w < W - 6 && b > 20 && b < S - 14 && !placed.some(r => a - 4 < r[0] + r[2] && a + w + 4 > r[0] && b - h / 2 - 2 < r[1] + r[3] && b + h / 2 + 2 > r[1]);
       let ok = fit(bx, y);
       if (!ok && al === 'left' && fit(2 * x - bx - w - 44, y)) { bx = x - 44 - w; ok = true; }
       for (let n = 0; n < 14 && !ok; n++) { const yy = y00 + (n % 2 ? -1 : 1) * h * 0.55 * (Math.floor(n / 2) + 1); for (const a of [bx, x - w / 2, x - 44 - w]) if (!ok && fit(a, yy)) { bx = a; y = yy; ok = true; } }
@@ -1060,14 +1069,18 @@ export function createMenus(game) {
       ctx.textAlign = 'left'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(14,14,14,.92)'; ctx.strokeText(str, bx, y); ctx.fillStyle = c; ctx.fillText(str, bx, y);
     };
     const inView = (x, y) => x > -20 && x < W + 20 && y > -20 && y < S + 20;
-    const km = 500 * k;
-    placed.push([W - 44, 8, 36, 54], [10, S - 40, km + 70, 34]);
+    placed.push([W - 44, 8, 36, 54], [0, 0, navR, navB]);
     // every symbol is reserved before any label is placed
     const sites = Object.keys(LAYOUT.sites).map(sid => ({ s: LAYOUT.sites[sid], def: defend.includes(sid) })).filter(x => x.def || !x.s.extra)
       .map(x => ({ ...x, at: P(x.s.x, x.s.z), r: Math.max(26, x.s.radius * k * 0.72) }));
     for (const x of sites) if (x.def) placed.push([x.at[0] - 9, x.at[1] - 9, 18, 18]);
     const pads = allPads().filter(p => mp.includes(p.id)).map(p => ({ p, at: P(p.x, p.z), launch: mp[0] === p.id }));
     for (const x of pads) placed.push([x.at[0] - 12, x.at[1] - 12, 24, 24]);
+    // the scale: a round distance that fits, in the bottom corner with nothing in it
+    const marksAt = [...sites.filter(x => x.def), ...pads].map(x => x.at).concat(geo.points.map(p => P(p.x, p.z)));
+    const spots = [500, 250, 100].filter(d => d * k + 90 < W * 0.8).flatMap(d => { const w = d * k + 84; return [[d, 8, w], [d, W - w - 8, w]]; });
+    const [dist, sx, sw] = spots.find(([, x0, w]) => !marksAt.some(([a, b]) => a > x0 - 14 && a < x0 + w + 14 && b > S - 56)) || spots[0] || [100, 8, 100 * k + 84], km = dist * k;
+    placed.push([sx, S - 42, sw, 34]);
     // rings in order, joined up; other marks as diamonds
     const gates = geo.points.filter(p => p.kind === 'gate');
     if (gates.length > 1 && !geo.routes.length) { ctx.setLineDash([3, 6]); ctx.strokeStyle = ink; ctx.lineWidth = 1.5; line(gates.map(p => P(p.x, p.z))); ctx.stroke(); ctx.setLineDash([]); }
@@ -1099,16 +1112,17 @@ export function createMenus(game) {
     for (const { p, at: [x, y], launch } of pads) if (launch) label('Launch: ' + padName(p), x + 20, y, ink);
     for (const { s, at: [x, y], r, def } of sites) if (def) label(s.name, x, y - r - 13, hot, 'center');
     for (const n of names) label(...n);
-    for (const { p, at: [x, y], launch } of pads) if (!launch) label(padName(p), x + 18, y, ink);
+    for (const { p, at: [x, y], launch } of pads) if (!launch && x > 0 && x < W && y > 0 && y < S) label(padName(p), x + 18, y, ink);
     for (const n of ends) label(n[0], n[1] + 14, n[2], n[3]);
     const dim = '#c9c5bb';
     for (const { s, at: [x, y], def } of sites) if (!def && inView(x, y)) label(s.name, x, y, dim, 'center', true);
     const marks = activeMap() === 'valley' ? [['Kestrel Gap', 700, -720], ['Lake Marrow', LAKE.x, LAKE.z]] : mapLandmarks();
     for (const [t, x, z] of marks) { const [a, b] = P(x, z); if (inView(a, b)) label(t, a, b, dim, 'center', true); }
-    // north and scale
+    // north and scale, on plates like the buttons'
+    ctx.fillStyle = 'rgba(23,23,23,.85)'; ctx.fillRect(W - 44, 8, 36, 54); ctx.fillRect(sx, S - 42, sw, 34);
     ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 2; ctx.font = face(15); ctx.textAlign = 'center'; ctx.fillText('N', W - 26, 22);
     line([[W - 26, 54], [W - 26, 36]]); ctx.stroke(); line([[W - 32, 42], [W - 26, 35], [W - 20, 42]]); ctx.stroke();
-    line([[18, S - 28], [18, S - 22], [18 + km, S - 22], [18 + km, S - 28]]); ctx.stroke(); ctx.textAlign = 'left'; ctx.fillText('500 m', 26 + km, S - 24);
+    line([[sx + 10, S - 28], [sx + 10, S - 22], [sx + 10 + km, S - 22], [sx + 10 + km, S - 28]]); ctx.stroke(); ctx.textAlign = 'left'; ctx.fillText(dist + ' m', sx + 18 + km, S - 24);
   }
   /** Pad names as words: "PAD A" is Pad A, "KESTREL POST" is Kestrel Post. */
   const padName = p => String(p.name || p.id).toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
@@ -1154,13 +1168,18 @@ export function createMenus(game) {
   if (document.fonts && document.fonts.load) document.fonts.load('600 16px Barlow').then(redrawMap, () => {});   // the map's labels are drawn, so they wait for the font
   /** A scrolling area with more below fades out at its foot. */
   function scrollCue() {
-    for (const s of root.querySelectorAll('.fm-scroll')) {
-      const upd = () => s.classList.toggle('fm-more', s.scrollHeight - s.clientHeight - s.scrollTop > 6);
-      s.addEventListener('scroll', upd, { passive: true });
-      requestAnimationFrame(upd); upd();
-    }
+    for (const s of root.querySelectorAll('.fm-scroll')) s.addEventListener('scroll', () => cue(s), { passive: true });
+    requestAnimationFrame(cueAll); cueAll();
   }
-  window.addEventListener('resize', () => { redrawMap(); for (const s of root.querySelectorAll('.fm-scroll')) s.classList.toggle('fm-more', s.scrollHeight - s.clientHeight - s.scrollTop > 6); });
+  const cue = s => s.classList.toggle('fm-more', s.scrollHeight - s.clientHeight - s.scrollTop > 6);
+  /** Check every fade again: the window or a page's words changed. */
+  const cueAll = () => root.querySelectorAll('.fm-scroll').forEach(cue);
+  /** Another drone on show: its page starts from the top. */
+  function bayTop() {
+    for (const s of root.querySelectorAll('.fm-bay, .fm-bay .fm-scroll')) s.scrollTop = 0;
+    cueAll();
+  }
+  window.addEventListener('resize', () => { redrawMap(); cueAll(); });
   function refresh() { if (api.current) show(api.current, api.data); }
   function hide() { api.current = null; api.data = null; root.classList.remove('fm-open'); document.documentElement.classList.remove('fm-on'); root.innerHTML = ''; hangarViewSync(); }
   function focusKey(el) {

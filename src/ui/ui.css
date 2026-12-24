@@ -35,6 +35,7 @@ html { font-size: clamp(12px, min(1.25vw, 2.2222vh), 40px); }
 }
 .fm-root[data-view="pause"] { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 3px), linear-gradient(90deg, rgba(17, 17, 17, .95) 0%, rgba(17, 17, 17, .8) 100%); }
 .fm-root h1, .fm-root h2, .fm-root h3, .fm-root p, .fm-root ul { margin: 0; padding: 0; }
+.fm-root p, .fm-root li { text-wrap: pretty; }
 .fm-root ul { list-style: none; }
 .fm-root button { appearance: none; border: 0; margin: 0; padding: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .fm-root button:focus { outline: none; }
@@ -178,6 +179,7 @@ html { font-size: clamp(12px, min(1.25vw, 2.2222vh), 40px); }
 .fm-bigmedal { width: 7rem; height: 7rem; box-shadow: inset 0 0 0 1rem var(--m), inset 0 0 0 1.35rem rgba(0, 0, 0, .3); }
 .fm-none { background: none; box-shadow: inset 0 0 0 .2rem var(--rule); }
 .fm-medals { display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; }
+.fm-medals .fm-medal { margin-right: .3rem; }
 
 /* ---- maps ---- */
 .fm-maptiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem; padding: .5rem; }
@@ -308,6 +310,8 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
 .fm-touchctl { margin-bottom: 2rem; }
 .fm-touchctl .fm-table td:first-child { white-space: nowrap; }
 .fm-bind { min-height: 2.5rem; }
+.fm-bind > span:last-child { text-align: right; padding: .25rem 0; }
+.fm-bind kbd { white-space: nowrap; }
 .fm-bind em { font-style: normal; font-weight: 600; color: var(--orange); }
 .fm-changed kbd { background: var(--orange); color: #141414; }
 .fm-fixed { cursor: default; }
@@ -411,10 +415,15 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-p-enemies .fm-frames { display: flex; overflow-x: auto; scrollbar-width: none; }
   .fm-p-enemies .fm-frame { flex: 0 0 7rem; height: 5rem; }
   .fm-p-hangar > .fm-acts { position: absolute; right: var(--mr); top: .5rem; padding: 0; flex-direction: row; z-index: 3; }
-  .fm-p-hangar > .fm-top .fm-mark, .fm-p-hangar > .fm-top .fm-home { display: none; }
+  /* the arrow is the way back here, so the actions keep only the main button, beside the way to the main menu */
+  .fm-p-hangar > .fm-acts .fm-btn:not([data-primary]) { display: none; }
+  .fm-p-hangar > .fm-top .fm-mark { display: none; }
+  .fm-p-hangar:not(.fm-p-enemies) > .fm-top { padding-right: calc(var(--mr) + 14.5rem); }
   .fm-p-hangar .fm-btn[data-primary] { min-height: 3rem; font-size: 1.5rem !important; }
   .fm-set, .fm-bind { min-height: 44px; }
   .fm-bigmedal { width: 5rem; height: 5rem; }
+  .fm-nums { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem 1.2rem; }
+  .fm-root[data-view="title"] { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .16) 0 1px, transparent 1px 3px), linear-gradient(90deg, rgba(17, 17, 17, .95) 0%, rgba(17, 17, 17, .8) 70%, rgba(17, 17, 17, .55) 100%); }
 }
 
 /* upright: one column. The picture or map comes first, then the words, and the main button sits under the thumb */
@@ -427,7 +436,8 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-title, .fm-name { font-size: 3.4rem; }
   .fm-mark { width: 2.2rem; height: 2.2rem; }
   .fm-top { gap: .8rem; }
-  .fm-top .fm-h1 { font-size: 1.9rem; white-space: nowrap; }
+  .fm-top .fm-h1 { font-size: 1.9rem; min-width: 0; text-wrap: balance; }
+  .fm-top .fm-home { flex: none; }
   .fm-home .fm-mark { display: none; }
   .fm-body { padding-top: 1.2rem; }
   .fm-btn { min-height: 44px; }
@@ -463,8 +473,10 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-tagline { font-size: 1.15rem; }
   .fm-objs, .fm-facts { grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
   .fm-facts { gap: .7rem; }
-  .fm-links { margin-bottom: .5rem; }
-  .fm-launch { position: sticky; bottom: 0; z-index: 2; flex-wrap: wrap; gap: .5rem 1rem; margin: auto calc(-1 * var(--mr)) 0 calc(-1 * var(--ml)); padding: 1rem var(--mr) max(.6rem, var(--mb)) var(--ml); background: var(--plate); }
+  .fm-links { margin-bottom: 1.8rem; }
+  /* the bar is two coats of the plate, so nothing shows through it, and the page fades out into it */
+  .fm-launch::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 1.8rem; background: linear-gradient(rgba(23, 23, 23, 0), var(--plate)); pointer-events: none; }
+  .fm-launch { position: sticky; bottom: 0; z-index: 2; flex-wrap: wrap; gap: .5rem 1rem; margin: auto calc(-1 * var(--mr)) 0 calc(-1 * var(--ml)); padding: 1rem var(--mr) max(.6rem, var(--mb)) var(--ml); background: linear-gradient(var(--plate), var(--plate)), var(--plate); }
   .fm-launch .fm-btn[data-act="launch"] { order: -1; flex: 1 1 100%; min-height: 4rem; margin: 0 .3rem !important; }
   .fm-launch .fm-warn { flex: 1 1 100%; max-width: none; }
   .fm-ground { display: none; }
@@ -496,5 +508,7 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-maptile .fm-pic { aspect-ratio: 16 / 7; }
   .fm-objs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fm-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .fm-ground { display: block; }
+  .fm-ground { display: block; order: 1; margin: 0 0 1.8rem !important; }
+  .fm-launch { order: 2; }
+  .fm-links { margin-bottom: .4rem; }
 }
