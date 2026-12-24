@@ -486,7 +486,7 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-bay { display: flex; flex-direction: column; gap: 0; overflow-y: auto; }
   .fm-bay .fm-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
   .fm-turn { order: -1; flex: none; height: 26vh; margin: .8rem 0 1rem; }
-  .fm-framebars { margin: 1.2rem 0; }
+  .fm-framebars { margin: 1.2rem 0 1.2rem -.5rem; }
   .fm-p-hangar > .fm-acts { order: 5; padding: .3rem var(--mr) max(1rem, var(--mb)) var(--ml); background: var(--plate); }
   .fm-frames { display: flex; overflow-x: auto; scrollbar-width: none; gap: .9rem; padding-bottom: .9rem !important; }
   .fm-frame, .fm-p-enemies .fm-frame { flex: 0 0 7.2rem; height: 6.4rem; }

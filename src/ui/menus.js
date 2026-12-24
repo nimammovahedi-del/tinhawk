@@ -1126,7 +1126,7 @@ export function createMenus(game) {
       ctx.fillStyle = launch ? '#111' : ink; ctx.textAlign = 'center'; ctx.font = face(launch ? 15 : 12); ctx.fillText('H', x, y + 1);
     }
     // on a phone's small map the launch pad is named first and shortest, and other marks only where there is room
-    const tight = S < 320, start = () => { for (const { p, at: [x, y], launch } of pads) if (launch) label(tight ? 'Launch' : 'Launch: ' + padName(p), x + 20, y, ink); };
+    const tight = S < 320, start = () => { for (const { p, at: [x, y], launch } of pads) if (launch) label(tight ? 'Launch' : 'Launch: ' + padName(p), x + 20, y, ink, 'left', tight); };
     if (tight) start();
     for (const { s, at: [x, y], r, def } of sites) if (def) label(s.name, x, y - r - 13, hot, 'center');
     if (!tight) start();
