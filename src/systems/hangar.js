@@ -58,7 +58,7 @@ export const AIRFRAMES = [
   },
   {
     id: 'light', name: 'Wisp', role: 'Light racer',
-    description: 'Stripped down and quick: fastest flat out and on boost, but fragile, twitchy and short on battery.',
+    description: 'Stripped down and quick: faster than the Warden, flat out and on boost, but fragile, twitchy and short on battery.',
     mods: {
       'flight.cruiseSpeed': 1.10, 'flight.boostSpeed': 1.12, 'physics.boostPropSpeed': 1.12,
       'flight.tiltResponse': 1.25, 'flight.steerResponse': 1.2, 'flight.accelGain': 1.2,

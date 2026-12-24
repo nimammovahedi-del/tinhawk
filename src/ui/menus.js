@@ -1005,8 +1005,10 @@ export function createMenus(game) {
     const navR = nb0 ? (nb0.right - box.left) / u + 6 : 0, navB = nb0 ? (nb0.bottom - box.top) / u + 6 : 0;
     const top = Math.max(75, navB + 40), foot = Math.min(75, S * 0.2), room = Math.max(60, S - top - foot);
     const cover = Math.max(W, S) / (EXT * 2), k = Math.max(cover, Math.min(0.62, (W - 130) / Math.max(1, x1 - x0), room / Math.max(1, z1 - z0)));
+    // when it cannot all fit, the pads, sites and rings stay in view and the ends of the routes go
+    const must = [...allPads().filter(p => mp.includes(p.id)), ...defend.map(q => LAYOUT.sites[q]).filter(Boolean), ...geo.points].map(p => p.z), iz0 = must.length ? Math.min(...must) : z0, iz1 = must.length ? Math.max(...must) : z1;
     const inside = (c, half) => (half >= EXT ? 0 : Math.max(-EXT + half, Math.min(EXT - half, c)));
-    const cx = inside((x0 + x1) / 2, W / 2 / k), cz = inside(Math.min((z0 + z1) / 2 + (S / 2 - top - room / 2) / k, z0 + (S / 2 - top) / k), S / 2 / k);   // when it cannot all fit, the north end stays clear of the buttons
+    const cx = inside((x0 + x1) / 2, W / 2 / k), cz = inside(Math.min((iz0 + (S / 2 - top) / k), Math.max(iz1 - (S / 2 - foot) / k, (z0 + z1) / 2 + (S / 2 - top - room / 2) / k)), S / 2 / k);
     const P = (x, z) => [(x - cx) * k + W / 2, (z - cz) * k + S / 2];
     const fpx = 16, face = (size, weight = 600) => `${weight} ${size}px Barlow, "Segoe UI", sans-serif`;
     ctx.fillStyle = '#1c1c1c'; ctx.fillRect(0, 0, W, S);
@@ -1028,10 +1030,13 @@ export function createMenus(game) {
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    const strokes = [];   // points along the lines, which labels keep off when they can
+    const along = q => { for (let i = 1; i < q.length; i++) { const [a, b] = q[i - 1], [c, d] = q[i], n = Math.max(1, Math.ceil(Math.hypot(c - a, d - b) / 10)); for (let j = 0; j <= n; j++) strokes.push([a + (c - a) * j / n, b + (d - b) * j / n]); } };
     // bridge
     const B = LAYOUT.bridge;
     if (B) {
-      line([P(B.x - B.axis[0] * B.length / 2, B.z - B.axis[1] * B.length / 2), P(B.x + B.axis[0] * B.length / 2, B.z + B.axis[1] * B.length / 2)]);
+      const q = [P(B.x - B.axis[0] * B.length / 2, B.z - B.axis[1] * B.length / 2), P(B.x + B.axis[0] * B.length / 2, B.z + B.axis[1] * B.length / 2)];
+      line(q); along(q);
       ctx.strokeStyle = '#111'; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = ink; ctx.lineWidth = 3.5; ctx.stroke();
     }
     // mission routes: dashed, with an arrow head at the end (a route along the river sits beside the water)
@@ -1043,6 +1048,7 @@ export function createMenus(game) {
         const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
         q[i] = [q[i][0] - dy / l * 9, q[i][1] + dx / l * 9];
       }
+      along(q);
       const e = q[q.length - 1], f = q[Math.max(0, q.length - 3)];
       for (const [c, w] of [['rgba(0,0,0,.8)', 6], [r.color, 2.5]]) {
         ctx.strokeStyle = c; ctx.lineWidth = w; ctx.setLineDash([9, 8]); line(q); ctx.stroke(); ctx.setLineDash([]);
@@ -1059,10 +1065,17 @@ export function createMenus(game) {
       ctx.font = face(fpx);
       const w = ctx.measureText(str).width, h = fpx + 3, y00 = y;
       let bx = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
-      const fit = (a, b) => a > 6 && a + w < W - 6 && b > 20 && b < S - 14 && !placed.some(r => a - 4 < r[0] + r[2] && a + w + 4 > r[0] && b - h / 2 - 2 < r[1] + r[3] && b + h / 2 + 2 > r[1]);
-      let ok = fit(bx, y);
-      if (!ok && al === 'left' && fit(2 * x - bx - w - 44, y)) { bx = x - 44 - w; ok = true; }
-      for (let n = 0; n < 14 && !ok; n++) { const yy = y00 + (n % 2 ? -1 : 1) * h * 0.55 * (Math.floor(n / 2) + 1); for (const a of [bx, x - w / 2, x - 44 - w]) if (!ok && fit(a, yy)) { bx = a; y = yy; ok = true; } }
+      let strict = true;
+      const fit = (a, b) => (!strict || !strokes.some(([p, q]) => p > a - 3 && p < a + w + 3 && q > b - h / 2 && q < b + h / 2)) && a > 6 && a + w < W - 6 && b > 20 && b < S - 14 && !placed.some(r => a - 4 < r[0] + r[2] && a + w + 4 > r[0] && b - h / 2 - 2 < r[1] + r[3] && b + h / 2 + 2 > r[1]);
+      // where it belongs, then on the other side, then a little up or down; a place name stays close to its place
+      const seek = () => {
+        if (fit(bx, y)) return true;
+        if (al === 'left' && fit(2 * x - bx - w - 44, y)) { bx = x - 44 - w; return true; }
+        for (let n = 0; n < (optional ? 6 : 14); n++) { const yy = y00 + (n % 2 ? -1 : 1) * h * 0.55 * (Math.floor(n / 2) + 1); for (const a of [bx, x - w / 2, x - 44 - w]) if (fit(a, yy)) { bx = a; y = yy; return true; } }
+        return false;
+      };
+      let ok = seek();
+      if (!ok) { strict = false; ok = seek(); }
       if (!ok && optional) return;
       bx = Math.max(6, Math.min(W - w - 6, bx));
       placed.push([bx, y - h / 2, w, h]);
@@ -1073,7 +1086,10 @@ export function createMenus(game) {
     // every symbol is reserved before any label is placed
     const sites = Object.keys(LAYOUT.sites).map(sid => ({ s: LAYOUT.sites[sid], def: defend.includes(sid) })).filter(x => x.def || !x.s.extra)
       .map(x => ({ ...x, at: P(x.s.x, x.s.z), r: Math.max(26, x.s.radius * k * 0.72) }));
-    for (const x of sites) if (x.def) placed.push([x.at[0] - 9, x.at[1] - 9, 18, 18]);
+    for (const { def, at: [x, y], r } of sites) if (def) {
+      const l = Math.min(16, r * 0.7); placed.push([x - 9, y - 9, 18, 18]);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) placed.push([x + (a < 0 ? -r : r - l), y + (b < 0 ? -r : r - l), l, l]);
+    }
     const pads = allPads().filter(p => mp.includes(p.id)).map(p => ({ p, at: P(p.x, p.z), launch: mp[0] === p.id }));
     for (const x of pads) placed.push([x.at[0] - 12, x.at[1] - 12, 24, 24]);
     // the scale: a round distance that fits, in the bottom corner with nothing in it
@@ -1097,23 +1113,26 @@ export function createMenus(game) {
         if (pt.label && !names.some(n => n[0] === pt.label)) names.push([pt.label, x + 15, y, c]);
       }
     }
+    // what you defend sits in the reticle
+    for (const { at: [x, y], r, def } of sites) if (def) {
+      const l = Math.min(16, r * 0.7); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+      for (const [c, w] of [['rgba(0,0,0,.6)', 7], [hot, 4]]) { ctx.strokeStyle = c; ctx.lineWidth = w; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { line([[x + a * r, y + b * (r - l)], [x + a * r, y + b * r], [x + a * (r - l), y + b * r]]); ctx.stroke(); } }
+      if (!gates.some(g => { const [a, b] = P(g.x, g.z); return Math.hypot(a - x, b - y) < 14; })) { ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fillStyle = hot; ctx.fill(); }
+    }
     // pads: the launch pad solid, the others outlined
     for (const { p, at: [x, y], launch } of pads) {
       const r = launch ? 10 : 8;
       ctx.beginPath(); ctx.rect(x - r, y - r, r * 2, r * 2); ctx.fillStyle = launch ? ink : '#161616'; ctx.fill(); ctx.strokeStyle = launch ? '#111' : ink; ctx.lineWidth = 2; ctx.stroke();
       ctx.fillStyle = launch ? '#111' : ink; ctx.textAlign = 'center'; ctx.font = face(launch ? 15 : 12); ctx.fillText('H', x, y + 1);
     }
-    // what you defend sits in the reticle
-    for (const { at: [x, y], r, def } of sites) if (def) {
-      const l = Math.min(16, r * 0.7); ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-      for (const [c, w] of [['rgba(0,0,0,.6)', 7], [hot, 4]]) { ctx.strokeStyle = c; ctx.lineWidth = w; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { line([[x + a * r, y + b * (r - l)], [x + a * r, y + b * r], [x + a * (r - l), y + b * r]]); ctx.stroke(); } }
-      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fillStyle = hot; ctx.fill();
-    }
-    for (const { p, at: [x, y], launch } of pads) if (launch) label('Launch: ' + padName(p), x + 20, y, ink);
+    // on a phone's small map the launch pad is named first and shortest, and other marks only where there is room
+    const tight = S < 320, start = () => { for (const { p, at: [x, y], launch } of pads) if (launch) label(tight ? 'Launch' : 'Launch: ' + padName(p), x + 20, y, ink); };
+    if (tight) start();
     for (const { s, at: [x, y], r, def } of sites) if (def) label(s.name, x, y - r - 13, hot, 'center');
-    for (const n of names) label(...n);
+    if (!tight) start();
+    for (const n of names) label(...n, 'left', tight);
     for (const { p, at: [x, y], launch } of pads) if (!launch && x > 0 && x < W && y > 0 && y < S) label(padName(p), x + 18, y, ink);
-    for (const n of ends) label(n[0], n[1] + 14, n[2], n[3]);
+    for (const n of ends) label(n[0], n[1] + 14, n[2], n[3], 'left', tight);
     const dim = '#c9c5bb';
     for (const { s, at: [x, y], def } of sites) if (!def && inView(x, y)) label(s.name, x, y, dim, 'center', true);
     const marks = activeMap() === 'valley' ? [['Kestrel Gap', 700, -720], ['Lake Marrow', LAKE.x, LAKE.z]] : mapLandmarks();

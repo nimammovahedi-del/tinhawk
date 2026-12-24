@@ -190,7 +190,7 @@ html { font-size: clamp(12px, min(1.25vw, 2.2222vh), 40px); }
 .fm-maptile .fm-tname { position: static; padding: 1rem 0 .3rem; font-size: 2.6rem; }
 .fm-tdesc { min-height: 2.8em; }
 .fm-tmeta { display: flex; flex-wrap: wrap; gap: 0 1.8rem; margin-top: .5rem; color: var(--soft); font-size: 1.05rem; }
-.fm-maptile::before { inset: -.7rem -.7rem -.6rem; }
+.fm-maptile::before { inset: -.95rem; }
 
 /* ---- Long Watch and tables ---- */
 .fm-lw { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3rem; min-height: 100%; }
@@ -261,8 +261,10 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
 .fm-stat > i b { position: absolute; left: 0; top: 0; bottom: 0; background: var(--orange); }
 .fm-stat > i u { position: absolute; top: -.28rem; bottom: -.28rem; width: .2rem; margin-left: -.1rem; background: #fff; }
 .fm-barsall { gap: .12rem; }
+.fm-barsall .fm-stat > i u { top: 0; bottom: -.28rem; }
 .fm-barsall .fm-stat > b { font-size: 1.35rem; }
 .fm-barsall .fm-stat { line-height: 1.25; }
+.fm-framebars { padding-left: .5rem; margin-left: -.5rem; }
 .fm-framebars > p { margin-top: .8rem !important; }
 .fm-framebars .fm-btn { margin-left: -.5rem !important; }
 .fm-p-hangar > .fm-acts { padding: 0 var(--mr) 1.2rem calc(var(--ml) + .3rem); flex-direction: row-reverse; justify-content: flex-end; }
@@ -414,11 +416,12 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .tc-touch .fm-frames { padding-bottom: max(.6rem, var(--mb)); }
   .fm-p-enemies .fm-frames { display: flex; overflow-x: auto; scrollbar-width: none; }
   .fm-p-enemies .fm-frame { flex: 0 0 7rem; height: 5rem; }
-  .fm-p-hangar > .fm-acts { position: absolute; right: var(--mr); top: .5rem; padding: 0; flex-direction: row; z-index: 3; }
+  .fm-p-hangar > .fm-acts { position: absolute; right: var(--mr); top: max(var(--mt), env(safe-area-inset-top)); height: max(3.1rem, 44px); padding: 0; flex-direction: row; z-index: 3; }
   /* the arrow is the way back here, so the actions keep only the main button, beside the way to the main menu */
   .fm-p-hangar > .fm-acts .fm-btn:not([data-primary]) { display: none; }
   .fm-p-hangar > .fm-top .fm-mark { display: none; }
   .fm-p-hangar:not(.fm-p-enemies) > .fm-top { padding-right: calc(var(--mr) + 14.5rem); }
+  .fm-frame:has(.fm-flying) .fm-fpic { left: 3rem; }
   .fm-p-hangar .fm-btn[data-primary] { min-height: 3rem; font-size: 1.5rem !important; }
   .fm-set, .fm-bind { min-height: 44px; }
   .fm-bigmedal { width: 5rem; height: 5rem; }
@@ -446,7 +449,7 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-info:empty { display: none; }
   .fm-info p { font-size: 1.06rem; }
   .fm-info .fm-h2 { font-size: 1.7rem; }
-  .fm-foot .fm-acts { flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
+  .fm-foot .fm-acts { margin-left: -.5rem; flex: 1 1 100%; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
   .fm-btn[data-primary] { flex: 1 0 auto; min-height: 3.7rem; min-width: 9rem; font-size: 1.9rem !important; }
   .fm-p-title, .fm-p-pause { display: flex; padding-top: max(2.6rem, env(safe-area-inset-top)); }
   .fm-list { align-items: stretch; padding: 2.6rem .3rem 1.5rem; gap: .5rem; }
@@ -461,7 +464,7 @@ kbd { display: inline-block; min-width: 1.1em; padding: 0 .4em; font: inherit; f
   .fm-tab { min-height: 44px; align-items: center; }
   .fm-tiles, .fm-tiles[data-n="4"], .fm-tiles[data-n="6"] { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 6.8rem; height: auto; max-height: none; gap: 1rem; }
   .fm-tname { font-size: 1.4rem; left: .6rem; right: .5rem; gap: .35rem; }
-  .fm-maptiles { grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+  .fm-maptiles { grid-template-columns: minmax(0, 1fr); gap: 2.4rem; padding: .5rem 0; }
   .fm-tdesc { min-height: 0; }
   .fm-lw { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
   .fm-lw .fm-pic { order: -1; }
