@@ -44,8 +44,10 @@ function materials(look) {
 
 /** Collects parts per material (one mesh each when built) and the spinning props. Mirrored pairs: `pair`. */
 class Kit {
-  constructor() { this.parts = {}; this.props = []; }
-  add(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { (this.parts[mat] ||= []).push(put(geo, x, y, z, rx, ry, rz)); return this; }
+  constructor(split = false) { this.parts = {}; this.props = []; this.tag = ''; this.split = split; }
+  /** With `split`, parts added inside fn become meshes of their own ('accent:cage'), so the first-person view can pick them out. */
+  tagged(tag, fn) { this.tag = this.split ? tag : ''; fn(); this.tag = ''; return this; }
+  add(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { (this.parts[this.tag ? mat + ':' + this.tag : mat] ||= []).push(put(geo, x, y, z, rx, ry, rz)); return this; }
   pair(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) { put(geo, x, y, z, rx, ry, rz); return this.add(mirrored(geo), mat).add(geo, mat); }
 
   /** A flat plate of thickness t cut to the plan `pts` ([x, z], listed for one side or whole), its top at y. */
@@ -69,7 +71,7 @@ class Kit {
   prop(x, y, z, r, dir, { n = 3, chord = 0.24, axis = 'y', turn = 0 } = {}) {
     const g = [lathe([[r * 0.09, -r * 0.045], [r * 0.09, r * 0.045]], 8)];
     for (let i = 0; i < n; i++) g.push(put(blade(r, r * chord, dir), 0, 0, 0, 0, i / n * Math.PI * 2));
-    this.props.push({ geo: mergeGeometries(g), x, y, z, dir, axis, turn });
+    this.props.push({ geo: mergeGeometries(g), x, y, z, r, dir, axis, turn });
     return this;
   }
   motorProp(x, y, z, mr, r, dir, opts) { const h = this.motor(x, y, z, mr, opts?.axis); return this.prop(...h, r, dir, opts); }
@@ -133,7 +135,7 @@ class Kit {
 
   build(mats) {
     const root = new THREE.Group(), geos = [], turn = new THREE.Matrix4().makeRotationY(Math.PI).scale(new THREE.Vector3(CM, CM, CM));
-    const mesh = (geo, mat, parent) => { geos.push(geo); const m = new THREE.Mesh(geo, mats[mat]); parent.add(m); return m; };
+    const mesh = (geo, mat, parent) => { geos.push(geo); const m = new THREE.Mesh(geo, mats[mat.split(':')[0]]); m.name = mat; parent.add(m); return m; };
     for (const k in this.parts) mesh(mergeGeometries(this.parts[k]).applyMatrix4(turn), k, root);
     const props = this.props.map(p => {
       const holder = new THREE.Group(), spin = new THREE.Group();
@@ -141,7 +143,7 @@ class Kit {
       if (p.axis === 'z') holder.rotation.x = -HP;
       spin.rotation.y = p.turn; holder.add(spin); root.add(holder);
       mesh(p.geo.scale(CM, CM, CM), 'prop', spin);
-      return { obj: spin, dir: p.dir };
+      return { obj: spin, dir: p.dir, r: p.r, axis: p.axis, at: [p.x, p.y, p.z] };
     });
     root.userData.props = props;
     root.userData.dispose = () => { for (const g of geos) g.dispose(); for (const k in mats) mats[k].dispose(); };
@@ -174,7 +176,7 @@ const DESIGNS = {
       flatArm(k, x, z, -0.8, 0.62, 2.5, 1.9);
       k.add(tube([x * 0.3, -0.7, z * 0.3], [x * 0.86, -0.7, z * 0.86], 0.24, 0.2, 5, 0.6), 'dark');              // motor wires along the arm
       k.add(cbox(1.9, 0.5, 3.0, 0.12), 'plate', x * 0.55, -0.6, z * 0.55, 0, Math.atan2(x, z));                  // speed controller
-      k.add(cbox(1.2, 1.5, 1.2, 0.3), 'accent', x * 1.0, -2.1, z * 1.0);                                        // landing foot
+      k.tagged('foot', () => k.add(cbox(1.2, 1.5, 1.2, 0.3), 'accent', x * 1.0, -2.1, z * 1.0));                                        // landing foot
       k.motorProp(x, -0.8, z, 1.65, 7.0, dir, { turn: i * 0.9 });
     });
   },
@@ -186,7 +188,7 @@ const DESIGNS = {
     k.stubAntenna(0, 0.6, -6.3, 3.4, 0.7).lamps(1.0, -0.2, -6.7, 0.9);
     corners(15, (x, z, dir, i) => {
       flatArm(k, x, z, -0.6, 0.45, 1.35, 1.45);
-      k.add(cbox(1.1, 1.0, 1.1, 0.25), 'dark', x, -1.5, z);
+      k.tagged('foot', () => k.add(cbox(1.1, 1.0, 1.1, 0.25), 'dark', x, -1.5, z));
       k.motorProp(x, -0.6, z, 1.35, 5.4, dir, { turn: i * 0.9 });
       const y = 1.72;
       k.guard(x, y, z, 5.75, 0.24);
@@ -213,12 +215,14 @@ const DESIGNS = {
     });
     // bumper cage round the nose, on four struts to the tub
     const X = 6.6, Z = 15.4;
-    for (const y of [2.6, -2.4]) {
-      k.add(tube([-X, y, Z], [X, y, Z], 0.62, 0.62, 8), 'accent');
-      k.pair(tube([X, y, Z], [4.0, y * 0.55, 7.4], 0.56, 0.5, 8), 'accent');
-    }
-    for (const x of [X, 2.2]) k.pair(tube([x, 2.6, Z], [x, -2.4, Z], 0.5, 0.5, 8), 'accent');
-    for (const y of [2.6, -2.4]) k.pair(finish(new THREE.SphereGeometry(0.72, 8, 6)), 'accent', X, y, Z);
+    k.tagged('cage', () => {
+      for (const y of [2.6, -2.4]) {
+        k.add(tube([-X, y, Z], [X, y, Z], 0.62, 0.62, 8), 'accent');
+        k.pair(tube([X, y, Z], [4.0, y * 0.55, 7.4], 0.56, 0.5, 8), 'accent');
+      }
+      k.pair(tube([X, 2.6, Z], [X, -2.4, Z], 0.5, 0.5, 8), 'accent');                                                 // side posts only: nothing stands in front of the lens
+      for (const y of [2.6, -2.4]) k.pair(finish(new THREE.SphereGeometry(0.72, 8, 6)), 'accent', X, y, Z);
+    });
   },
   endurance(k) {
     // a slim faired fuselage slung under a long pack
@@ -233,7 +237,7 @@ const DESIGNS = {
       k.add(tube([x * 0.12, -0.4, z * 0.12], [x * 0.96, -0.4, z * 0.96], 0.78, 0.6, 8), 'carbon');
       k.add(tube([x * 0.2, -0.4, z * 0.2], [x * 0.3, -0.4, z * 0.3], 1.05, 1.0, 8), 'plate');                    // folding joint
       k.add(lathe([[1.3, -0.9], [1.6, -0.6], [1.6, 0], [1.3, 0.2]], 12), 'plate', x, -0.2, z);
-      k.add(tube([x, -0.8, z], [x * 1.03, -4.2, z * 1.03], 0.3, 0.24, 6), 'carbon');                             // legs
+      k.tagged('foot', () => k.add(tube([x, -0.8, z], [x * 1.03, -4.2, z * 1.03], 0.3, 0.24, 6), 'carbon'));                             // legs
       k.motorProp(x, 0, z, 1.75, 7.8, dir, { n: 2, chord: 0.2, turn: i * 0.9 });
       k.guard(x, 3.0, z, 8.2, 0.26);
       const a = Math.atan2(x, z);
@@ -245,10 +249,12 @@ const DESIGNS = {
     k.add(lathe([[2.2, -17.4], [3.4, -16.2], [R, -12], [R, 6], [R * 0.97, 9.6]], 24, 'z'), 'plate');
     k.add(lathe([[R * 0.97, 9.6], [R * 0.84, 14], [R * 0.6, 18.4], [R * 0.34, 21.6], [0.05, 23.4]], 24, 'z'), 'accent');
     for (const [z0, z1, m] of [[9.3, 9.8, 'dark'], [-4.2, -1.8, 'accent'], [-9.0, -8.6, 'dark']]) k.add(lathe([[R, z0 - 0.1], [R + 0.16, z0], [R + 0.16, z1], [R, z1 + 0.1]], 24, 'z'), m);
-    k.add(loft([[-7.4, 1.2, 0.8, 4.2, 3], [-5.4, 3.4, 2.2, 4.4, 3.4], [5.4, 3.4, 2.2, 4.4, 3.4], [8.2, 1.8, 0.7, 3.7, 3]], 14), 'batt');   // battery saddle
-    k.add(cbox(1.7, 0.1, 4, 0.02), 'label', 0, 5.52, 0);
-    k.add(loft([[8.4, 2.4, 1.6, 3.4, 2.4], [10.6, 2.9, 2.3, 3.3, 2.4], [12.2, 2.3, 2.0, 3.1, 2.2]], 14), 'carbon');                          // camera blister
-    k.add(lathe([[0.86, 0], [0.8, 0.5], [0.5, 0.85], [0.04, 0.96]], 12, 'z'), 'lens', 0, 3.15, 12.1, -0.2);
+    k.tagged('top', () => {
+      k.add(loft([[-7.4, 1.2, 0.8, 4.2, 3], [-5.4, 3.4, 2.2, 4.4, 3.4], [5.4, 3.4, 2.2, 4.4, 3.4], [8.2, 1.8, 0.7, 3.7, 3]], 14), 'batt');   // battery saddle
+      k.add(cbox(1.7, 0.1, 4, 0.02), 'label', 0, 5.52, 0);
+      k.add(loft([[8.4, 2.4, 1.6, 3.4, 2.4], [10.6, 2.9, 2.3, 3.3, 2.4], [12.2, 2.3, 2.0, 3.1, 2.2]], 14), 'carbon');                          // camera blister
+      k.add(lathe([[0.86, 0], [0.8, 0.5], [0.5, 0.85], [0.04, 0.96]], 12, 'z'), 'lens', 0, 3.15, 12.1, -0.2);
+    });
     k.add(lathe([[1.9, -17.2], [1.7, -17.9], [0.05, -18.0]], 14, 'z'), 'dark'); k.add(lathe([[1.0, -17.9], [0.05, -18.4]], 12, 'z'), 'lamp');
     k.stubAntenna(0, 4.0, -8.6, 3.0, 0.9);
     for (const rz of [0, 2.094, -2.094]) {                                            // three swept fins
@@ -286,12 +292,14 @@ const DESIGNS = {
   },
   micro(k) {
     const c = 4.35, r = 3.3;
-    k.slab([[0, 3.4], [1.5, 3.4], [2.1, 1.8], [2.1, -1.8], [1.5, -3.4], [0, -3.4]], 0.3, -0.5, 'plate');
-    k.add(cbox(2.5, 0.8, 2.5, 0.12), 'dark', 0, -0.1, -0.2);
-    k.add(loft([[-2.2, 1.0, 0.5, 0.6, 3], [-1.4, 2.6, 1.7, 1.0, 3], [1.4, 3.0, 2.3, 1.1, 3], [3.0, 2.5, 2.0, 0.8, 2.6], [3.8, 1.8, 1.4, 0.6, 2.4]], 16), 'accent');     // canopy
-    k.camera(0.65, 3.6, 0.62, { tilt: 0.35, plates: false });
-    k.add(cbox(1.7, 1.3, 5.6, 0.16), 'batt', 0, -1.35, -0.3).add(cbox(1.9, 1.5, 0.7, 0.1), 'label', 0, -1.35, 0.4);
-    k.add(tube([0, 0.7, -2.0], [0, 2.6, -3.2], 0.1, 0.07, 5), 'dark').add(cbox(0.9, 0.3, 0.3, 0.06), 'lamp', 0, 0.2, -3.4);
+    k.tagged('body', () => {
+      k.slab([[0, 3.4], [1.5, 3.4], [2.1, 1.8], [2.1, -1.8], [1.5, -3.4], [0, -3.4]], 0.3, -0.5, 'plate');
+      k.add(cbox(2.5, 0.8, 2.5, 0.12), 'dark', 0, -0.1, -0.2);
+      k.add(loft([[-2.2, 1.0, 0.5, 0.6, 3], [-1.4, 2.6, 1.7, 1.0, 3], [1.4, 3.0, 2.3, 1.1, 3], [3.0, 2.5, 2.0, 0.8, 2.6], [3.8, 1.8, 1.4, 0.6, 2.4]], 16), 'accent');     // canopy
+      k.camera(0.65, 3.6, 0.62, { tilt: 0.35, plates: false });
+      k.add(cbox(1.7, 1.3, 5.6, 0.16), 'batt', 0, -1.35, -0.3).add(cbox(1.9, 1.5, 0.7, 0.1), 'label', 0, -1.35, 0.4);
+      k.add(tube([0, 0.7, -2.0], [0, 2.6, -3.2], 0.1, 0.07, 5), 'dark').add(cbox(0.9, 0.3, 0.3, 0.06), 'lamp', 0, 0.2, -3.4);
+    });
     corners(c * Math.SQRT2, (x, z, dir, i) => {
       const a = Math.atan2(x, z);
       k.duct(x, 0.5, z, r, 2.5, 0.2, 26);
@@ -311,23 +319,26 @@ const DESIGNS = {
     k.gps(0, 2.0, -7.4, 5.2, 1.3).stubAntenna(3.0, 2.0, -6.6, 6.0, 0.3).stubAntenna(-3.0, 2.0, -6.6, 6.0, 0.3).lamps(2.2, 0.3, -8.4, 1.8);
     for (let i = 0; i < 6; i++) {
       const a = i * Math.PI / 3, sx = Math.cos(a), sz = Math.sin(a), x = sx * L, z = sz * L;
-      k.add(tube([sx * 5, -0.3, sz * 5], [sx * RR, -0.3, sz * RR], 1.05, 0.7, 8), 'carbon');
+      k.add(tube([sx * 5, -0.3, sz * 5], [x, -0.3, z], 1.05, 0.79, 8), 'carbon');
+      k.tagged('hoop', () => k.add(tube([x, -0.3, z], [sx * RR, -0.3, sz * RR], 0.79, 0.7, 8), 'carbon'));       // on to the hoop
       k.add(tube([sx * 8.2, -0.3, sz * 8.2], [sx * 10, -0.3, sz * 10], 1.35, 1.3, 8), 'plate');
       k.add(lathe([[1.6, -1.2], [1.95, -0.8], [1.95, 0.3], [1.6, 0.5]], 12), 'plate', x, 0, z);
       k.motorProp(x, 0.4, z, 1.95, pr, i % 2 ? 1 : -1, { turn: i * 0.7 });
-      k.add(tube([sx * RR, -1.6, sz * RR], [sx * RR, 4.6, sz * RR], 0.5, 0.42, 6), 'accent');                        // posts carry the hoops
+      k.tagged('hoop', () => k.add(tube([sx * RR, -1.6, sz * RR], [sx * RR, 4.6, sz * RR], 0.5, 0.42, 6), 'accent'));                        // posts carry the hoops
     }
     const hoop = (y, t) => k.add(ring([[RR - t, y], [RR - t * 0.5, y - t * 0.87], [RR + t * 0.5, y - t * 0.87], [RR + t, y], [RR + t * 0.5, y + t * 0.87], [RR - t * 0.5, y + t * 0.87]], 48), 'accent');
-    hoop(-0.3, 0.95); hoop(4.6, 0.6);
+    k.tagged('hoop', () => { hoop(-0.3, 0.95); hoop(4.6, 0.6); });
     // front ram bar with a rubber face, braced to the hoop
-    k.add(cbox(20, 3.0, 1.6, 0.4), 'accent', 0, 1.4, RR + 1.1).add(cbox(18.6, 1.6, 0.7, 0.2), 'dark', 0, 1.4, RR + 1.95);
-    k.pair(tube([8.4, 1.4, RR + 0.6], [11.4, -0.3, RR - 2.4], 0.6, 0.6, 6), 'accent');
-    k.pair(cbox(1.0, 5.4, 0.9, 0.2), 'accent', 6.0, 2.1, RR - 0.3);
+    k.tagged('bar', () => k.add(cbox(20, 3.0, 1.6, 0.4), 'accent', 0, 1.4, RR + 1.1).add(cbox(18.6, 1.6, 0.7, 0.2), 'dark', 0, 1.4, RR + 1.95));
+    k.tagged('hoop', () => {
+      k.pair(tube([8.4, 1.4, RR + 0.6], [11.4, -0.3, RR - 2.4], 0.6, 0.6, 6), 'accent');
+      k.pair(cbox(1.0, 5.4, 0.9, 0.2), 'accent', 6.0, 2.1, RR - 0.3);
+    });
   },
 };
 
-export function buildDroneModel(id, look = {}) {
-  const kit = new Kit();
+export function buildDroneModel(id, look = {}, { split = false } = {}) {
+  const kit = new Kit(split);
   (DESIGNS[id] || DESIGNS.standard)(kit);
   return kit.build(materials(look));
 }

@@ -470,7 +470,7 @@ export function createHud(game) {
     if (game.touchUi && game.touchUi.visible && game.touchUi.rects) { for (const r of game.touchUi.rects()) lblAdd(r[0], r[1], r[2], r[3]); lblAdd(W - 230 * u, 0, 230 * u, 120 * u); lblAdd(W - 140 * u - 32 * u, 120 * u, 140 * u, 125 * u); }   // thumb buttons, and the battery block they push labels toward
   }
   function measure(str, px) {
-    if (H.osd) { if (px < 12 * u || px < 12) px = Math.max(12, Math.round(12 * u)); return str.length * px * 0.56; } // same floor as ot()
+    if (H.osd) { if (px < 12 * u || px < 12) px = Math.max(12, Math.round(12 * u)); return str.length * px * 0.6; } // same floor as ot(); a monospace glyph is 0.6 em wide
     if (px < 12) px = 12;
     const key = lastFontKey + px + '|' + str;
     let w = measureCache.get(key);
@@ -2208,7 +2208,7 @@ export function createHud(game) {
     if (!(game.settings && game.settings.hudLadder)) {
       // goggle default: one horizon line through the centre plus two fixed side bars
       const off = f * Math.tan(clamp(pitch, -0.7, 0.7)), px = cx - ux * off, py = cy - uy * off;
-      const g = 26 * u, L = 118 * u;
+      const g = (pl && pl.state === 'launching' ? 38 : 26) * u, L = 118 * u;      // clear of the word LAUNCH
       ctx.save(); ctx.beginPath(); ctx.rect(cx - bx, cy - by, bx * 2, by * 2); ctx.clip();
       ctx.beginPath();
       ctx.moveTo(px + hx * g, py + hy * g); ctx.lineTo(px + hx * L, py + hy * L);

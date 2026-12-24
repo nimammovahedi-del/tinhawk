@@ -32,7 +32,7 @@ export const FPV_PROFILES = {
   // Gannet: tailsitter wing: tips up when slow or hovering, levels out in the glide; smooth glide
   wing: { fov: 3, hoverTilt: 18, hoverFade: [6, 20], vib: { buzz: 0.5, buzzHz: 48, wash: 0.6, sway: 0.2, swayHz: 0.6, rattle: 0.4 } },
   // Midge: ducted micro: tiny fisheye camera with more lens bend and a noisier feed, blown about by the wind
-  micro: { fov: 10, speedFov: 0.8, vib: { buzz: 1.3, buzzHz: 92, wash: 1.4, gust: 1.4, impact: 0.9, rattle: 0.6 }, lens: { barrel: 3, ca: 1.8, grain: 1.7, vignette: 1.4 } },
+  micro: { fov: 10, speedFov: 0.8, vib: { buzz: 1.3, buzzHz: 92, wash: 1.4, gust: 1.4, impact: 0.9, rattle: 0.6 }, lens: { barrel: 3, ca: 1.2, grain: 1.7, vignette: 1.4 } },
   // Drayman: heavy hex: narrower, steady heavy sway, low buzz
   hex: { fov: -4, speedFov: 0.85, vib: { buzz: 0.6, buzzHz: 40, wash: 0.6, sway: 0.35, swayHz: 0.65, impact: 0.85, rattle: 0.7 }, lens: { vignette: 1.1 } },
 };

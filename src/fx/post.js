@@ -72,7 +72,8 @@ const FeedShader = {
 
     void main(){
       vec2 c = vUv - 0.5; float r2 = dot(c, c);
-      vec2 uv = 0.5 + c * (1.0 + barrel * r2 * 2.0) / (1.0 + barrel * 0.5);
+      // the lens bend reaches exactly the picture's corners, never past them (post.render widens the camera to match)
+      vec2 uv = 0.5 + c * (1.0 + barrel * r2 * 2.0) / (1.0 + barrel);
       float s = clamp(stat, 0.0, 1.0);
       float tick = floor(time * 18.0), gt = floor(time * 26.0);
       // rolling vertical hold
@@ -309,7 +310,13 @@ export function createPost(game) {
     U.vignette.value = (P.vignette ?? 0.3) * L.vignette; U.sat.value = P.sat ?? 1;
     U.flash.value = post.flash * (T.flashScale ?? 1); U.hurt.value = Math.min(0.8, post.hurt); U.dead.value = player && player.state === 'dead' ? 1 : post.dead * 0.6;
     composer.readBuffer = sceneTarget; composer.writeBuffer = postTarget;      // the scene always lands in the multisampled target
+    // The bend pulls the corners inward, so the scene is drawn a little wider than the picture: without the margin the
+    // corners read past the frame's edge (sky under the ground, ground above the sky). The centre keeps its scale, so
+    // HUD markers, which use the camera's own projection, stay where they were.
+    const pm = game.camera.projectionMatrix, b = U.barrel.value, wide = (1 + b * 0.5) / (1 + b), e0 = pm.elements[0], e5 = pm.elements[5];
+    pm.elements[0] = e0 * wide; pm.elements[5] = e5 * wide; game.camera.projectionMatrixInverse.copy(pm).invert();
     composer.render(dtReal);
+    pm.elements[0] = e0; pm.elements[5] = e5; game.camera.projectionMatrixInverse.copy(pm).invert();
   };
   return post;
 }
